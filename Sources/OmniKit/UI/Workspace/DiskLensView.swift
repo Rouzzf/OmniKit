@@ -1,0 +1,253 @@
+import AppKit
+import OmniKitCore
+import SwiftUI
+
+struct DiskLensView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let appState: AppState
+
+    @State private var currentRootURL: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+    @State private var rootNode: DiskTreeNode?
+    @State private var navigationStack: [DiskTreeNode] = []
+    @State private var isScanning = false
+    @State private var pendingTrashNode: DiskTreeNode?
+
+    private let paletteHexes = ["#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#8B5CF6", "#06B6D4", "#64748B"]
+
+    private var activeNode: DiskTreeNode? {
+        navigationStack.last ?? rootNode
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Top Controls
+            HStack(spacing: 8) {
+                presetButton("下载目录", url: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads"))
+                presetButton("文稿", url: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents"))
+                presetButton("资源库", url: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library"))
+                presetButton("主目录 ~", url: FileManager.default.homeDirectoryForCurrentUser)
+
+                OmniActionButton(title: "选择任意目录…", systemImage: "folder.badge.plus", role: .secondary, height: 26) {
+                    let panel = NSOpenPanel()
+                    panel.canChooseFiles = false
+                    panel.canChooseDirectories = true
+                    if panel.runModal() == .OK, let url = panel.url {
+                        scan(url: url)
+                    }
+                }
+
+                Spacer()
+
+                OmniActionButton(
+                    title: isScanning ? "分析磁盘树中…" : "重新扫描",
+                    systemImage: "arrow.clockwise",
+                    role: .primary,
+                    height: 26
+                ) {
+                    scan(url: currentRootURL)
+                }
+                .disabled(isScanning)
+            }
+            .padding(14)
+            .background(OmniPalette.subtleSurface(colorScheme))
+
+            Divider().opacity(0.5)
+
+            if let node = activeNode {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Breadcrumbs & Total Summary
+                    HStack(spacing: 8) {
+                        if navigationStack.count > 1 {
+                            Button {
+                                navigationStack.removeLast()
+                            } label: {
+                                Label("返回上级", systemImage: "chevron.left")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .buttonStyle(.bordered)
+                        }
+
+                        Text(node.url.path)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+
+                        Spacer()
+
+                        OmniBadge(
+                            text: "总计 \(SystemMetricsFormatter.formatBytes(node.sizeBytes)) · \(node.itemCount) 项",
+                            color: .cyan,
+                            showDot: true
+                        )
+                    }
+
+                    // Stacked Storage Bar
+                    if node.sizeBytes > 0 && !node.children.isEmpty {
+                        GeometryReader { geo in
+                            HStack(spacing: 2) {
+                                ForEach(Array(node.children.prefix(7).enumerated()), id: \.element.id) { idx, child in
+                                    let ratio = CGFloat(child.sizeBytes) / CGFloat(max(1, node.sizeBytes))
+                                    let w = max(6, geo.size.width * ratio - 2)
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .fill(Color(hex: paletteHexes[idx % paletteHexes.count]))
+                                        .frame(width: w, height: 14)
+                                        .help("\(child.name): \(SystemMetricsFormatter.formatBytes(child.sizeBytes))")
+                                }
+                                Spacer(minLength: 0)
+                            }
+                        }
+                        .frame(height: 16)
+                    }
+
+                    // Children drill-down list
+                    if node.children.isEmpty {
+                        OmniEmptyState(
+                            icon: "folder.badge.questionmark",
+                            title: isScanning ? "正在扫描目录…" : "目录为空或受系统权限保护",
+                            subtitle: "可选择任意有权限的项目目录，或在「系统设置 → 隐私与安全性」授予磁盘访问权限"
+                        )
+                    } else {
+                        ScrollView {
+                        VStack(spacing: 6) {
+                            ForEach(Array(node.children.enumerated()), id: \.element.id) { idx, child in
+                                let pct = node.sizeBytes > 0 ? Double(child.sizeBytes) / Double(node.sizeBytes) : 0
+                                let barColor = Color(hex: paletteHexes[idx % paletteHexes.count])
+                                HStack(spacing: 10) {
+                                    Image(systemName: child.isDirectory ? "folder.fill" : "doc.fill")
+                                        .foregroundStyle(child.isDirectory ? barColor : .secondary)
+                                        .frame(width: 18)
+
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(child.name)
+                                            .font(.system(size: 12.5, weight: .medium))
+                                            .lineLimit(1)
+                                        GeometryReader { g in
+                                            ZStack(alignment: .leading) {
+                                                RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.08))
+                                                RoundedRectangle(cornerRadius: 2)
+                                                    .fill(barColor.opacity(0.85))
+                                                    .frame(width: max(3, g.size.width * pct))
+                                            }
+                                        }
+                                        .frame(height: 4)
+                                    }
+
+                                    Text(String(format: "%.1f%%", pct * 100))
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 48, alignment: .trailing)
+
+                                    Text(SystemMetricsFormatter.formatBytes(child.sizeBytes))
+                                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                        .frame(width: 82, alignment: .trailing)
+
+                                    if child.isDirectory {
+                                        OmniActionButton(title: "下钻", role: .secondary, height: 22) {
+                                            drillInto(child)
+                                        }
+                                    }
+
+                                    Button {
+                                        NSWorkspace.shared.activateFileViewerSelecting([child.url])
+                                    } label: {
+                                        Image(systemName: "folder")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("在访达中显示")
+
+                                    Button {
+                                        pendingTrashNode = child
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .foregroundStyle(.red)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("移至废纸篓")
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
+                            }
+                        }
+                    }
+                    }
+                }
+                .padding(16)
+            } else {
+                OmniEmptyState(
+                    icon: "chart.pie.fill",
+                    title: isScanning ? "正在扫描目录占用…" : "选择目录开始透视磁盘空间",
+                    subtitle: "支持任意深层子文件夹下钻排行，快速定位隐藏的大体积文件与目录"
+                )
+            }
+        }
+        .onAppear {
+            if rootNode == nil {
+                scan(url: currentRootURL)
+            }
+        }
+        .alert(
+            "确认将「\(pendingTrashNode?.name ?? "")」移至废纸篓？",
+            isPresented: Binding(
+                get: { pendingTrashNode != nil },
+                set: { if !$0 { pendingTrashNode = nil } }
+            )
+        ) {
+            Button("取消", role: .cancel) { pendingTrashNode = nil }
+            Button("移至废纸篓", role: .destructive) {
+                if let target = pendingTrashNode {
+                    do {
+                        try FileManager.default.trashItem(at: target.url, resultingItemURL: nil)
+                        pendingTrashNode = nil
+                        scan(url: activeNode?.url ?? currentRootURL)
+                        ToastHUDController.shared.show(message: "已移至废纸篓：\(target.name)", symbol: "trash", accent: .orange)
+                    } catch {
+                        ToastHUDController.shared.show(message: "删除失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle", accent: .red)
+                    }
+                }
+            }
+        } message: {
+            Text("文件将被安全移入系统废纸篓，可在废纸篓中还原。")
+        }
+    }
+
+    private func presetButton(_ title: String, url: URL) -> some View {
+        let active = currentRootURL == url
+        return Button(title) {
+            scan(url: url)
+        }
+        .buttonStyle(.bordered)
+        .tint(active ? .accentColor : .secondary)
+        .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+    }
+
+    private func scan(url: URL) {
+        currentRootURL = url
+        isScanning = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let tree = DiskLensEngine.scanDirectory(url, maxDepth: 2, maxChildrenPerLevel: 80)
+            Task { @MainActor in
+                self.rootNode = tree
+                self.navigationStack = [tree]
+                self.isScanning = false
+            }
+        }
+    }
+
+    private func drillInto(_ child: DiskTreeNode) {
+        if !child.children.isEmpty {
+            navigationStack.append(child)
+        } else {
+            isScanning = true
+            DispatchQueue.global(qos: .userInitiated).async {
+                let sub = DiskLensEngine.scanDirectory(child.url, maxDepth: 2, maxChildrenPerLevel: 80)
+                Task { @MainActor in
+                    self.navigationStack.append(sub)
+                    self.isScanning = false
+                }
+            }
+        }
+    }
+}

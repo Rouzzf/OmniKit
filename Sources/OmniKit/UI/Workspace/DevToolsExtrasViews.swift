@@ -1,0 +1,1071 @@
+import AppKit
+import OmniKitCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - 10. Number Base Converter
+struct NumberBaseToolPane: View {
+    @State private var input: String
+    @State private var base: Int = 10
+
+    init(initialInput: String? = nil) {
+        let initial = initialInput?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        _input = State(initialValue: initial)
+        if initial.lowercased().hasPrefix("0x") {
+            _base = State(initialValue: 16)
+        } else if initial.lowercased().hasPrefix("0b") {
+            _base = State(initialValue: 2)
+        }
+    }
+
+    var body: some View {
+        let result = DevToolsExtrasEngine.convertNumberBase(input, fromBase: base)
+        VStack(alignment: .leading, spacing: 12) {
+            OmniCard(padding: 12) {
+                HStack(spacing: 10) {
+                    OmniSegmentedControl(
+                        options: [(2, "BIN (2)"), (8, "OCT (8)"), (10, "DEC (10)"), (16, "HEX (16)")],
+                        selection: $base
+                    )
+                    OmniTextField(placeholder: "输入数值（如 255、0xFF、11111111）…", text: $input)
+                }
+            }
+
+            if let res = result {
+                OmniCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        baseRow("十进制 (DEC)", res.decimal)
+                        Divider().opacity(0.45)
+                        baseRow("十六进制 (HEX)", res.hex)
+                        Divider().opacity(0.45)
+                        baseRow("二进制 (BIN)", res.binary)
+                        Divider().opacity(0.45)
+                        baseRow("八进制 (OCT)", res.octal)
+                        Divider().opacity(0.45)
+                        baseRow("ASCII 字符", res.asciiPreview)
+                    }
+                }
+            } else if !input.trimmingCharacters(in: .whitespaces).isEmpty {
+                OmniBadge(text: "输入数值与所选进制不匹配", color: .red)
+            } else {
+                OmniEmptyState(icon: "number", title: "输入任意整数实时转换", subtitle: "支持 2 / 8 / 10 / 16 进制互转及 ASCII 码查看")
+            }
+        }
+    }
+
+    private func baseRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+                .frame(width: 130, alignment: .leading)
+            Text(value)
+                .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                .textSelection(.enabled)
+            Spacer()
+            if value != "—" {
+                CopyActionButton(title: "复制", valueToCopy: value)
+            }
+        }
+    }
+}
+
+// MARK: - 11. Format Converter (JSON <-> YAML <-> Properties)
+struct FormatConvertToolPane: View {
+    @State private var sourceFormat: DevToolsExtrasEngine.ConfigFormat = .json
+    @State private var targetFormat: DevToolsExtrasEngine.ConfigFormat = .yaml
+    @State private var input: String
+    @State private var output = ""
+    @State private var errorMsg: String?
+
+    init(initialInput: String? = nil) {
+        _input = State(initialValue: initialInput ?? "")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                OmniSegmentedControl(
+                    options: DevToolsExtrasEngine.ConfigFormat.allCases.map { ($0, $0.rawValue) },
+                    selection: $sourceFormat
+                )
+                .onChange(of: sourceFormat) { _, _ in convert() }
+
+                Image(systemName: "arrow.right")
+                    .foregroundStyle(.secondary)
+
+                OmniSegmentedControl(
+                    options: DevToolsExtrasEngine.ConfigFormat.allCases.map { ($0, $0.rawValue) },
+                    selection: $targetFormat
+                )
+                .onChange(of: targetFormat) { _, _ in convert() }
+
+                OmniActionButton(title: "立即转换", role: .primary) { convert() }
+                Spacer()
+            }
+
+            if let errorMsg {
+                OmniBadge(text: errorMsg, color: .red)
+            }
+
+            HStack(spacing: 12) {
+                OmniCodeEditor(title: "输入 \(sourceFormat.rawValue)", text: $input, language: syntaxLang(for: sourceFormat))
+                    .onChange(of: input) { _, _ in convert() }
+                OmniCodeViewer(title: "输出 \(targetFormat.rawValue)", text: output, language: syntaxLang(for: targetFormat))
+            }
+            .frame(minHeight: 340, maxHeight: .infinity)
+        }
+        .onAppear {
+            if !input.isEmpty { convert() }
+        }
+    }
+
+    private func syntaxLang(for format: DevToolsExtrasEngine.ConfigFormat) -> OmniSyntaxLanguage {
+        switch format {
+        case .json: return .json
+        case .yaml: return .yaml
+        case .properties: return .properties
+        }
+    }
+
+    private func convert() {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            output = ""
+            errorMsg = nil
+            return
+        }
+        do {
+            output = try DevToolsExtrasEngine.convertConfig(trimmed, from: sourceFormat, to: targetFormat)
+            errorMsg = nil
+        } catch {
+            errorMsg = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - 12. QR Code Generator & Decoder
+struct QRCodeToolPane: View {
+    @State private var input: String
+    @State private var qrCGImage: CGImage?
+    @State private var decodedResults: [String] = []
+    @State private var isDropTargeted = false
+
+    init(initialInput: String? = nil) {
+        _input = State(initialValue: initialInput ?? "")
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                OmniCodeEditor(title: "输入生成二维码的文本或 URL", text: $input)
+                    .frame(height: 220)
+
+                OmniCard(padding: 14) {
+                    VStack(spacing: 8) {
+                        Image(systemName: "qrcode.viewfinder")
+                            .font(.system(size: 24))
+                            .foregroundStyle(isDropTargeted ? .blue : .secondary)
+                        Text("拖拽包含二维码的图片到此处离线识别，或点击选择")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        OmniActionButton(title: "选择二维码图片…", systemImage: "photo", role: .secondary, height: 26) {
+                            pickImageForQRDecode()
+                        }
+
+                        if !decodedResults.isEmpty {
+                            Divider()
+                            ForEach(Array(decodedResults.enumerated()), id: \.offset) { _, text in
+                                HStack {
+                                    Text(text)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .textSelection(.enabled)
+                                    Spacer()
+                                    CopyActionButton(title: "复制", valueToCopy: text)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                        for p in providers where p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                            p.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                                let rawURL: URL?
+                                if let data = item as? Data {
+                                    rawURL = URL(dataRepresentation: data, relativeTo: nil)
+                                } else if let direct = item as? URL {
+                                    rawURL = direct
+                                } else {
+                                    rawURL = nil
+                                }
+                                if let rawURL {
+                                    let normalized = (rawURL as NSURL).filePathURL ?? rawURL.standardizedFileURL
+                                    Task { @MainActor in
+                                        let res = await Task.detached(priority: .userInitiated) {
+                                            DevToolsExtrasEngine.decodeQRCode(from: normalized)
+                                        }.value
+                                        decodedResults = res
+                                        if res.isEmpty {
+                                            ToastHUDController.shared.show(message: "未识别到二维码", symbol: "qrcode.viewfinder", accent: .orange)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        return true
+                    }
+                }
+            }
+
+            OmniCard(padding: 16) {
+                VStack(spacing: 12) {
+                    if let qrCGImage {
+                        Image(nsImage: NSImage(cgImage: qrCGImage, size: NSSize(width: 240, height: 240)))
+                            .interpolation(.none)
+                            .resizable()
+                            .frame(width: 240, height: 240)
+                            .background(Color.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                        HStack(spacing: 10) {
+                            OmniActionButton(title: "复制图片", systemImage: "doc.on.doc", role: .primary) {
+                                let rep = NSBitmapImageRep(cgImage: qrCGImage)
+                                if let png = rep.representation(using: .png, properties: [:]) {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setData(png, forType: .png)
+                                    ToastHUDController.shared.show(message: "已复制二维码图片", symbol: "qrcode", accent: .green)
+                                }
+                            }
+
+                            OmniActionButton(title: "保存 PNG", systemImage: "square.and.arrow.down", role: .secondary) {
+                                saveQRCode(qrCGImage)
+                            }
+                        }
+                    } else {
+                        VStack(spacing: 8) {
+                            Image(systemName: "qrcode")
+                                .font(.system(size: 46))
+                                .foregroundStyle(.tertiary)
+                            Text("在左侧输入内容生成二维码")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(width: 240, height: 280)
+                    }
+                }
+            }
+        }
+        .task(id: input) {
+            let text = input
+            if text.isEmpty {
+                qrCGImage = nil
+                return
+            }
+            let generated = await Task.detached(priority: .userInitiated) {
+                DevToolsExtrasEngine.generateQRCode(text: text, pixelSize: 480)
+            }.value
+            guard !Task.isCancelled else { return }
+            qrCGImage = generated
+        }
+    }
+
+    private func pickImageForQRDecode() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        if panel.runModal() == .OK, let url = panel.url {
+            Task {
+                let res = await Task.detached(priority: .userInitiated) {
+                    DevToolsExtrasEngine.decodeQRCode(from: url)
+                }.value
+                decodedResults = res
+                if res.isEmpty {
+                    ToastHUDController.shared.show(message: "未识别到二维码", symbol: "qrcode.viewfinder", accent: .orange)
+                }
+            }
+        }
+    }
+
+    private func saveQRCode(_ cgImage: CGImage) {
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        guard let png = rep.representation(using: .png, properties: [:]) else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "OmniKit_QRCode.png"
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try png.write(to: url, options: .atomic)
+                ToastHUDController.shared.show(message: "已保存二维码", symbol: "square.and.arrow.down", accent: .green)
+            } catch {
+                ToastHUDController.shared.show(
+                    message: "保存失败：\(error.localizedDescription)",
+                    symbol: "exclamationmark.triangle.fill",
+                    accent: .red
+                )
+            }
+        }
+    }
+}
+
+// MARK: - 13. Color Lab & Shades
+struct ColorLabToolPane: View {
+    @State private var hexInput: String
+
+    init(initialInput: String? = nil) {
+        _hexInput = State(initialValue: initialInput ?? "#3B82F6")
+    }
+
+    var body: some View {
+        let info = DevToolsExtrasEngine.inspectColor(hex: hexInput)
+        VStack(alignment: .leading, spacing: 14) {
+            OmniCard(padding: 12) {
+                HStack(spacing: 12) {
+                    if let info {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(Color(hex: info.hex))
+                            .frame(width: 30, height: 30)
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.15)))
+                    }
+                    OmniTextField(placeholder: "输入 HEX 色值（如 #3B82F6 或 #F60）", text: $hexInput)
+                }
+            }
+
+            if let info {
+                OmniCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            CopyActionButton(title: info.hex, valueToCopy: info.hex)
+                            CopyActionButton(title: info.rgb, valueToCopy: info.rgb)
+                            CopyActionButton(title: info.hsl, valueToCopy: info.hsl)
+                            CopyActionButton(title: "SwiftUI", valueToCopy: info.swiftUI)
+                            CopyActionButton(title: "CSS 变量", valueToCopy: info.cssVar)
+                        }
+
+                        Divider().opacity(0.45)
+
+                        HStack(spacing: 16) {
+                            Text(String(format: "白底对比度 %.2f:1 (%@)", info.contrastWhite, info.contrastWhite >= 4.5 ? "WCAG AA 通过" : "对比度偏低"))
+                                .foregroundStyle(info.contrastWhite >= 4.5 ? .green : .orange)
+                            Text(String(format: "黑底对比度 %.2f:1 (%@)", info.contrastBlack, info.contrastBlack >= 4.5 ? "WCAG AA 通过" : "对比度偏低"))
+                                .foregroundStyle(info.contrastBlack >= 4.5 ? .green : .orange)
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .monospacedDigit()
+                    }
+                }
+
+                OmniCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Tailwind 风格明暗色阶（点击色块复制 HEX）")
+                            .font(.system(size: 13, weight: .semibold))
+                        HStack(spacing: 6) {
+                            ForEach(info.scales) { step in
+                                Button {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(step.hex, forType: .string)
+                                    ToastHUDController.shared.show(message: "已复制 \(step.weight): \(step.hex)", symbol: "paintpalette.fill", accent: Color(hex: step.hex))
+                                } label: {
+                                    VStack(spacing: 5) {
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .fill(Color(hex: step.hex))
+                                            .frame(height: 54)
+                                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.1)))
+                                        Text("\(step.weight)")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                        Text(step.hex)
+                                            .font(.system(size: 9.5, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            } else {
+                OmniBadge(text: "请输入合法的 3/6 位十六进制色值", color: .red)
+            }
+        }
+    }
+}
+
+// MARK: - 14. Text Inspector & Case Converter
+struct TextInspectorToolPane: View {
+    @State private var text: String
+
+    init(initialInput: String? = nil) {
+        _text = State(initialValue: initialInput ?? "")
+    }
+
+    var body: some View {
+        let stats = DevToolsExtrasEngine.analyzeText(text)
+        VStack(alignment: .leading, spacing: 12) {
+            OmniCard(padding: 12) {
+                HStack(spacing: 16) {
+                    statItem("总字符", "\(stats.totalChars)")
+                    statItem("非空白", "\(stats.nonWhitespaceChars)")
+                    statItem("词数", "\(stats.words)")
+                    statItem("中文字符", "\(stats.cjkChars)")
+                    statItem("行数", "\(stats.lines)")
+                    statItem("UTF-8 字节", "\(stats.utf8Bytes) B")
+                    Spacer()
+                }
+            }
+
+            OmniCodeEditor(title: "文本内容", text: $text)
+                .frame(minHeight: 180, maxHeight: .infinity)
+
+            OmniCard(padding: 12) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("命名风格转换")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 115, maximum: 145), spacing: 8)], spacing: 8) {
+                        ForEach(DevToolsExtrasEngine.TextCaseStyle.allCases) { style in
+                            OmniActionButton(title: style.rawValue, role: .secondary, height: 26) {
+                                text = DevToolsExtrasEngine.transformCase(text, style: style)
+                            }
+                        }
+                    }
+
+                    Divider().opacity(0.45)
+
+                    Text("行处理工具")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        OmniActionButton(title: "行去重", role: .secondary, height: 26) {
+                            text = DevToolsExtrasEngine.deduplicateLines(text)
+                        }
+                        OmniActionButton(title: "A → Z 排序", role: .secondary, height: 26) {
+                            text = DevToolsExtrasEngine.sortLines(text, ascending: true)
+                        }
+                        OmniActionButton(title: "Z → A 排序", role: .secondary, height: 26) {
+                            text = DevToolsExtrasEngine.sortLines(text, ascending: false)
+                        }
+                        OmniActionButton(title: "去除空行", role: .secondary, height: 26) {
+                            text = DevToolsExtrasEngine.removeEmptyLines(text)
+                        }
+                        Spacer()
+                        CopyActionButton(title: "复制全文", valueToCopy: text)
+                    }
+                }
+            }
+        }
+    }
+
+    private func statItem(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .monospacedDigit()
+        }
+    }
+}
+
+// MARK: - 15. CIDR Subnet Calculator
+
+struct SubnetToolPane: View {
+    @State private var input: String
+    @State private var result: DevToolsExtrasEngine.SubnetInfo?
+
+    init(initialInput: String? = nil) {
+        let initial = initialInput ?? "192.168.10.42/24"
+        _input = State(initialValue: initial)
+        _result = State(initialValue: DevToolsExtrasEngine.calculateIPv4Subnet(initial))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            OmniCard(padding: 13) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        Text("CIDR / IPv4 网段")
+                            .font(.system(size: 12.5, weight: .semibold))
+                        OmniTextField(placeholder: "例如 192.168.1.10/24 或 10.0.0.1 255.255.252.0", text: $input)
+                            .onChange(of: input) { _, v in
+                                result = DevToolsExtrasEngine.calculateIPv4Subnet(v)
+                            }
+                    }
+
+                    HStack(spacing: 6) {
+                        Text("常用前缀：")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        ForEach(["192.168.1.0/24", "10.0.0.0/16", "172.16.0.0/28", "10.10.1.0/30", "192.168.1.1/32"], id: \.self) { sample in
+                            OmniActionButton(title: sample, role: .secondary, height: 22) {
+                                input = sample
+                                result = DevToolsExtrasEngine.calculateIPv4Subnet(sample)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let info = result {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    kvCard("标准 CIDR", info.cidr)
+                    kvCard("网络地址 (Network)", info.networkAddress)
+                    kvCard("子网掩码 (Netmask)", info.netmask)
+                    kvCard("广播地址 (Broadcast)", info.broadcastAddress)
+                    kvCard("可用首主机 (First)", info.firstHost)
+                    kvCard("可用末主机 (Last)", info.lastHost)
+                    kvCard("通配掩码 (Wildcard)", info.wildcardMask)
+                    kvCard("地址总数 / 可用主机", "\(info.totalAddresses) / \(info.usableHosts)")
+                }
+
+                OmniCard(padding: 13) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            OmniBadge(text: info.ipClass, color: .blue)
+                            OmniBadge(text: info.isPrivate ? "私网/保留地址 (RFC1918)" : "公网可路由地址", color: info.isPrivate ? .green : .orange)
+                        }
+                        Text("IP 二进制:   \(info.binaryIP)")
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .textSelection(.enabled)
+                        Text("掩码二进制: \(info.binaryMask)")
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+            } else {
+                OmniEmptyState(
+                    icon: "network.badge.shield.half.filled",
+                    title: "请输入有效的 IPv4 / CIDR 格式",
+                    subtitle: "支持 192.168.1.10/24、10.0.0.1/16 或带子网掩码 192.168.1.1 255.255.255.0"
+                )
+            }
+        }
+    }
+
+    private func kvCard(_ title: String, _ value: String) -> some View {
+        OmniCard(padding: 11) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                    Text(value)
+                        .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+                Spacer()
+                CopyActionButton(title: "复制", valueToCopy: value, compact: true)
+            }
+        }
+    }
+}
+
+// MARK: - 16. Unix Chmod Permissions Calculator
+
+struct ChmodToolPane: View {
+    @State private var perms = DevToolsExtrasEngine.ChmodPermissions()
+    @State private var octalText = "755"
+    @State private var targetPath = "deploy.sh"
+    @State private var isSyncingText = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            OmniCard(padding: 14) {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("八进制模式 (Octal)")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        OmniTextField(placeholder: "755", text: $octalText)
+                            .frame(width: 110)
+                            .onChange(of: octalText) { _, val in
+                                guard !isSyncingText else { return }
+                                if let parsed = DevToolsExtrasEngine.parseChmodOctal(val) {
+                                    perms = parsed
+                                }
+                            }
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Unix 符号表示")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Text(perms.symbolic)
+                                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.cyan)
+                                .textSelection(.enabled)
+                            CopyActionButton(title: "符号", valueToCopy: perms.symbolic, compact: true)
+                        }
+                    }
+
+                    Spacer()
+
+                    HStack(spacing: 6) {
+                        ForEach(["600", "644", "755", "775", "777"], id: \.self) { preset in
+                            OmniActionButton(title: preset, role: .secondary, height: 24) {
+                                if let p = DevToolsExtrasEngine.parseChmodOctal(preset) {
+                                    perms = p
+                                    syncOctalFromPerms()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3x3 Permissions Matrix
+            OmniCard(padding: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("角色")
+                            .frame(width: 110, alignment: .leading)
+                        Text("读 (r = 4)").frame(maxWidth: .infinity)
+                        Text("写 (w = 2)").frame(maxWidth: .infinity)
+                        Text("执行 (x = 1)").frame(maxWidth: .infinity)
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                    Divider().opacity(0.45)
+
+                    permRow("所有者 (Owner)", r: binding(\.ownerRead), w: binding(\.ownerWrite), x: binding(\.ownerExecute))
+                    permRow("所属组 (Group)", r: binding(\.groupRead), w: binding(\.groupWrite), x: binding(\.groupExecute))
+                    permRow("其他人 (Other)", r: binding(\.otherRead), w: binding(\.otherWrite), x: binding(\.otherExecute))
+
+                    Divider().opacity(0.45)
+
+                    HStack(spacing: 16) {
+                        Text("特殊权限位：")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Toggle("SetUID (4)", isOn: binding(\.setUID))
+                        Toggle("SetGID (2)", isOn: binding(\.setGID))
+                        Toggle("Sticky (1)", isOn: binding(\.sticky))
+                    }
+                    .font(.system(size: 12))
+                }
+            }
+
+            // Generated Command
+            OmniCard(padding: 13) {
+                HStack(spacing: 10) {
+                    Text("目标路径")
+                        .font(.system(size: 12, weight: .medium))
+                    OmniTextField(placeholder: "script.sh", text: $targetPath)
+                        .frame(width: 180)
+                    Spacer()
+                    let cmd = perms.command(for: targetPath)
+                    Text(cmd)
+                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                        .textSelection(.enabled)
+                    CopyActionButton(title: "复制命令", valueToCopy: cmd)
+                }
+            }
+        }
+    }
+
+    private func binding(_ keyPath: WritableKeyPath<DevToolsExtrasEngine.ChmodPermissions, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { perms[keyPath: keyPath] },
+            set: { val in
+                perms[keyPath: keyPath] = val
+                syncOctalFromPerms()
+            }
+        )
+    }
+
+    private func syncOctalFromPerms() {
+        isSyncingText = true
+        octalText = perms.effectiveOctal
+        DispatchQueue.main.async { isSyncingText = false }
+    }
+
+    private func permRow(_ label: String, r: Binding<Bool>, w: Binding<Bool>, x: Binding<Bool>) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 12.5, weight: .medium))
+                .frame(width: 110, alignment: .leading)
+            Toggle("", isOn: r).labelsHidden().frame(maxWidth: .infinity)
+            Toggle("", isOn: w).labelsHidden().frame(maxWidth: .infinity)
+            Toggle("", isOn: x).labelsHidden().frame(maxWidth: .infinity)
+        }
+    }
+}
+
+// MARK: - 17. SQL Formatter & Minifier
+
+struct SQLToolPane: View {
+    @State private var input: String
+    @State private var output = ""
+    @State private var uppercaseKeywords = true
+
+    init(initialInput: String? = nil) {
+        let initial = initialInput ?? "select u.id, u.name, count(o.id) as orders from users u left join orders o on u.id = o.user_id where u.active = 1 and u.role = 'admin' group by u.id, u.name order by orders desc limit 20;"
+        _input = State(initialValue: initial)
+        _output = State(initialValue: DevToolsExtrasEngine.formatSQL(initial, uppercaseKeywords: true))
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Toggle("关键字大写", isOn: $uppercaseKeywords)
+                    .font(.system(size: 12))
+                    .onChange(of: uppercaseKeywords) { _, _ in
+                        output = DevToolsExtrasEngine.formatSQL(input, uppercaseKeywords: uppercaseKeywords)
+                    }
+
+                OmniActionButton(title: "格式化 SQL", systemImage: "text.alignleft", role: .primary) {
+                    output = DevToolsExtrasEngine.formatSQL(input, uppercaseKeywords: uppercaseKeywords)
+                }
+                OmniActionButton(title: "单行压缩", systemImage: "arrow.down.right.and.arrow.up.left", role: .secondary) {
+                    output = DevToolsExtrasEngine.minifySQL(input)
+                }
+                Spacer()
+                CopyActionButton(title: "复制结果", valueToCopy: output)
+            }
+
+            HStack(spacing: 12) {
+                OmniCodeEditor(title: "原始 SQL 语句", text: $input, language: .plain)
+                OmniCodeViewer(title: "格式化 / 压缩输出", text: output, language: .plain)
+            }
+        }
+    }
+}
+
+// MARK: - 18. QA Mock Data Generator (GB 11643-1999 & Luhn Valid)
+
+struct MockDataToolPane: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var records: [MockPersonRecord] = MockDataEngine.generateRecords(count: 5)
+    @State private var batchCount = 5
+    @State private var exportFormat = 0 // 0: JSON, 1: CSV
+
+    private var batchOutput: String {
+        exportFormat == 0
+            ? MockDataEngine.exportJSON(records: records)
+            : MockDataEngine.exportCSV(records: records)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                OmniActionButton(title: "换一批", systemImage: "arrow.triangle.2.circlepath", role: .primary) {
+                    records = MockDataEngine.generateRecords(count: batchCount)
+                }
+
+                OmniSegmentedControl(
+                    options: [(1, "1 条"), (5, "5 条"), (10, "10 条"), (20, "20 条"), (50, "50 条")],
+                    selection: $batchCount
+                )
+                .onChange(of: batchCount) { _, next in
+                    records = MockDataEngine.generateRecords(count: next)
+                }
+
+                OmniSegmentedControl(
+                    options: [(0, "JSON 数组"), (1, "CSV 表格")],
+                    selection: $exportFormat
+                )
+
+                Spacer()
+
+                OmniBadge(text: "GB 11643 & Luhn 校验通过", color: .green, showDot: true)
+                CopyActionButton(title: "复制全部 (\(records.count)条)", valueToCopy: batchOutput)
+            }
+
+            HStack(alignment: .top, spacing: 12) {
+                if let primary = records.first {
+                    OmniCard(padding: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("首条记录单字段速拷")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text("#1 / \(records.count)")
+                                    .font(OmniFont.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Divider().opacity(0.45)
+                            ScrollView {
+                                VStack(spacing: 7) {
+                                    mockFieldRow("中文姓名", primary.name)
+                                    mockFieldRow("英文名", primary.englishName)
+                                    mockFieldRow("手机号", primary.phone)
+                                    mockFieldRow("电子邮箱", primary.email)
+                                    mockFieldRow("身份证号", primary.idCard, badge: MockDataEngine.isValidChineseIDCard(primary.idCard) ? "GB校验" : nil)
+                                    mockFieldRow("银行卡号", primary.bankCard, badge: MockDataEngine.isValidLuhn(primary.bankCard) ? "Luhn" : nil)
+                                    mockFieldRow("IPv4", primary.ipv4)
+                                    mockFieldRow("MAC 地址", primary.macAddress)
+                                    mockFieldRow("UUID", primary.id.uuidString)
+                                    mockFieldRow("公司名称", primary.company)
+                                    mockFieldRow("联系地址", primary.address)
+                                }
+                            }
+                        }
+                    }
+                    .frame(width: 390)
+                }
+
+                OmniCodeViewer(
+                    title: exportFormat == 0 ? "批量 JSON 输出 (\(records.count) 条)" : "批量 CSV 输出 (\(records.count) 条)",
+                    text: batchOutput,
+                    language: exportFormat == 0 ? .json : .plain
+                )
+            }
+            .frame(minHeight: 360, maxHeight: .infinity)
+        }
+    }
+
+    private func mockFieldRow(_ label: String, _ value: String, badge: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 62, alignment: .leading)
+            Text(value)
+                .font(.system(size: 12, design: .monospaced))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+            if let badge {
+                OmniBadge(text: badge, color: .green)
+            }
+            Spacer(minLength: 4)
+            CopyActionButton(title: "复制", valueToCopy: value, compact: true)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 6).fill(OmniPalette.subtleSurface(colorScheme)))
+    }
+}
+
+// MARK: - 19. JSONPath Query Evaluator
+
+struct JSONPathToolPane: View {
+    @State private var jsonInput: String
+    @State private var pathQuery = "$.services[?(@.port>=8000)]"
+    @State private var resultOutput = ""
+    @State private var matchesCount = 0
+    @State private var errorMsg: String?
+
+    init(initialInput: String? = nil) {
+        let sample = initialInput ?? """
+        {
+          "cluster": "prod-hk",
+          "services": [
+            {"name": "gateway", "port": 8080, "healthy": true},
+            {"name": "auth", "port": 7001, "healthy": true},
+            {"name": "billing", "port": 8443, "healthy": false}
+          ]
+        }
+        """
+        _jsonInput = State(initialValue: sample)
+        if let res = try? DevToolsExtrasEngine.evaluateJSONPath(json: sample, path: "$.services[?(@.port>=8000)]") {
+            _resultOutput = State(initialValue: res.formattedJSON)
+            _matchesCount = State(initialValue: res.matchesCount)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                OmniTextField(placeholder: "JSONPath 表达式，如 $.services[*].name 或 $..port", text: $pathQuery)
+                    .onChange(of: pathQuery) { _, _ in evaluate() }
+
+                OmniActionButton(title: "查询", systemImage: "magnifyingglass", role: .primary) { evaluate() }
+                OmniBadge(text: "匹配 \(matchesCount) 项", color: matchesCount > 0 ? .green : .secondary, showDot: true)
+            }
+
+            HStack(spacing: 6) {
+                Text("常用示例:")
+                    .font(OmniFont.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(["$.services[*]", "$..name", "$.services[0:2]", "$.services[?(@.port>=8000)]", "$.services[?(@.healthy==true)]"], id: \.self) { preset in
+                    Button(preset) {
+                        pathQuery = preset
+                        evaluate()
+                    }
+                    .buttonStyle(.bordered)
+                    .font(.system(size: 11, design: .monospaced))
+                }
+            }
+
+            if let errorMsg {
+                OmniBadge(text: errorMsg, color: .red)
+            }
+
+            HStack(spacing: 12) {
+                OmniCodeEditor(title: "源 JSON 数据", text: $jsonInput, language: .json)
+                    .onChange(of: jsonInput) { _, _ in evaluate() }
+                OmniCodeViewer(title: "查询结果 (\(matchesCount) 项)", text: resultOutput, language: .json)
+            }
+            .frame(minHeight: 340, maxHeight: .infinity)
+        }
+    }
+
+    private func evaluate() {
+        do {
+            let res = try DevToolsExtrasEngine.evaluateJSONPath(json: jsonInput, path: pathQuery)
+            resultOutput = res.formattedJSON
+            matchesCount = res.matchesCount
+            errorMsg = nil
+        } catch {
+            errorMsg = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - 20. X.509 / SSL Certificate Inspector
+
+struct CertInspectorToolPane: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var hostInput = "apple.com:443"
+    @State private var pemInput = ""
+    @State private var summary: DevToolsExtrasEngine.CertificateSummary?
+    @State private var errorMsg: String?
+    @State private var isFetching = false
+
+    init(initialInput: String? = nil) {
+        if let raw = initialInput?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            if raw.contains("BEGIN CERTIFICATE") {
+                _pemInput = State(initialValue: raw)
+                if let parsed = try? DevToolsExtrasEngine.inspectPEMCertificate(raw) {
+                    _summary = State(initialValue: parsed)
+                }
+            } else {
+                _hostInput = State(initialValue: raw)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                OmniTextField(placeholder: "输入域名与端口（如 github.com:443）", text: $hostInput)
+                OmniActionButton(
+                    title: isFetching ? "探测中…" : "在线检测 HTTPS 证书",
+                    systemImage: "lock.shield",
+                    role: .primary
+                ) {
+                    inspectRemote()
+                }
+                .disabled(isFetching || hostInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                OmniActionButton(title: "解析下方 PEM", systemImage: "doc.text.magnifyingglass", role: .secondary) {
+                    inspectPEM()
+                }
+                .disabled(pemInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if let errorMsg {
+                OmniBadge(text: errorMsg, color: .red)
+            }
+
+            HStack(alignment: .top, spacing: 12) {
+                OmniCodeEditor(
+                    title: "PEM 证书原文（可选，粘贴 -----BEGIN CERTIFICATE-----）",
+                    text: $pemInput,
+                    language: .plain
+                )
+                .frame(width: 360)
+
+                if let summary {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            OmniCard(padding: 12) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Text("证书有效性与过期倒计时")
+                                            .font(.system(size: 13, weight: .semibold))
+                                        Spacer()
+                                        if let days = summary.daysRemaining {
+                                            let badgeColor: Color = summary.isExpired ? .red : (days <= 30 ? .orange : .green)
+                                            let badgeText = summary.isExpired ? "已过期" : "有效 · 剩余 \(days) 天"
+                                            OmniBadge(text: badgeText, color: badgeColor, showDot: true)
+                                        }
+                                    }
+                                    certRow("Subject", summary.subject)
+                                    certRow("Issuer", summary.issuer)
+                                    certRow("生效时间", summary.notBefore)
+                                    certRow("过期时间", summary.notAfter)
+                                    certRow("SHA-256 指纹", summary.sha256Fingerprint)
+                                }
+                            }
+
+                            if !summary.sanDomains.isEmpty {
+                                OmniCard(padding: 12) {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text("SAN 覆盖域名 (\(summary.sanDomains.count))")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                        Text(summary.sanDomains.joined(separator: "\n"))
+                                            .font(.system(size: 11.5, design: .monospaced))
+                                            .textSelection(.enabled)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    OmniEmptyState(
+                        icon: "lock.shield",
+                        title: "输入域名探测或粘贴 PEM 证书",
+                        subtitle: "快速查看 SSL 证书颁发者、剩余有效天数、SAN 多域名与 SHA-256 指纹"
+                    )
+                }
+            }
+            .frame(minHeight: 340, maxHeight: .infinity)
+        }
+    }
+
+    private func certRow(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 82, alignment: .leading)
+            Text(value)
+                .font(.system(size: 11.5, design: .monospaced))
+                .lineLimit(2)
+                .textSelection(.enabled)
+            Spacer()
+            CopyActionButton(title: "复制", valueToCopy: value, compact: true)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 6).fill(OmniPalette.subtleSurface(colorScheme)))
+    }
+
+    private func inspectPEM() {
+        do {
+            summary = try DevToolsExtrasEngine.inspectPEMCertificate(pemInput)
+            errorMsg = nil
+        } catch {
+            errorMsg = error.localizedDescription
+        }
+    }
+
+    private func inspectRemote() {
+        let raw = hostInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let comps = raw.split(separator: ":", maxSplits: 1).map(String.init)
+        let host = comps[0]
+        let port = comps.count > 1 ? (Int(comps[1]) ?? 443) : 443
+        isFetching = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let parsed = try DevToolsExtrasEngine.inspectRemoteHostCertificate(host: host, port: port)
+                Task { @MainActor in
+                    self.summary = parsed
+                    self.errorMsg = nil
+                    self.isFetching = false
+                }
+            } catch {
+                Task { @MainActor in
+                    self.errorMsg = error.localizedDescription
+                    self.isFetching = false
+                }
+            }
+        }
+    }
+}

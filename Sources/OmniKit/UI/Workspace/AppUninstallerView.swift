@@ -1,0 +1,641 @@
+import AppKit
+import OmniKitCore
+import SwiftUI
+
+struct AppUninstallerView: View {
+    let appState: AppState
+
+    private enum Mode: Int {
+        case installed = 0
+        case orphans = 1
+    }
+
+    @State private var mode: Mode = .installed
+    @State private var apps: [InstalledAppInfo] = []
+    @State private var selectedAppID: String?
+    @State private var associatedFiles: [AssociatedAppFile] = []
+    @State private var orphanedLeftovers: [OrphanedLeftoverItem] = []
+    @State private var query = ""
+    @State private var sortBySize = false
+    @State private var isScanningApps = false
+    @State private var isScanningFiles = false
+    @State private var isScanningOrphans = false
+    @State private var scanGeneration = 0
+    @State private var runningRefreshToken = 0
+    @State private var showConfirmAlert = false
+    @State private var showResetConfirmAlert = false
+    @State private var showOrphanConfirmAlert = false
+    @State private var pendingPrivilegedPaths: [String] = []
+    @State private var showAdminPrompt = false
+
+    private var filteredApps: [InstalledAppInfo] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let base = q.isEmpty ? apps : apps.filter {
+            $0.name.lowercased().contains(q)
+                || ($0.bundleIdentifier?.lowercased().contains(q) ?? false)
+        }
+        return sortBySize ? base.sorted { $0.bundleSizeBytes > $1.bundleSizeBytes } : base
+    }
+
+    private func runningInstance(for app: InstalledAppInfo) -> NSRunningApplication? {
+        _ = runningRefreshToken
+        guard let bid = app.bundleIdentifier, !bid.isEmpty else { return nil }
+        return NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bid && !$0.isTerminated })
+    }
+
+    private var selectedApp: InstalledAppInfo? {
+        filteredApps.first(where: { $0.id == selectedAppID }) ?? filteredApps.first
+    }
+
+    private var totalSelectedLeftoversBytes: UInt64 {
+        associatedFiles.filter(\.isSelected).reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    private var totalSelectedReclaimBytes: UInt64 {
+        (selectedApp?.bundleSizeBytes ?? 0) + totalSelectedLeftoversBytes
+    }
+
+    private var totalSelectedOrphanBytes: UInt64 {
+        orphanedLeftovers.filter(\.isSelected).reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                OmniSegmentedControl(
+                    options: [(.installed, "已安装应用"), (.orphans, "已卸载残留")],
+                    selection: $mode
+                )
+
+                if mode == .installed {
+                    OmniBadge(text: "已安装 \(apps.count) 个应用", color: .secondary)
+
+                    OmniSegmentedControl(
+                        options: [(false, "按名称"), (true, "按体积")],
+                        selection: $sortBySize
+                    )
+
+                    Spacer()
+                    OmniActionButton(title: isScanningApps ? "扫描中…" : "重新扫描应用", systemImage: "arrow.clockwise", role: .secondary) {
+                        scanApps()
+                    }
+                    .disabled(isScanningApps)
+                } else {
+                    OmniBadge(text: "发现 \(orphanedLeftovers.count) 项孤立残留", color: .orange, showDot: !orphanedLeftovers.isEmpty)
+                    Spacer()
+                    OmniActionButton(title: isScanningOrphans ? "扫描中…" : "扫描孤立残留", systemImage: "magnifyingglass", role: .secondary) {
+                        scanOrphans()
+                    }
+                    .disabled(isScanningOrphans)
+                }
+            }
+            .padding(16)
+
+            Divider().opacity(0.5)
+
+            if mode == .installed {
+                installedAppsSplitView
+            } else {
+                orphanedLeftoversView
+            }
+        }
+        .task {
+            if apps.isEmpty { scanApps() }
+        }
+        .onChange(of: mode) { _, newMode in
+            if newMode == .orphans && orphanedLeftovers.isEmpty && !isScanningOrphans {
+                scanOrphans()
+            }
+        }
+        .onChange(of: selectedApp?.id) { _, _ in
+            if let app = selectedApp {
+                if selectedAppID != app.id {
+                    selectApp(app)
+                }
+            } else {
+                selectedAppID = nil
+                associatedFiles = []
+            }
+        }
+        .alert("确认移至废纸篓？", isPresented: $showConfirmAlert, presenting: selectedApp) { app in
+            Button("取消", role: .cancel) {}
+            Button("移至废纸篓", role: .destructive) {
+                performUninstall(app)
+            }
+        } message: { app in
+            let selectedCount = associatedFiles.filter(\.isSelected).count
+            Text("将先退出关联 LaunchAgent，再把「\(app.name)」及勾选的 \(selectedCount) 项关联文件移至废纸篓，共释放 \(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))。")
+        }
+        .alert("仅重置应用配置与缓存？", isPresented: $showResetConfirmAlert, presenting: selectedApp) { app in
+            Button("取消", role: .cancel) {}
+            Button("仅清理残留保留本体", role: .destructive) {
+                performResetAppData(app)
+            }
+        } message: { app in
+            let selectedCount = associatedFiles.filter(\.isSelected).count
+            Text("保留「\(app.name).app」本体，仅将勾选的 \(selectedCount) 项偏好、缓存与沙盒数据移入废纸篓（释放 \(SystemMetricsFormatter.formatBytes(totalSelectedLeftoversBytes))）。")
+        }
+        .alert("确认清理已卸载软件残留？", isPresented: $showOrphanConfirmAlert) {
+            Button("取消", role: .cancel) {}
+            Button("移至废纸篓", role: .destructive) {
+                performCleanOrphans()
+            }
+        } message: {
+            let count = orphanedLeftovers.filter(\.isSelected).count
+            Text("将把勾选的 \(count) 项孤立残留文件移至废纸篓，共释放 \(SystemMetricsFormatter.formatBytes(totalSelectedOrphanBytes))。")
+        }
+        .alert("需要管理员权限移除系统级文件", isPresented: $showAdminPrompt) {
+            Button("跳过系统目录", role: .cancel) {
+                pendingPrivilegedPaths = []
+            }
+            Button("授权并彻底清除", role: .destructive) {
+                let paths = pendingPrivilegedPaths
+                pendingPrivilegedPaths = []
+                Task {
+                    let ok = await AppUninstallerEngine.removePrivilegedPaths(paths)
+                    ToastHUDController.shared.show(
+                        message: ok ? "已彻底移除 \(paths.count) 项系统级残留" : "未获取管理员授权，已跳过系统级目录",
+                        symbol: ok ? "checkmark.shield.fill" : "exclamationmark.triangle",
+                        accent: ok ? .green : .orange
+                    )
+                    if let current = selectedApp {
+                        selectApp(current)
+                    }
+                }
+            }
+        } message: {
+            Text("有 \(pendingPrivilegedPaths.count) 项位于 /Library 系统目录下，需要 macOS 管理员授权才能删除。")
+        }
+    }
+
+    private var installedAppsSplitView: some View {
+        HStack(spacing: 0) {
+            // Left: Installed Apps
+            VStack(spacing: 8) {
+                OmniSearchField(placeholder: "搜索应用名称或 Bundle ID…", text: $query)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 12)
+
+                if isScanningApps && apps.isEmpty {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("正在扫描已安装应用…")
+                            .font(OmniFont.secondary)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if filteredApps.isEmpty {
+                    OmniEmptyState(icon: "app.dashed", title: "未找到匹配的应用", subtitle: "尝试清除搜索关键词或重新扫描")
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 3) {
+                            ForEach(filteredApps) { app in
+                                AppListRow(
+                                    app: app,
+                                    isSelected: selectedApp?.id == app.id
+                                ) {
+                                    selectApp(app)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 12)
+                    }
+                }
+            }
+            .frame(width: 295)
+
+            Divider().opacity(0.5)
+
+            // Right: App Details + Associated Files
+            if let app = selectedApp {
+                VStack(alignment: .leading, spacing: 14) {
+                    OmniCard(padding: 16) {
+                        HStack(spacing: 14) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: app.appURL.path))
+                                .resizable()
+                                .frame(width: 54, height: 54)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 8) {
+                                    Text(app.name)
+                                        .font(.system(size: 17, weight: .bold))
+                                    OmniBadge(text: "v\(app.version)", color: .secondary)
+                                    if runningInstance(for: app) != nil {
+                                        OmniBadge(text: "运行中", color: .green, showDot: true)
+                                    }
+                                }
+                                Text(app.bundleIdentifier ?? app.appURL.path)
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Text("应用本体：\(SystemMetricsFormatter.formatBytes(app.bundleSizeBytes)) · 预计共释放 \(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.red)
+                                    .monospacedDigit()
+                            }
+
+                            Spacer()
+
+                            if let running = runningInstance(for: app) {
+                                OmniActionButton(title: "退出进程", systemImage: "power", role: .destructive, height: 26) {
+                                    if !running.terminate() {
+                                        _ = running.forceTerminate()
+                                    }
+                                    runningRefreshToken &+= 1
+                                    Task { @MainActor in
+                                        try? await Task.sleep(for: .milliseconds(350))
+                                        runningRefreshToken &+= 1
+                                    }
+                                    ToastHUDController.shared.show(message: "已请求退出 \(app.name)", symbol: "power", accent: .orange)
+                                }
+                            }
+
+                            OmniActionButton(title: "在访达显示", systemImage: "folder", role: .secondary, height: 26) {
+                                NSWorkspace.shared.activateFileViewerSelecting([app.appURL])
+                            }
+                        }
+                    }
+
+                    HStack {
+                        Text("深度扫描关联文件（16 个用户目录 + 隐藏配置 + 系统 /Library：\(associatedFiles.count) 项）")
+                            .font(.system(size: 13, weight: .semibold))
+                        Spacer()
+                        if !associatedFiles.isEmpty {
+                            Button("全选") {
+                                for i in associatedFiles.indices { associatedFiles[i].isSelected = true }
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.accentColor)
+
+                            Button("全不选") {
+                                for i in associatedFiles.indices { associatedFiles[i].isSelected = false }
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if isScanningFiles {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("正在深度检索 ~/Library、~/.config 与 /Library 关联残留…")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if associatedFiles.isEmpty {
+                        OmniEmptyState(
+                            icon: "checkmark.seal",
+                            title: "未发现关联残留文件",
+                            subtitle: "可直接将应用本体移至废纸篓"
+                        )
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 6) {
+                                ForEach($associatedFiles) { $file in
+                                    OmniCard(padding: 10, cornerRadius: 10) {
+                                        HStack(spacing: 10) {
+                                            Toggle("", isOn: $file.isSelected)
+                                                .labelsHidden()
+                                                .toggleStyle(.checkbox)
+
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                HStack(spacing: 6) {
+                                                    Text(file.url.lastPathComponent)
+                                                        .font(.system(size: 12.5, weight: .medium))
+                                                        .lineLimit(1)
+                                                    OmniBadge(text: file.category, color: .blue)
+                                                    if file.requiresAdmin {
+                                                        OmniBadge(text: "需管理员", color: .orange)
+                                                    }
+                                                }
+                                                Text(file.url.path)
+                                                    .font(.system(size: 10.5, design: .monospaced))
+                                                    .foregroundStyle(.tertiary)
+                                                    .lineLimit(1)
+                                                    .truncationMode(.middle)
+                                            }
+
+                                            Spacer()
+
+                                            Text(SystemMetricsFormatter.formatBytes(file.sizeBytes))
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .monospacedDigit()
+                                                .foregroundStyle(.secondary)
+
+                                            Button {
+                                                NSWorkspace.shared.activateFileViewerSelecting([file.url])
+                                            } label: {
+                                                Image(systemName: "folder")
+                                                    .font(.system(size: 11.5))
+                                            }
+                                            .buttonStyle(.plain)
+                                            .help("在访达中查看")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        if !associatedFiles.isEmpty {
+                            OmniActionButton(
+                                title: "仅重置数据（保留应用）",
+                                systemImage: "arrow.counterclockwise",
+                                role: .secondary
+                            ) {
+                                showResetConfirmAlert = true
+                            }
+                            .disabled(totalSelectedLeftoversBytes == 0 && associatedFiles.allSatisfy { !$0.isSelected })
+                        }
+                        Spacer()
+                        OmniActionButton(
+                            title: "移至废纸篓彻底卸载（释放 \(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))）",
+                            systemImage: "trash.fill",
+                            role: .destructive
+                        ) {
+                            showConfirmAlert = true
+                        }
+                    }
+                }
+                .padding(16)
+                .frame(minWidth: 380)
+            } else {
+                OmniEmptyState(icon: "trash.square", title: "选择要卸载的应用", subtitle: "从左侧列表选择任意软件即可自动深度扫描全部残留")
+            }
+        }
+    }
+
+    private var orphanedLeftoversView: some View {
+        VStack(spacing: 0) {
+            if isScanningOrphans {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在交叉比对已安装应用与 ~/Library，定位“已删 App 但还在占用磁盘”的孤立目录…")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if orphanedLeftovers.isEmpty {
+                OmniEmptyState(
+                    icon: "checkmark.shield",
+                    title: "未发现孤立残留目录",
+                    subtitle: "已卸载应用在 ~/Library 中的残留目录很干净"
+                )
+            } else {
+                VStack(spacing: 12) {
+                    OmniCard(padding: 12) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("已勾选释放空间：\(SystemMetricsFormatter.formatBytes(totalSelectedOrphanBytes))")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(.orange)
+                                    .monospacedDigit()
+                                Text("以下目录未匹配当前已安装 App（已排除 Apple 与常见共享框架目录），默认不勾选，请确认后清理")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            OmniActionButton(title: "清理选中残留", systemImage: "trash.fill", role: .destructive) {
+                                showOrphanConfirmAlert = true
+                            }
+                            .disabled(orphanedLeftovers.allSatisfy { !$0.isSelected })
+                        }
+                    }
+
+                    ScrollView {
+                        LazyVStack(spacing: 6) {
+                            ForEach($orphanedLeftovers) { $item in
+                                OmniCard(padding: 10, cornerRadius: 10) {
+                                    HStack(spacing: 10) {
+                                        Toggle("", isOn: $item.isSelected)
+                                            .labelsHidden()
+                                            .toggleStyle(.checkbox)
+
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 6) {
+                                                Text(item.name)
+                                                    .font(.system(size: 12.5, weight: .semibold))
+                                                    .lineLimit(1)
+                                                OmniBadge(text: item.category, color: .orange)
+                                            }
+                                            Text(item.url.path)
+                                                .font(.system(size: 10.5, design: .monospaced))
+                                                .foregroundStyle(.tertiary)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        }
+
+                                        Spacer()
+
+                                        Text(SystemMetricsFormatter.formatBytes(item.sizeBytes))
+                                            .font(.system(size: 12, weight: .bold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+
+                                        Button {
+                                            NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                                        } label: {
+                                            Image(systemName: "folder")
+                                                .font(.system(size: 11.5))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("在访达中查看")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+            }
+        }
+    }
+
+    private func scanApps() {
+        isScanningApps = true
+        scanGeneration &+= 1
+        let gen = scanGeneration
+        DispatchQueue.global(qos: .userInitiated).async {
+            // Phase 1: Instant listing (<50ms) so UI populates immediately
+            let fastApps = AppUninstallerEngine.scanInstalledApps(computeSizes: false)
+            Task { @MainActor in
+                guard self.scanGeneration == gen else { return }
+                self.apps = fastApps
+                self.isScanningApps = false
+                if let current = self.selectedApp {
+                    if self.selectedAppID != current.id || (self.associatedFiles.isEmpty && !self.isScanningFiles) {
+                        self.selectApp(current)
+                    }
+                } else if let first = self.filteredApps.first {
+                    self.selectApp(first)
+                }
+            }
+
+            // Phase 2: Compute actual .app bundle sizes in background
+            var sizedApps = fastApps
+            for idx in sizedApps.indices {
+                let item = sizedApps[idx]
+                let size = AppUninstallerEngine.directorySize(at: item.appURL)
+                sizedApps[idx] = InstalledAppInfo(
+                    name: item.name,
+                    bundleIdentifier: item.bundleIdentifier,
+                    version: item.version,
+                    appURL: item.appURL,
+                    bundleSizeBytes: size
+                )
+            }
+            let completedApps = sizedApps
+            Task { @MainActor in
+                guard self.scanGeneration == gen else { return }
+                self.apps = completedApps
+            }
+        }
+    }
+
+    private func selectApp(_ app: InstalledAppInfo) {
+        selectedAppID = app.id
+        isScanningFiles = true
+        associatedFiles = []
+        DispatchQueue.global(qos: .userInitiated).async {
+            let files = AppUninstallerEngine.findAssociatedFiles(for: app)
+            Task { @MainActor in
+                if self.selectedAppID == app.id {
+                    self.associatedFiles = files
+                    self.isScanningFiles = false
+                }
+            }
+        }
+    }
+
+    private func scanOrphans() {
+        isScanningOrphans = true
+        let snapshotApps = apps
+        DispatchQueue.global(qos: .userInitiated).async {
+            let installed = snapshotApps.isEmpty ? AppUninstallerEngine.scanInstalledApps() : snapshotApps
+            let orphans = AppUninstallerEngine.scanOrphanedLeftovers(installedApps: installed)
+            Task { @MainActor in
+                self.orphanedLeftovers = orphans
+                self.isScanningOrphans = false
+            }
+        }
+    }
+
+    private func performUninstall(_ app: InstalledAppInfo) {
+        let targets = associatedFiles.filter(\.isSelected).map(\.url)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = AppUninstallerEngine.uninstallToTrash(appURL: app.appURL, selectedFiles: targets)
+            Task { @MainActor in
+                let privileged = result.failedPaths.filter { $0.hasPrefix("/Library/") }
+                if result.failedPaths.isEmpty {
+                    ToastHUDController.shared.show(
+                        message: "已彻底卸载 \(app.name)，释放 \(SystemMetricsFormatter.formatBytes(result.freedBytes))",
+                        symbol: "trash.fill",
+                        accent: .green
+                    )
+                } else if !privileged.isEmpty {
+                    self.pendingPrivilegedPaths = privileged
+                    self.showAdminPrompt = true
+                } else {
+                    ToastHUDController.shared.show(
+                        message: "已移入废纸篓 \(result.trashedCount) 项，\(result.failedPaths.count) 项被占用跳过",
+                        symbol: "exclamationmark.triangle.fill",
+                        accent: .orange
+                    )
+                }
+                self.selectedAppID = nil
+                self.scanApps()
+            }
+        }
+    }
+
+    private func performResetAppData(_ app: InstalledAppInfo) {
+        let targets = associatedFiles.filter(\.isSelected).map(\.url)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = AppUninstallerEngine.resetAppData(selectedFiles: targets)
+            Task { @MainActor in
+                if result.failedPaths.isEmpty {
+                    ToastHUDController.shared.show(
+                        message: "已重置 \(app.name) 数据（清理 \(result.trashedCount) 项，释放 \(SystemMetricsFormatter.formatBytes(result.freedBytes))）",
+                        symbol: "arrow.counterclockwise",
+                        accent: .green
+                    )
+                } else {
+                    ToastHUDController.shared.show(
+                        message: "已清理 \(result.trashedCount) 项（释放 \(SystemMetricsFormatter.formatBytes(result.freedBytes))），\(result.failedPaths.count) 项失败或受保护",
+                        symbol: "exclamationmark.triangle.fill",
+                        accent: .orange
+                    )
+                }
+                self.selectApp(app)
+            }
+        }
+    }
+
+    private func performCleanOrphans() {
+        let targets = orphanedLeftovers.filter(\.isSelected).map(\.url)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = AppUninstallerEngine.trashFilesOnly(targets)
+            Task { @MainActor in
+                if res.failedPaths.isEmpty {
+                    ToastHUDController.shared.show(
+                        message: "已清理 \(res.trashedCount) 项孤立残留，释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))",
+                        symbol: "sparkles",
+                        accent: .green
+                    )
+                } else {
+                    ToastHUDController.shared.show(
+                        message: "已清理 \(res.trashedCount) 项（释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))），\(res.failedPaths.count) 项失败",
+                        symbol: "exclamationmark.triangle.fill",
+                        accent: .orange
+                    )
+                }
+                self.scanOrphans()
+            }
+        }
+    }
+}
+
+private struct AppListRow: View {
+    let app: InstalledAppInfo
+    let isSelected: Bool
+    let onTap: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: app.appURL.path))
+                .resizable()
+                .frame(width: 28, height: 28)
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(app.name)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+                Text("v\(app.version)")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            Text(app.bundleSizeBytes > 0 ? SystemMetricsFormatter.formatBytes(app.bundleSizeBytes) : "计算中…")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                .fill(isSelected ? Color.accentColor.opacity(0.16) : (isHovered ? Color.primary.opacity(0.05) : Color.clear))
+        )
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
+        .onHover { isHovered = $0 }
+    }
+}

@@ -1,0 +1,509 @@
+import OmniKitCore
+import SwiftUI
+
+struct ClipboardHistoryView: View {
+    let appState: AppState
+    @State private var query = ""
+    @State private var selectedKind: ClipboardKind? = nil
+    @State private var pinnedOnly = false
+    @State private var selectedItemID: UUID?
+    @State private var showClearUnpinnedConfirm = false
+    @State private var decodedImage: NSImage?
+    @State private var decodedCGImage: CGImage?
+    @State private var primaryDetectedMatch: SmartMatchResult?
+
+    private var filteredItems: [ClipboardItem] {
+        _ = appState.clipboardService.items.count
+        return appState.clipboardService.filtered(query: query, kind: selectedKind, pinnedOnly: pinnedOnly)
+    }
+
+    private var selectedItem: ClipboardItem? {
+        filteredItems.first(where: { $0.id == selectedItemID }) ?? filteredItems.first
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                OmniSearchField(placeholder: "搜索剪贴记录、来源应用或色值…", text: $query)
+
+                OmniSegmentedControl(
+                    options: [(ClipboardKind?.none, "全部")] + ClipboardKind.allCases.map { (ClipboardKind?.some($0), $0.title) },
+                    selection: $selectedKind
+                )
+
+                OmniPillToggle(title: "仅看置顶", isOn: $pinnedOnly, systemImage: "pin")
+
+                OmniActionButton(title: "悬浮拾取器", systemImage: "rectangle.stack", role: .secondary) {
+                    appState.onToggleClipboardPicker?()
+                }
+
+                OmniActionButton(title: "清空未置顶", systemImage: "trash", role: .destructive) {
+                    showClearUnpinnedConfirm = true
+                }
+                .disabled(!appState.clipboardService.items.contains(where: { !$0.isPinned }))
+            }
+            .padding(16)
+
+            Divider().opacity(0.5)
+
+            HStack(spacing: 0) {
+                if filteredItems.isEmpty {
+                    OmniEmptyState(
+                        icon: "clipboard",
+                        title: "没有匹配的剪贴板记录",
+                        subtitle: "在任意应用中复制文本、链接、颜色代码或图片后将自动记录到这里"
+                    )
+                    .frame(width: 340)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(filteredItems) { item in
+                                ClipboardHistoryRow(
+                                    item: item,
+                                    isSelected: (selectedItemID ?? filteredItems.first?.id) == item.id,
+                                    onSelect: { selectedItemID = item.id },
+                                    onCopy: { appState.clipboardService.copyToPasteboard(item, autoPaste: false) },
+                                    onTogglePin: { appState.clipboardService.togglePin(id: item.id) },
+                                    onDelete: { appState.clipboardService.delete(id: item.id) }
+                                )
+                            }
+                        }
+                        .padding(10)
+                    }
+                    .frame(width: 340)
+                }
+
+                Divider().opacity(0.5)
+
+                if let current = selectedItem {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            OmniBadge(text: current.kind.title, color: .green)
+                            if let app = current.sourceApp {
+                                Text("来自 \(app)")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            OmniActionButton(
+                                title: current.isPinned ? "取消置顶" : "置顶",
+                                systemImage: current.isPinned ? "pin.slash" : "pin",
+                                role: .secondary,
+                                height: 26
+                            ) {
+                                appState.clipboardService.togglePin(id: current.id)
+                            }
+
+                            OmniActionButton(title: "删除", systemImage: "trash", role: .destructive, height: 26) {
+                                appState.clipboardService.delete(id: current.id)
+                            }
+                        }
+
+                        if current.kind == .image {
+                            OmniCard(padding: 12) {
+                                if let img = decodedImage {
+                                    Image(nsImage: img)
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fit)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                } else {
+                                    ProgressView("正在加载图片预览…")
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                }
+                            }
+                        } else {
+                            if current.kind == .color, let hex = current.hexColor {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(Color(hex: hex))
+                                    .frame(height: 76)
+                                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                            }
+                            OmniCodeViewer(title: "完整内容", text: current.text ?? "")
+                        }
+
+                        HStack {
+                            if let txt = current.text {
+                                let lines = max(1, txt.components(separatedBy: .newlines).count)
+                                Text("\(txt.count) 字符 · \(lines) 行 · \(txt.utf8.count) 字节 · \(current.createdAt.formatted(date: .abbreviated, time: .standard))")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.tertiary)
+                                    .monospacedDigit()
+                            } else {
+                                Text(current.createdAt.formatted(date: .abbreviated, time: .standard))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Spacer()
+
+                            if current.kind == .image, let cg = decodedCGImage {
+                                OmniActionButton(title: "OCR 识字", systemImage: "text.viewfinder", role: .secondary) {
+                                    appState.screenshotService.performOCR(on: cg)
+                                }
+                                OmniActionButton(title: "识字并翻译", systemImage: "character.book.closed.fill", role: .secondary) {
+                                    appState.screenshotService.performOCRTranslate(on: cg)
+                                }
+                            }
+
+                            if let match = primaryDetectedMatch,
+                               let targetTool = standaloneTool(for: match.kind) {
+                                OmniActionButton(title: "用 \(match.badge) 打开", systemImage: match.sfSymbol, role: .secondary, height: 28) {
+                                    appState.openStandaloneTool(targetTool, initialInput: match.initialInput)
+                                }
+                            }
+
+                            OmniActionButton(title: "复制此项", systemImage: "doc.on.doc", role: .primary) {
+                                appState.clipboardService.copyToPasteboard(current, autoPaste: false)
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .frame(minWidth: 300)
+                } else {
+                    OmniEmptyState(icon: "doc.text.magnifyingglass", title: "选择一条记录", subtitle: "在左侧列表点击条目以查看完整内容与元数据")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+        .task(id: selectedItem?.id) {
+            decodedImage = nil
+            decodedCGImage = nil
+            primaryDetectedMatch = nil
+            guard let item = selectedItem else { return }
+            if item.kind == .image, let imageURL = appState.clipboardService.imageURL(for: item) {
+                let loaded = await Task.detached(priority: .userInitiated) { () -> NSImage? in
+                    NSImage(contentsOf: imageURL)
+                }.value
+                guard !Task.isCancelled else { return }
+                decodedImage = loaded
+                decodedCGImage = loaded?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            } else if let text = item.text {
+                let match = await Task.detached(priority: .userInitiated) {
+                    ClipboardIntentDetector.detect(from: text).first
+                }.value
+                guard !Task.isCancelled else { return }
+                primaryDetectedMatch = match
+            }
+        }
+        .alert("确认清空所有未置顶记录？", isPresented: $showClearUnpinnedConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("清空未置顶", role: .destructive) {
+                appState.clipboardService.clearUnpinned()
+            }
+        } message: {
+            Text("置顶的剪贴板记录将被保留，其余历史记录与图片缓存将被移除。")
+        }
+    }
+
+    private func standaloneTool(for kind: DetectedIntentKind) -> StandaloneToolID? {
+        switch kind {
+        case .json: return .devJSON
+        case .timestamp, .dateString: return .devTimestamp
+        case .numberBase: return .devNumberBase
+        case .jwt: return .devJWT
+        case .cron: return .devCron
+        case .hexColor: return .devColorLab
+        case .urlEncoded, .base64: return .devEncoder
+        default: return nil
+        }
+    }
+}
+
+private struct ClipboardHistoryRow: View {
+    let item: ClipboardItem
+    let isSelected: Bool
+    let onSelect: () -> Void
+    let onCopy: () -> Void
+    let onTogglePin: () -> Void
+    let onDelete: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if item.kind == .color, let hex = item.hexColor {
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Color(hex: hex))
+                    .frame(width: 20, height: 20)
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.7))
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.primary.opacity(0.06))
+                        .frame(width: 24, height: 24)
+                    Image(systemName: item.kind.sfSymbol)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.previewTitle)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    if let app = item.sourceApp {
+                        Text(app)
+                    }
+                    Text(item.createdAt, style: .time)
+                }
+                .font(.system(size: 10.5))
+                .foregroundStyle(.tertiary)
+            }
+
+            Spacer()
+
+            if isHovered {
+                HStack(spacing: 4) {
+                    Button(action: onCopy) {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 11))
+                    }
+                    .buttonStyle(.plain)
+                    .help("复制")
+
+                    Button(action: onTogglePin) {
+                        Image(systemName: item.isPinned ? "pin.slash" : "pin")
+                            .font(.system(size: 11))
+                            .foregroundStyle(item.isPinned ? .orange : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("置顶/取消置顶")
+
+                    Button(action: onDelete) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.red)
+                    }
+                    .buttonStyle(.plain)
+                    .help("删除")
+                }
+            } else if item.isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.orange)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(isSelected ? Color.accentColor.opacity(0.16) : (isHovered ? Color.primary.opacity(0.05) : Color.clear))
+        )
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2, perform: onCopy)
+        .onTapGesture(perform: onSelect)
+        .onHover { isHovered = $0 }
+    }
+}
+
+struct WindowManagerView: View {
+    let appState: AppState
+    @State private var workspaceName = ""
+
+    private let layoutGroups: [(title: String, actions: [WindowSnapAction])] = [
+        ("二分屏与全屏", [.leftHalf, .rightHalf, .topHalf, .bottomHalf, .maximize, .almostMaximize, .center]),
+        ("四象限分屏", [.topLeft, .topRight, .bottomLeft, .bottomRight]),
+        ("三分屏与跨显示器", [.leftThird, .centerThird, .rightThird, .nextDisplay, .previousDisplay])
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 10) {
+                    Text("兼容 Rectangle 全局快捷键，支持单窗分屏与多窗口工作区一键保存恢复")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    OmniActionButton(title: "窗口级切换器 (⌥W)", systemImage: "rectangle.stack", role: .secondary, height: 26) {
+                        appState.onToggleWindowSwitcher?()
+                    }
+                    OmniActionButton(title: "当前 App 快捷键 (⌥/)", systemImage: "command", role: .secondary, height: 26) {
+                        appState.onToggleShortcutCheatsheet?()
+                    }
+                }
+
+                if !appState.permissionManager.hasAccessibility {
+                    OmniCard(highlightBorder: .orange.opacity(0.5)) {
+                        HStack {
+                            Image(systemName: "hand.raised.fill")
+                                .font(.title2)
+                                .foregroundStyle(.orange)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("需要「辅助功能」权限以移动与调整其他应用窗口")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("授权后即可在任意应用中使用 ⌃⌥←/→/↑/↓/↩/C 全局控制窗口")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            OmniActionButton(title: "前往授权", systemImage: "hand.raised.fill", role: .primary) {
+                                appState.permissionManager.request(.accessibility)
+                            }
+                        }
+                    }
+                }
+
+                OmniCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("多窗口工作区布局预设（保存当前各软件窗口位置，一键切换工作流）")
+                            .font(.system(size: 13.5, weight: .semibold))
+
+                        HStack(spacing: 8) {
+                            OmniTextField(placeholder: "例如：开发联调布局 / 写文档双屏", text: $workspaceName)
+                            OmniActionButton(title: "保存当前桌面布局", systemImage: "square.grid.2x2.badge.plus", role: .primary) {
+                                let name = workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                appState.saveCurrentWindowWorkspace(name: name.isEmpty ? "工作区 \(appState.windowWorkspaces.count + 1)" : name)
+                                workspaceName = ""
+                            }
+                        }
+
+                        if !appState.windowWorkspaces.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(appState.windowWorkspaces) { preset in
+                                        HStack(spacing: 6) {
+                                            Button {
+                                                appState.applyWindowWorkspace(preset)
+                                            } label: {
+                                                HStack(spacing: 5) {
+                                                    Image(systemName: "macwindow.on.rectangle")
+                                                        .font(.system(size: 11))
+                                                    Text("\(preset.name) (\(preset.entries.count) 窗)")
+                                                        .font(.system(size: 12, weight: .medium))
+                                                }
+                                            }
+                                            .buttonStyle(.plain)
+
+                                            Button {
+                                                appState.deleteWindowWorkspace(id: preset.id)
+                                            } label: {
+                                                Image(systemName: "xmark.circle.fill")
+                                                    .font(.system(size: 11))
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(Capsule().fill(Color.indigo.opacity(0.14)))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ForEach(layoutGroups, id: \.title) { group in
+                    OmniCard {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(group.title)
+                                .font(.system(size: 13.5, weight: .semibold))
+
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 148, maximum: 190), spacing: 10)], spacing: 10) {
+                                ForEach(group.actions) { action in
+                                    WindowSnapTile(
+                                        action: action,
+                                        shortcutLabel: appState.shortcutLabel(for: action)
+                                    ) {
+                                        appState.triggerWindowSnap(action)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .onAppear {
+            appState.permissionManager.refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            appState.permissionManager.refresh()
+        }
+    }
+}
+
+private struct WindowSnapTile: View {
+    let action: WindowSnapAction
+    let shortcutLabel: String?
+    let onTrigger: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onTrigger) {
+            VStack(spacing: 8) {
+                MiniScreenWireframe(action: action, isHovered: isHovered)
+
+                HStack(spacing: 4) {
+                    Text(action.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer()
+                    if let shortcutLabel {
+                        ShortcutBadge(text: shortcutLabel)
+                    }
+                }
+            }
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(isHovered ? 0.08 : 0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(isHovered ? Color.indigo.opacity(0.5) : Color.primary.opacity(0.06), lineWidth: 1)
+            )
+        }
+        .buttonStyle(OmniInteractiveButtonStyle())
+        .onHover { isHovered = $0 }
+    }
+}
+
+private struct MiniScreenWireframe: View {
+    let action: WindowSnapAction
+    let isHovered: Bool
+
+    var body: some View {
+        let virtualFrame = CGRect(x: 0, y: 0, width: 1000, height: 600)
+        let snapRect = WindowSnapGeometry.targetRect(
+            for: action,
+            in: virtualFrame,
+            currentWindowSize: CGSize(width: 600, height: 420),
+            gap: 20
+        )
+        let scale: CGFloat = 0.1
+        let scaledW = max(8, snapRect.width * scale)
+        let scaledH = max(8, snapRect.height * scale)
+        let scaledX = snapRect.minX * scale
+        // Convert bottom-left AppKit rect into top-left SwiftUI offset
+        let swiftUIY = (virtualFrame.height - snapRect.maxY) * scale
+
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Color.primary.opacity(0.06))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
+                )
+
+            if action == .nextDisplay || action == .previousDisplay {
+                HStack(spacing: 6) {
+                    Image(systemName: action == .nextDisplay ? "arrow.right.circle.fill" : "arrow.left.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(isHovered ? Color.indigo : Color.indigo.opacity(0.75))
+                }
+                .frame(width: 100, height: 60)
+            } else {
+                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                    .fill(isHovered ? Color.indigo : Color.indigo.opacity(0.7))
+                    .frame(width: scaledW, height: scaledH)
+                    .offset(x: scaledX, y: swiftUIY)
+            }
+        }
+        .frame(width: 100, height: 60)
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
+}

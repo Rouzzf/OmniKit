@@ -1,0 +1,1037 @@
+import AppKit
+import Charts
+import OmniKitCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct MenuBarPopoverView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let appState: AppState
+    @State private var drawerTab = 0 // 0: CPU, 1: 内存, 2: 流量, 3: 端口, 4: 剪贴板
+
+    var body: some View {
+        VStack(spacing: 9) {
+            headerBar
+
+            spotlightTriggerBar
+
+            networkIdentityCard
+
+            if appState.isEnabled(.systemMonitor) {
+                heroTelemetryCard
+            }
+
+            quickActionsGrid
+
+            bottomDrawerCard
+
+            footerBar
+        }
+        .padding(14)
+        .frame(width: 428)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(
+            OmniPalette.windowBackground(colorScheme)
+                .opacity(colorScheme == .dark ? 0.72 : 0.78)
+        )
+        .preferredColorScheme(appState.appearanceMode.colorScheme)
+    }
+
+    private var headerBar: some View {
+        HStack(spacing: 9) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: "#3B82F6"), Color(hex: "#6366F1")], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 26, height: 26)
+                Image(systemName: "square.grid.2x2.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text("OmniKit")
+                        .font(.system(size: 14, weight: .semibold))
+                    if appState.packetCaptureService.isRunning {
+                        OmniBadge(text: "抓包中", color: .green, showDot: true)
+                    }
+                    if appState.tunnelService.activeTunnelCount > 0 {
+                        OmniBadge(text: "穿透 \(appState.tunnelService.activeTunnelCount)", color: .cyan, showDot: true)
+                    }
+                }
+                Text(OmniL10n.tr("macOS 开发者效率套件", "macOS Native Power Suite", lang: appState.appLanguage))
+                    .font(OmniFont.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            if appState.screenRecorderService.isRecording {
+                Button {
+                    appState.screenRecorderService.stopRecording()
+                } label: {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 6.5, height: 6.5)
+                        Text("停止录屏")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .background(Capsule().fill(Color.red.opacity(0.20)))
+                    .foregroundStyle(.red)
+                }
+                .buttonStyle(.plain)
+                .help("点击结束录制并导出 GIF / MP4")
+            }
+
+            if appState.isEnabled(.privacyGuard),
+               (appState.privacyGuardService.isMicActive || appState.privacyGuardService.isCameraActive) {
+                Button {
+                    appState.openStandaloneTool(.privacyGuard)
+                } label: {
+                    Image(systemName: appState.privacyGuardService.isCameraActive ? "video.fill" : "mic.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill((appState.privacyGuardService.isCameraActive ? Color.red : Color.orange).opacity(0.20)))
+                        .foregroundStyle(appState.privacyGuardService.isCameraActive ? .red : .orange)
+                }
+                .buttonStyle(.plain)
+                .help("检测到摄像头或麦克风正在被调用，点击查看")
+            }
+
+            if appState.isEnabled(.focusTimer),
+               (appState.focusTimerService.isRunning || appState.focusTimerService.isPaused) {
+                let isBreak = appState.focusTimerService.preset.isBreak
+                let accentColor: Color = isBreak ? .green : Color(hex: "#F43F5E")
+                Button {
+                    appState.openStandaloneTool(.focusTimer)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: appState.focusTimerService.isRunning ? "timer" : "pause.circle")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(appState.focusTimerService.menuBarLabel)
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .monospacedDigit()
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .background(Capsule().fill(accentColor.opacity(0.18)))
+                    .foregroundStyle(accentColor)
+                }
+                .buttonStyle(.plain)
+                .help("番茄专注进行中，点击打开计时器面板")
+            }
+
+            if appState.isEnabled(.keepAwake) {
+                Button {
+                    appState.keepAwake.toggle(preset: .hour1)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: appState.keepAwake.isActive ? "cup.and.saucer.fill" : "cup.and.saucer")
+                            .font(.system(size: 11))
+                        if let rem = appState.keepAwake.remainingSeconds {
+                            Text(SystemMetricsFormatter.formatCountdown(rem))
+                                .font(.system(size: 11, weight: .semibold))
+                                .monospacedDigit()
+                        } else if appState.keepAwake.isActive {
+                            Text("防休眠")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                    }
+                    .padding(.horizontal, 8.5)
+                    .frame(height: 26)
+                    .background(
+                        Capsule()
+                            .fill(appState.keepAwake.isActive ? Color.orange.opacity(0.20) : Color.primary.opacity(0.06))
+                    )
+                    .foregroundStyle(appState.keepAwake.isActive ? .orange : .secondary)
+                }
+                .buttonStyle(.plain)
+                .help("点击开启/关闭防休眠")
+            }
+
+            Button {
+                appState.openSettings(tab: 0)
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.06)))
+            }
+            .buttonStyle(.plain)
+            .help("设置 (⌘,)")
+
+            Button {
+                NSApp.terminate(nil)
+            } label: {
+                Image(systemName: "power")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.06)))
+            }
+            .buttonStyle(.plain)
+            .help("退出 OmniKit (⌘Q)")
+        }
+    }
+
+    private var spotlightTriggerBar: some View {
+        Button {
+            appState.onToggleCommandPalette?()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text(OmniL10n.tr("搜索应用 / 本地文件 / 工具 / :端口…", "Search apps, files, tools, :port…", lang: appState.appLanguage))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                ShortcutBadge(text: appState.hotkeyManager.displayLabel(for: .commandPalette))
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.045))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75)
+            )
+        }
+        .buttonStyle(OmniInteractiveButtonStyle())
+    }
+
+    private var networkIdentityCard: some View {
+        PopoverSectionCard(padding: 9) {
+            VStack(alignment: .leading, spacing: 5.5) {
+                // Row 1: Intranet / Tunnel / Gateway
+                HStack(spacing: 6) {
+                    OmniBadge(text: "内网", color: .cyan)
+
+                    Button {
+                        appState.clipboardService.copyPlainText(
+                            appState.metrics.localIPAddress,
+                            toastMessage: "已复制内网 IP \(appState.metrics.localIPAddress)"
+                        )
+                    } label: {
+                        let ifaceSuffix = appState.metrics.primaryInterface != "—" ? " (\(appState.metrics.primaryInterface))" : ""
+                        Text("\(appState.metrics.localIPAddress)\(ifaceSuffix)")
+                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .buttonStyle(.plain)
+                    .help("点击复制本机内网 IP")
+
+                    if let vpnIP = appState.metrics.vpnIPAddress {
+                        Button {
+                            appState.clipboardService.copyPlainText(vpnIP, toastMessage: "已复制隧道 IP \(vpnIP)")
+                        } label: {
+                            Text("TUN \(vpnIP)")
+                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(Color.purple.opacity(0.16)))
+                                .foregroundStyle(.purple)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .buttonStyle(.plain)
+                        .help("点击复制虚拟隧道 IP (\(appState.metrics.vpnInterface ?? "utun"))")
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if let gw = appState.trafficService.gatewayIP, !gw.isEmpty {
+                        Button {
+                            appState.clipboardService.copyPlainText(gw, toastMessage: "已复制默认网关 \(gw)")
+                        } label: {
+                            Text("网关 \(gw)")
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .buttonStyle(.plain)
+                        .help("点击复制默认网关")
+                    }
+                }
+
+                Divider().opacity(0.35)
+
+                // Row 2: Public Exit IP + Full Chinese Geo + Refresh
+                HStack(spacing: 6) {
+                    OmniBadge(text: "出口", color: .green)
+
+                    if let ip = appState.trafficService.publicIPInfo {
+                        Button {
+                            appState.clipboardService.copyPlainText(ip.ip, toastMessage: "已复制公网 IP \(ip.ip)")
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text("\(ip.flagEmoji) \(ip.ip)")
+                                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                Text(ip.compactGeoSummary)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .help("点击复制公网 IP \(ip.ip)（\(ip.compactGeoSummary)）")
+
+                        Spacer(minLength: 4)
+
+                        if ip.latencyMs > 0 {
+                            Text("\(ip.latencyMs)ms")
+                                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                .foregroundStyle(ip.latencyMs < 180 ? .green : .orange)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    } else {
+                        Button {
+                            Task { await appState.trafficService.refreshPublicIP() }
+                        } label: {
+                            Text(appState.trafficService.isFetchingPublicIP ? "正在定位公网出口 IP 与归属地…" : "点击查询公网 IP 与归属地")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        Spacer()
+                    }
+
+                    Button {
+                        Task { await appState.trafficService.refreshPublicIP() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("刷新公网与内网地址")
+                }
+
+                // Row 3: Domestic Direct Exit IP + Geo (when distinct from proxy/global exit)
+                if let dom = appState.trafficService.domesticIPInfo, dom.ip != appState.trafficService.publicIPInfo?.ip {
+                    Divider().opacity(0.35)
+
+                    HStack(spacing: 6) {
+                        OmniBadge(text: "直连", color: .blue)
+
+                        Button {
+                            appState.clipboardService.copyPlainText(dom.ip, toastMessage: "已复制直连 IP \(dom.ip)")
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text("\(dom.flagEmoji) \(dom.ip)")
+                                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                Text(dom.compactGeoSummary)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .help("点击复制直连出口 IP \(dom.ip)（\(dom.compactGeoSummary)）")
+
+                        Spacer(minLength: 4)
+
+                        if dom.latencyMs > 0 {
+                            Text("\(dom.latencyMs)ms")
+                                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var sparklinePoints: [MetricPoint] {
+        if appState.metricHistory.count >= 2 {
+            return appState.metricHistory
+        }
+        if let only = appState.metricHistory.first {
+            let prior = MetricPoint(
+                timestamp: only.timestamp.addingTimeInterval(-1.5),
+                cpuPercent: only.cpuPercent,
+                gpuPercent: only.gpuPercent,
+                memoryPercent: only.memoryPercent,
+                downloadBps: only.downloadBps,
+                uploadBps: only.uploadBps,
+                diskReadBps: only.diskReadBps,
+                diskWriteBps: only.diskWriteBps
+            )
+            return [prior, only]
+        }
+        let now = Date()
+        return [
+            MetricPoint(timestamp: now.addingTimeInterval(-1.5), cpuPercent: 0, gpuPercent: 0, memoryPercent: 0, downloadBps: 0, uploadBps: 0, diskReadBps: 0, diskWriteBps: 0),
+            MetricPoint(timestamp: now, cpuPercent: 0, gpuPercent: 0, memoryPercent: 0, downloadBps: 0, uploadBps: 0, diskReadBps: 0, diskWriteBps: 0)
+        ]
+    }
+
+    private var heroTelemetryCard: some View {
+        Button {
+            appState.openStandaloneTool(.systemMonitor)
+        } label: {
+            PopoverSectionCard(padding: 11) {
+                VStack(spacing: 8) {
+                    HStack(spacing: 10) {
+                        miniRingMetric(
+                            title: "CPU",
+                            progress: appState.metrics.cpuTotal,
+                            value: SystemMetricsFormatter.formatPercent(appState.metrics.cpuTotal),
+                            sub: String(format: "GPU %.0f%%", appState.metrics.gpuUtilizationPercent),
+                            tint: .blue
+                        )
+
+                        Divider().frame(height: 32)
+
+                        miniRingMetric(
+                            title: "内存",
+                            progress: appState.metrics.memoryPressureRatio,
+                            value: SystemMetricsFormatter.formatPercent(appState.metrics.memoryPressureRatio),
+                            sub: SystemMetricsFormatter.formatBytes(appState.metrics.memoryUsedBytes),
+                            tint: .purple
+                        )
+
+                        Divider().frame(height: 32)
+
+                        VStack(alignment: .leading, spacing: 2.5) {
+                            Text("↓ \(SystemMetricsFormatter.formatCompactRate(appState.metrics.netDownloadBps))  ↑ \(SystemMetricsFormatter.formatCompactRate(appState.metrics.netUploadBps))")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.green)
+                                .monospacedDigit()
+                            Text("磁盘 R \(SystemMetricsFormatter.formatCompactRate(appState.metrics.diskReadBps)) · W \(SystemMetricsFormatter.formatCompactRate(appState.metrics.diskWriteBps))")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    Chart(sparklinePoints) { pt in
+                        AreaMark(
+                            x: .value("T", pt.timestamp),
+                            y: .value("CPU", pt.cpuPercent)
+                        )
+                        .foregroundStyle(LinearGradient(colors: [Color.blue.opacity(0.24), Color.blue.opacity(0.01)], startPoint: .top, endPoint: .bottom))
+
+                        LineMark(
+                            x: .value("T", pt.timestamp),
+                            y: .value("CPU", pt.cpuPercent)
+                        )
+                        .foregroundStyle(Color.blue)
+                        .lineStyle(StrokeStyle(lineWidth: 1.4))
+                    }
+                    .chartXAxis(.hidden)
+                    .chartYAxis(.hidden)
+                    .chartYScale(domain: 0...100)
+                    .frame(height: 20)
+                }
+            }
+        }
+        .buttonStyle(OmniInteractiveButtonStyle())
+    }
+
+    private func miniRingMetric(title: String, progress: Double, value: String, sub: String, tint: Color) -> some View {
+        HStack(spacing: 7) {
+            ZStack {
+                Circle()
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 4)
+                Circle()
+                    .trim(from: 0, to: max(0, min(1, progress)))
+                    .stroke(tint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.easeInOut(duration: 0.35), value: progress)
+            }
+            .frame(width: 26, height: 26)
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(value)
+                        .font(.system(size: 12, weight: .bold))
+                        .monospacedDigit()
+                }
+                Text(sub)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+        }
+        .frame(width: 98, alignment: .leading)
+    }
+
+    private var quickActionsGrid: some View {
+        let tiles = appState.popoverTileIDs
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+            ForEach(tiles) { tile in
+                let isLive: Bool = {
+                    switch tile {
+                    case .packetCapture: return appState.packetCaptureService.isRunning
+                    case .tunnelManager: return appState.tunnelService.activeTunnelCount > 0
+                    default: return false
+                    }
+                }()
+                PopoverBentoTile(
+                    title: OmniL10n.tileTitle(tile, lang: appState.appLanguage),
+                    icon: tile.sfSymbol,
+                    shortcut: appState.shortcutLabel(for: tile),
+                    color: Color(hex: tile.accentHex),
+                    enabled: appState.isEnabled(tile.requiredModule),
+                    isLive: isLive,
+                    action: { appState.triggerPopoverTile(tile) }
+                )
+            }
+        }
+    }
+
+    private var bottomDrawerCard: some View {
+        PopoverSectionCard(padding: 10) {
+            VStack(spacing: 8) {
+                HStack(spacing: 3) {
+                    drawerTabPill("CPU", index: 0)
+                    drawerTabPill("内存", index: 1)
+                    drawerTabPill("流量", index: 2)
+                    drawerTabPill("端口", index: 3)
+                    drawerTabPill("剪贴板", index: 4)
+                    Spacer()
+                    Button {
+                        switch drawerTab {
+                        case 0, 1: appState.openStandaloneTool(.systemMonitor)
+                        case 2: appState.openStandaloneTool(.trafficMonitor)
+                        case 3: appState.openStandaloneTool(.portManager)
+                        default: appState.openStandaloneTool(.clipboard)
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text("详情")
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .bold))
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 8)
+                        .frame(height: 22)
+                        .background(
+                            Capsule()
+                                .fill(Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.06))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(colorScheme == .dark ? Color(hex: "#60A5FA") : Color(hex: "#2563EB"))
+                }
+
+                Divider().opacity(0.45)
+
+                Group {
+                    switch drawerTab {
+                    case 0: topCPUList
+                    case 1: topMemoryList
+                    case 2: topTrafficList
+                    case 3: portsDrawerList
+                    default: clipboardDrawerList
+                    }
+                }
+                .frame(height: 112)
+            }
+        }
+    }
+
+    private func drawerTabPill(_ title: String, index: Int) -> some View {
+        let selected = drawerTab == index
+        return Button {
+            drawerTab = index
+            if index == 2 {
+                Task { await appState.trafficService.refreshProcessesAndConnections() }
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                .padding(.horizontal, 8.5)
+                .frame(height: 24)
+                .background(
+                    Capsule()
+                        .fill(selected ? Color.accentColor : Color.clear)
+                )
+                .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.74))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var topCPUList: some View {
+        if appState.topCPUProcesses.isEmpty {
+            Text("正在采样进程 CPU…")
+                .font(.system(size: 12))
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            let trafficByPID = Dictionary(appState.trafficService.processes.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
+            VStack(spacing: 4) {
+                ForEach(appState.topCPUProcesses.prefix(4)) { proc in
+                    let trafficInfo = trafficByPID[proc.pid]
+                    let netSub: String = {
+                        if let t = trafficInfo, (t.downloadBps + t.uploadBps) > 10 {
+                            return "PID \(proc.pid) · ↓\(SystemMetricsFormatter.formatCompactRate(t.downloadBps))"
+                        } else if let t = trafficInfo, t.connectionCount > 0 {
+                            return "PID \(proc.pid) · \(t.connectionCount)连接"
+                        }
+                        return "PID \(proc.pid) · \(proc.threadCount)线程"
+                    }()
+                    PopoverProcessRow(
+                        pid: proc.pid,
+                        name: proc.name,
+                        subInfo: netSub,
+                        metric: String(format: "%.1f%%", proc.cpuPercent),
+                        metricColor: proc.cpuPercent > 50 ? Color(hex: "#F87171") : (colorScheme == .dark ? Color(hex: "#60A5FA") : Color(hex: "#2563EB")),
+                        onInspect: { appState.openProcessInspector(pid: proc.pid) },
+                        onKill: { appState.killAnyProcess(pid: proc.pid, name: proc.name, force: false) }
+                    )
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var topMemoryList: some View {
+        if appState.topMemoryProcesses.isEmpty {
+            Text("正在采样进程内存…")
+                .font(.system(size: 12))
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 4) {
+                ForEach(appState.topMemoryProcesses.prefix(4)) { proc in
+                    PopoverProcessRow(
+                        pid: proc.pid,
+                        name: proc.name,
+                        subInfo: "PID \(proc.pid) · \(proc.threadCount)线程 · \(proc.architecture == "Rosetta 2" ? "Rosetta" : "物理内存")",
+                        metric: SystemMetricsFormatter.formatBytes(proc.memoryBytes),
+                        metricColor: .purple,
+                        onInspect: { appState.openProcessInspector(pid: proc.pid) },
+                        onKill: { appState.killAnyProcess(pid: proc.pid, name: proc.name, force: false) }
+                    )
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var topTrafficList: some View {
+        if appState.trafficService.processes.isEmpty {
+            VStack(spacing: 6) {
+                Text("正在获取进程流量…")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+                OmniActionButton(title: "立即扫描", role: .secondary, height: 26) {
+                    Task { await appState.trafficService.refreshProcessesAndConnections() }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 4) {
+                ForEach(appState.trafficService.processes.prefix(4)) { proc in
+                    let portTag = proc.listeningPorts.first.map { ":\($0)" }
+                    let sub = [portTag, proc.remoteEndpointsPreview.first].compactMap { $0 }.joined(separator: " ")
+                    PopoverProcessRow(
+                        pid: proc.pid,
+                        name: proc.processName,
+                        subInfo: sub.isEmpty ? "PID \(proc.pid)" : sub,
+                        metric: "↓\(SystemMetricsFormatter.formatCompactRate(proc.downloadBps)) ↑\(SystemMetricsFormatter.formatCompactRate(proc.uploadBps))",
+                        metricColor: .green,
+                        onInspect: { appState.openProcessInspector(pid: proc.pid) },
+                        onKill: { appState.killAnyProcess(pid: proc.pid, name: proc.processName, force: false) }
+                    )
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var portsDrawerList: some View {
+        if appState.listeningPorts.isEmpty {
+            Text("当前未扫描到监听端口")
+                .font(.system(size: 12))
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 4) {
+                ForEach(appState.listeningPorts.prefix(4)) { entry in
+                    PopoverPortRow(entry: entry) {
+                        Task { await appState.killPortProcess(entry, force: false) }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var clipboardDrawerList: some View {
+        if appState.clipboardService.items.isEmpty {
+            Text("暂无剪贴记录，复制内容后自动出现在这里")
+                .font(.system(size: 12))
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 4) {
+                ForEach(appState.clipboardService.items.prefix(4)) { item in
+                    Button {
+                        let targetApp = appState.windowManager.lastExternalApplication
+                        appState.onClosePopover?()
+                        appState.clipboardService.copyToPasteboard(item, autoPaste: true, targetApp: targetApp)
+                    } label: {
+                        HStack(spacing: 8) {
+                            if item.kind == .color, let hex = item.hexColor {
+                                RoundedRectangle(cornerRadius: 3.5)
+                                    .fill(Color(hex: hex))
+                                    .frame(width: 14, height: 14)
+                            } else {
+                                Image(systemName: item.kind.sfSymbol)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 14)
+                            }
+                            Text(item.previewTitle)
+                                .font(.system(size: 12))
+                                .lineLimit(1)
+                            Spacer()
+                            if let app = item.sourceApp {
+                                Text(app)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: 6.5).fill(Color.primary.opacity(0.04)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private var footerBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                appState.onToggleDropShelf?()
+            } label: {
+                Label("文件中转", systemImage: "tray.and.arrow.down")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.075 : 0.055))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75)
+                    )
+            }
+            .buttonStyle(.plain)
+
+            Menu {
+                Button {
+                    appState.openStandaloneTool(.appUninstaller)
+                } label: {
+                    Label("软件彻底卸载", systemImage: "trash.square.fill")
+                }
+                Button {
+                    appState.openStandaloneTool(.systemCleaner)
+                } label: {
+                    Label("系统缓存清理", systemImage: "sparkles.rectangle.stack.fill")
+                }
+                Divider()
+                Button {
+                    appState.openStandaloneTool(.tunnelManager)
+                } label: {
+                    Label("内网穿透与 SSH 隧道", systemImage: "arrow.triangle.branch")
+                }
+                Button {
+                    appState.openStandaloneTool(.translator)
+                } label: {
+                    Label("划词与截图翻译", systemImage: "character.book.closed.fill")
+                }
+                Button {
+                    appState.openStandaloneTool(.rightClickHelper)
+                } label: {
+                    Label("访达右键助手", systemImage: "cursorarrow.click.2")
+                }
+                Divider()
+                Button {
+                    appState.openStandaloneTool(.focusTimer)
+                } label: {
+                    Label("番茄专注 & 计时器", systemImage: "timer")
+                }
+                Button {
+                    appState.openStandaloneTool(.scratchpad)
+                } label: {
+                    Label("悬浮灵感便签", systemImage: "note.text")
+                }
+                Button {
+                    appState.openStandaloneTool(.appUpdater)
+                } label: {
+                    Label("应用与 Brew 更新", systemImage: "arrow.down.app.fill")
+                }
+                Divider()
+                Button {
+                    appState.openStandaloneTool(.trafficMonitor)
+                } label: {
+                    Label("流量监控与公网诊断", systemImage: "waveform.path.ecg.rectangle")
+                }
+            } label: {
+                Label("工具 / 清理", systemImage: "sparkles")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.075 : 0.055))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75)
+                    )
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+
+            Spacer()
+
+            OmniActionButton(title: OmniL10n.tr("全部工具", "All Tools", lang: appState.appLanguage), systemImage: "square.grid.2x2", role: .primary, height: 28) {
+                appState.openWorkspace(destination: .dashboard)
+            }
+        }
+    }
+}
+
+private struct PopoverSectionCard<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    var padding: CGFloat = 12
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(padding)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.75))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.07), lineWidth: 0.8)
+            )
+    }
+}
+
+private struct PopoverProcessRow: View {
+    let pid: Int32
+    let name: String
+    var subInfo: String? = nil
+    let metric: String
+    let metricColor: Color
+    let onInspect: () -> Void
+    let onKill: () -> Void
+
+    @State private var isHovered = false
+    @State private var confirmKill = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            ProcessIconView(pid: pid, size: 16)
+
+            Text(name)
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+
+            Spacer()
+
+            if isHovered && pid != ProcessInfo.processInfo.processIdentifier {
+                OmniActionButton(
+                    title: confirmKill ? "确认?" : "结束",
+                    role: .destructive,
+                    height: 20
+                ) {
+                    if confirmKill {
+                        confirmKill = false
+                        onKill()
+                    } else {
+                        confirmKill = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(3))
+                            confirmKill = false
+                        }
+                    }
+                }
+            } else {
+                Text(subInfo ?? "PID \(pid)")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(Color.primary.opacity(0.45))
+                    .lineLimit(1)
+            }
+
+            Text(metric)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(metricColor)
+                .monospacedDigit()
+                .frame(minWidth: 54, alignment: .trailing)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 25)
+        .background(RoundedRectangle(cornerRadius: 6.5).fill(isHovered ? Color.primary.opacity(0.08) : Color.primary.opacity(0.04)))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onInspect)
+        .onHover { hovering in
+            isHovered = hovering
+            if !hovering { confirmKill = false }
+        }
+        .help("点击查看 PID \(pid) 全维资源与网络详情")
+    }
+}
+
+private struct PopoverPortRow: View {
+    let entry: PortEntry
+    let onKill: () -> Void
+    @State private var isHovered = false
+    @State private var confirmKill = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Text(":\(entry.port)")
+                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(.cyan)
+                .frame(width: 52, alignment: .leading)
+            Text(entry.processName)
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+            Spacer()
+            if isHovered && entry.pid != ProcessInfo.processInfo.processIdentifier {
+                OmniActionButton(
+                    title: confirmKill ? "确认?" : "结束",
+                    role: .destructive,
+                    height: 20
+                ) {
+                    if confirmKill {
+                        confirmKill = false
+                        onKill()
+                    } else {
+                        confirmKill = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(3))
+                            confirmKill = false
+                        }
+                    }
+                }
+            } else {
+                Text("PID \(entry.pid)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Color.primary.opacity(0.45))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(RoundedRectangle(cornerRadius: 6.5).fill(isHovered ? Color.primary.opacity(0.08) : Color.primary.opacity(0.04)))
+        .onHover { hovering in
+            isHovered = hovering
+            if !hovering { confirmKill = false }
+        }
+    }
+}
+
+private struct PopoverBentoTile: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let title: String
+    let icon: String
+    let shortcut: String?
+    let color: Color
+    let enabled: Bool
+    let isLive: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack(alignment: .topTrailing) {
+                VStack(spacing: 4.5) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(color.opacity(isHovered ? 0.22 : 0.14))
+                            .frame(width: 28, height: 28)
+                        Image(systemName: icon)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(color)
+                    }
+
+                    Text(title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    Text(shortcut ?? "打开")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Color.primary.opacity(0.52))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+
+                if isLive {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 6, height: 6)
+                        .padding(6)
+                }
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(
+                        isHovered
+                            ? (colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.95))
+                            : (colorScheme == .dark ? Color.white.opacity(0.055) : Color.white.opacity(0.72))
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(
+                        isHovered
+                            ? color.opacity(0.50)
+                            : (colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.07)),
+                        lineWidth: 0.8
+                    )
+            )
+            .opacity(enabled ? 1.0 : 0.45)
+        }
+        .buttonStyle(OmniInteractiveButtonStyle())
+        .disabled(!enabled)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+    }
+}

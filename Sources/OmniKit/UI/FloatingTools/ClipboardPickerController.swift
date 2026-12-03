@@ -1,0 +1,188 @@
+import AppKit
+import OmniKitCore
+import SwiftUI
+
+@Observable
+@MainActor
+final class ClipboardPickerState {
+    var query: String = ""
+    var selectedFilter: FilterOption = .all
+    var selectedIndex: Int = 0
+    var focusToken: Int = 0
+
+    enum FilterOption: String, CaseIterable, Identifiable {
+        case all = "全部"
+        case text = "文本"
+        case url = "链接"
+        case color = "颜色"
+        case image = "图片"
+        case pinned = "置顶"
+
+        var id: String { rawValue }
+    }
+}
+
+@MainActor
+final class ClipboardPickerController: NSObject, NSWindowDelegate {
+    private let appState: AppState
+    private let state = ClipboardPickerState()
+    private var panel: NSPanel?
+    private var keyMonitor: Any?
+
+    init(appState: AppState) {
+        self.appState = appState
+        super.init()
+    }
+
+    func toggle() {
+        if let panel, panel.isVisible {
+            hide()
+        } else {
+            show()
+        }
+    }
+
+    func show() {
+        state.query = ""
+        state.selectedIndex = 0
+        state.focusToken &+= 1
+        let p = ensurePanel()
+        p.appearance = appState.appearanceMode.nsAppearance
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
+            let vf = screen.visibleFrame
+            let x = vf.midX - 300
+            let y = vf.midY - 220
+            p.setFrame(NSRect(x: x, y: y, width: 600, height: 440), display: true)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        p.makeKeyAndOrderFront(nil)
+        installKeyMonitor()
+    }
+
+    func hide() {
+        removeKeyMonitor()
+        panel?.orderOut(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        hide()
+    }
+
+    private func filteredItems() -> [ClipboardItem] {
+        switch state.selectedFilter {
+        case .all:
+            return appState.clipboardService.filtered(query: state.query)
+        case .text:
+            return appState.clipboardService.filtered(query: state.query, kind: .text)
+        case .url:
+            return appState.clipboardService.filtered(query: state.query, kind: .url)
+        case .color:
+            return appState.clipboardService.filtered(query: state.query, kind: .color)
+        case .image:
+            return appState.clipboardService.filtered(query: state.query, kind: .image)
+        case .pinned:
+            return appState.clipboardService.filtered(query: state.query, pinnedOnly: true)
+        }
+    }
+
+    private func ensurePanel() -> NSPanel {
+        if let panel { return panel }
+
+        let view = ClipboardPickerView(
+            appState: appState,
+            state: state,
+            onPaste: { [weak self] item in
+                guard let self else { return }
+                let targetApp = self.appState.windowManager.lastExternalApplication
+                self.hide()
+                self.appState.clipboardService.copyToPasteboard(item, autoPaste: true, targetApp: targetApp)
+            },
+            onClose: { [weak self] in
+                self?.hide()
+            }
+        )
+
+        let p = KeyablePanel(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 440),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.level = .floating
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.collectionBehavior = [.canJoinAllSpaces, .transient, .fullScreenAuxiliary]
+        p.delegate = self
+        p.contentView = NSHostingView(rootView: view)
+        panel = p
+        return p
+    }
+
+    private func installKeyMonitor() {
+        removeKeyMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let panel = self.panel, panel.isVisible else { return event }
+            if let textInput = panel.firstResponder as? NSTextInputClient, textInput.hasMarkedText() {
+                return event
+            }
+            let list = self.filteredItems()
+            if self.state.selectedIndex >= list.count {
+                self.state.selectedIndex = max(0, list.count - 1)
+            }
+
+            if event.modifierFlags.contains(.command),
+               let chars = event.charactersIgnoringModifiers,
+               let digit = Int(chars),
+               digit >= 1 && digit <= 9 {
+                let targetIdx = digit - 1
+                if targetIdx < list.count {
+                    let chosen = list[targetIdx]
+                    let targetApp = self.appState.windowManager.lastExternalApplication
+                    self.hide()
+                    self.appState.clipboardService.copyToPasteboard(chosen, autoPaste: true, targetApp: targetApp)
+                    return nil
+                }
+            }
+
+            switch event.keyCode {
+            case 53: // Esc
+                self.hide()
+                return nil
+            case 125: // Down
+                if !list.isEmpty {
+                    self.state.selectedIndex = (self.state.selectedIndex + 1) % list.count
+                }
+                return nil
+            case 126: // Up
+                if !list.isEmpty {
+                    self.state.selectedIndex = (self.state.selectedIndex - 1 + list.count) % list.count
+                }
+                return nil
+            case 36: // Return (Shift+Return pastes as plain text)
+                if self.state.selectedIndex < list.count {
+                    let chosen = list[self.state.selectedIndex]
+                    let targetApp = self.appState.windowManager.lastExternalApplication
+                    let plainMode = event.modifierFlags.contains(.shift)
+                    self.hide()
+                    if plainMode, let plain = chosen.text ?? chosen.hexColor {
+                        self.appState.clipboardService.copyAndAutoPastePlainText(plain, targetApp: targetApp)
+                    } else {
+                        self.appState.clipboardService.copyToPasteboard(chosen, autoPaste: true, targetApp: targetApp)
+                    }
+                    return nil
+                }
+                return event
+            default:
+                return event
+            }
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+    }
+}

@@ -1,0 +1,900 @@
+import AppKit
+import OmniKitCore
+import SwiftUI
+
+struct SystemCleanerView: View {
+    private enum CleanerTab: Int, CaseIterable {
+        case systemCaches = 0
+        case devRuntimes = 1
+        case projectJunk = 2
+        case largeFiles = 3
+
+        var title: String {
+            switch self {
+            case .systemCaches: return "系统与缓存"
+            case .devRuntimes: return "多版本开发环境"
+            case .projectJunk: return "项目构建垃圾"
+            case .largeFiles: return "大文件清理"
+            }
+        }
+    }
+
+    let appState: AppState
+
+    @State private var activeTab: CleanerTab = .systemCaches
+
+    // Tab 0: System & Package Caches
+    @State private var categories: [CleanableCategory] = []
+    @State private var expandedCategoryIDs: Set<String> = []
+    @State private var showAllSubItemCategoryIDs: Set<String> = []
+    @State private var isScanningCaches = false
+    @State private var isCleaningCaches = false
+    @State private var cacheScanGen = 0
+    @State private var showCacheConfirm = false
+
+    // Tab 1: Dev Multi-Version Runtimes
+    @State private var runtimes: [DevRuntimeItem] = []
+    @State private var selectedEcosystem: DevEcosystem? = nil
+    @State private var isScanningRuntimes = false
+    @State private var isCleaningRuntimes = false
+    @State private var runtimeScanGen = 0
+    @State private var showRuntimeConfirm = false
+    @State private var pendingAdminJVMPaths: [String] = []
+    @State private var showAdminJVMAlert = false
+
+    // Tab 2: Project Junk
+    @State private var projectRoots: [URL] = DevEnvironmentCleanerEngine.defaultProjectRoots()
+    @State private var projectJunk: [ProjectJunkItem] = []
+    @State private var isScanningJunk = false
+    @State private var isCleaningJunk = false
+    @State private var junkScanGen = 0
+    @State private var showJunkConfirm = false
+
+    // Tab 3: Large Files
+    @State private var largeFileRoots: [URL] = DevEnvironmentCleanerEngine.defaultLargeFileRoots()
+    @State private var largeFiles: [LargeFileItem] = []
+    @State private var minLargeMB: Int = 100
+    @State private var isScanningLarge = false
+    @State private var isCleaningLarge = false
+    @State private var largeScanGen = 0
+    @State private var showLargeConfirm = false
+
+    private var selectedCacheBytes: UInt64 {
+        categories.filter(\.isSelected).reduce(0) { acc, cat in
+            if cat.subItems.isEmpty {
+                return acc + cat.totalBytes
+            }
+            return acc + cat.subItems.filter(\.isSelected).reduce(0) { $0 + $1.sizeBytes }
+        }
+    }
+
+    private var totalScannedCacheBytes: UInt64 {
+        categories.reduce(0) { $0 + $1.totalBytes }
+    }
+
+    private var filteredRuntimes: [DevRuntimeItem] {
+        guard let selectedEcosystem else { return runtimes }
+        return runtimes.filter { $0.ecosystem == selectedEcosystem }
+    }
+
+    private var selectedRuntimeBytes: UInt64 {
+        runtimes.filter(\.isSelected).reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    private var selectedJunkBytes: UInt64 {
+        projectJunk.filter(\.isSelected).reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    private var selectedLargeBytes: UInt64 {
+        largeFiles.filter(\.isSelected).reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                OmniSegmentedControl(
+                    options: CleanerTab.allCases.map { ($0, $0.title) },
+                    selection: $activeTab
+                )
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Divider().opacity(0.5)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch activeTab {
+                    case .systemCaches: systemCachesContent
+                    case .devRuntimes: devRuntimesContent
+                    case .projectJunk: projectJunkContent
+                    case .largeFiles: largeFilesContent
+                    }
+                }
+                .padding(16)
+            }
+        }
+        .task {
+            if categories.isEmpty { scanCachesNow() }
+        }
+        .onChange(of: activeTab) { _, tab in
+            switch tab {
+            case .systemCaches:
+                if categories.isEmpty && !isScanningCaches { scanCachesNow() }
+            case .devRuntimes:
+                if runtimes.isEmpty && !isScanningRuntimes { scanRuntimesNow() }
+            case .projectJunk:
+                if projectJunk.isEmpty && !isScanningJunk { scanJunkNow() }
+            case .largeFiles:
+                if largeFiles.isEmpty && !isScanningLarge { scanLargeFilesNow() }
+            }
+        }
+        .alert("确认清理所选缓存？", isPresented: $showCacheConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("开始清理", role: .destructive) { runCacheClean() }
+        } message: {
+            Text("将删除所选缓存条目（正在被占用或受保护文件自动跳过），预计释放 \(SystemMetricsFormatter.formatBytes(selectedCacheBytes))。")
+        }
+        .alert("确认移除选中的多版本环境？", isPresented: $showRuntimeConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("移至废纸篓", role: .destructive) { runRuntimeClean() }
+        } message: {
+            let count = runtimes.filter(\.isSelected).count
+            Text("将把勾选的 \(count) 个版本目录移至废纸篓，预计释放 \(SystemMetricsFormatter.formatBytes(selectedRuntimeBytes))。当前标有「当前默认」的环境建议谨慎保留。")
+        }
+        .alert("确认清理项目构建产物？", isPresented: $showJunkConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("移至废纸篓", role: .destructive) { runJunkClean() }
+        } message: {
+            let count = projectJunk.filter(\.isSelected).count
+            Text("将把勾选的 \(count) 个 node_modules / target / .build 等构建目录移至废纸篓（释放 \(SystemMetricsFormatter.formatBytes(selectedJunkBytes))），后续可随时重新 install/build。")
+        }
+        .alert("确认清理选中的大文件？", isPresented: $showLargeConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("移至废纸篓", role: .destructive) { runLargeClean() }
+        } message: {
+            let count = largeFiles.filter(\.isSelected).count
+            Text("将把勾选的 \(count) 个大文件移至废纸篓，预计释放 \(SystemMetricsFormatter.formatBytes(selectedLargeBytes))。")
+        }
+        .alert("需要管理员权限移除 /Library 系统 JDK", isPresented: $showAdminJVMAlert) {
+            Button("跳过系统目录", role: .cancel) { pendingAdminJVMPaths = [] }
+            Button("授权移除", role: .destructive) {
+                let paths = pendingAdminJVMPaths
+                pendingAdminJVMPaths = []
+                Task {
+                    let ok = await AppUninstallerEngine.removePrivilegedPaths(paths)
+                    ToastHUDController.shared.show(
+                        message: ok ? "已移除系统 JDK" : "未获得管理员授权",
+                        symbol: ok ? "checkmark.shield.fill" : "exclamationmark.triangle",
+                        accent: ok ? .green : .orange
+                    )
+                    scanRuntimesNow()
+                }
+            }
+        } message: {
+            Text("有 \(pendingAdminJVMPaths.count) 个系统级 JDK 位于 /Library/Java/JavaVirtualMachines，需要管理员授权后方可移除。")
+        }
+    }
+
+    // MARK: - Tab 0: System & Package Caches
+
+    @ViewBuilder
+    private var systemCachesContent: some View {
+        HStack(spacing: 8) {
+            OmniBadge(text: "\(categories.count) 项分类（含浏览器与 13 种包管理缓存）", color: .green, showDot: true)
+            Spacer()
+            OmniActionButton(title: "全选", role: .secondary, height: 26) {
+                setAllCategoriesSelected(true)
+            }
+            OmniActionButton(title: "全不选", role: .secondary, height: 26) {
+                setAllCategoriesSelected(false)
+            }
+            OmniActionButton(title: isScanningCaches ? "扫描中…" : "重新扫描", systemImage: "arrow.clockwise", role: .secondary, height: 26) {
+                scanCachesNow()
+            }
+            .disabled(isScanningCaches)
+        }
+
+        OmniCard(padding: 18) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("当前选中可释放空间")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        Text(SystemMetricsFormatter.formatBytes(selectedCacheBytes))
+                            .font(.system(size: 28, weight: .bold, design: .rounded))
+                            .foregroundStyle(.green)
+                            .monospacedDigit()
+                    }
+                    Spacer()
+                    OmniActionButton(
+                        title: isCleaningCaches ? "清理中…" : "安全清理选中项",
+                        systemImage: "sparkles",
+                        role: .primary
+                    ) {
+                        showCacheConfirm = true
+                    }
+                    .disabled(isScanningCaches || isCleaningCaches || selectedCacheBytes == 0)
+                }
+
+                if totalScannedCacheBytes > 0 {
+                    OmniStackedBar(
+                        segments: categories.map { cat in
+                            OmniStackedSegment(
+                                label: cat.name,
+                                value: Double(cat.totalBytes),
+                                color: Color(hex: cat.accentHex)
+                            )
+                        },
+                        height: 10
+                    )
+                }
+            }
+        }
+
+        if isScanningCaches && categories.isEmpty {
+            ProgressView("正在计算缓存目录大小…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 12)], spacing: 12) {
+                ForEach(categories.indices, id: \.self) { catIdx in
+                    let cat = categories[catIdx]
+                    let isExpanded = expandedCategoryIDs.contains(cat.id)
+                    let showAllSubs = showAllSubItemCategoryIDs.contains(cat.id)
+                    let visibleCount = showAllSubs ? cat.subItems.count : min(cat.subItems.count, 15)
+                    let parentToggle = Binding<Bool>(
+                        get: { categories[catIdx].isSelected },
+                        set: { newVal in
+                            categories[catIdx].isSelected = newVal
+                            for subIdx in categories[catIdx].subItems.indices {
+                                categories[catIdx].subItems[subIdx].isSelected = newVal
+                            }
+                        }
+                    )
+                    OmniCard(padding: 14) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 12) {
+                                Toggle("", isOn: parentToggle)
+                                    .labelsHidden()
+                                    .toggleStyle(.checkbox)
+
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(Color(hex: cat.accentHex).opacity(0.16))
+                                        .frame(width: 38, height: 38)
+                                    Image(systemName: cat.sfSymbol)
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(Color(hex: cat.accentHex))
+                                }
+
+                                VStack(alignment: .leading, spacing: 2.5) {
+                                    HStack(spacing: 6) {
+                                        Text(cat.name)
+                                            .font(.system(size: 14, weight: .semibold))
+                                        OmniBadge(
+                                            text: cat.safetyTag,
+                                            color: cat.safetyTag == "安全" ? .green : (cat.safetyTag == "不可恢复" ? .red : .orange)
+                                        )
+                                    }
+                                    Text(cat.subtitle)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                    Text("\(cat.itemCount) 个条目")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.tertiary)
+                                        .monospacedDigit()
+                                }
+
+                                Spacer()
+
+                                VStack(alignment: .trailing, spacing: 5) {
+                                    Text(SystemMetricsFormatter.formatBytes(cat.totalBytes))
+                                        .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                                        .monospacedDigit()
+
+                                    HStack(spacing: 8) {
+                                        if !cat.subItems.isEmpty {
+                                            Button(isExpanded ? "收起明细" : "展开明细") {
+                                                if isExpanded {
+                                                    expandedCategoryIDs.remove(cat.id)
+                                                } else {
+                                                    expandedCategoryIDs.insert(cat.id)
+                                                }
+                                            }
+                                            .buttonStyle(.plain)
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(Color.accentColor)
+                                        }
+                                        if let firstExisting = cat.paths.first(where: { FileManager.default.fileExists(atPath: $0.path) }) {
+                                            Button("访达") {
+                                                NSWorkspace.shared.activateFileViewerSelecting([firstExisting])
+                                            }
+                                            .buttonStyle(.plain)
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if isExpanded && !cat.subItems.isEmpty {
+                                Divider().opacity(0.4)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    ForEach(0..<visibleCount, id: \.self) { subIdx in
+                                        let sub = categories[catIdx].subItems[subIdx]
+                                        let subToggle = Binding<Bool>(
+                                            get: { categories[catIdx].subItems[subIdx].isSelected },
+                                            set: { newVal in
+                                                categories[catIdx].subItems[subIdx].isSelected = newVal
+                                                categories[catIdx].isSelected = categories[catIdx].subItems.contains(where: \.isSelected)
+                                            }
+                                        )
+                                        HStack(spacing: 8) {
+                                            Toggle("", isOn: subToggle)
+                                                .labelsHidden()
+                                                .toggleStyle(.checkbox)
+                                            Text(sub.name)
+                                                .font(.system(size: 11.5))
+                                                .lineLimit(1)
+                                            Spacer()
+                                            Text(SystemMetricsFormatter.formatBytes(sub.sizeBytes))
+                                                .font(.system(size: 11, design: .monospaced))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+
+                                    if cat.subItems.count > 15 {
+                                        Button(showAllSubs ? "仅显示前 15 项" : "展开其余 \(cat.subItems.count - 15) 项（共 \(cat.subItems.count) 项）") {
+                                            if showAllSubs {
+                                                showAllSubItemCategoryIDs.remove(cat.id)
+                                            } else {
+                                                showAllSubItemCategoryIDs.insert(cat.id)
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(Color.accentColor)
+                                        .padding(.top, 2)
+                                    }
+                                }
+                                .padding(.leading, 18)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Tab 1: Dev Multi-Version Runtimes
+
+    @ViewBuilder
+    private var devRuntimesContent: some View {
+        OmniCard(padding: 16) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("已勾选多版本环境可释放空间")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Text(SystemMetricsFormatter.formatBytes(selectedRuntimeBytes))
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .foregroundStyle(.orange)
+                        .monospacedDigit()
+                    Text("自动识别 nvm / fnm / Volta / mise / asdf / pyenv / uv / Conda / SDKMAN / JVM / Go / Rust / rbenv / Android NDK / Xcode 模拟器 / Brew 旧版")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                OmniActionButton(title: isScanningRuntimes ? "扫描中…" : "重新扫描", systemImage: "arrow.clockwise", role: .secondary) {
+                    scanRuntimesNow()
+                }
+                .disabled(isScanningRuntimes)
+
+                OmniActionButton(title: isCleaningRuntimes ? "清理中…" : "移至废纸篓", systemImage: "trash.fill", role: .destructive) {
+                    showRuntimeConfirm = true
+                }
+                .disabled(isScanningRuntimes || isCleaningRuntimes || runtimes.allSatisfy { !$0.isSelected })
+            }
+        }
+
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Button {
+                    selectedEcosystem = nil
+                } label: {
+                    OmniBadge(text: "全部 (\(runtimes.count))", color: selectedEcosystem == nil ? .accentColor : .secondary)
+                }
+                .buttonStyle(.plain)
+
+                ForEach(DevEcosystem.allCases) { eco in
+                    let count = runtimes.filter { $0.ecosystem == eco }.count
+                    if count > 0 {
+                        Button {
+                            selectedEcosystem = eco
+                        } label: {
+                            OmniBadge(
+                                text: "\(eco.rawValue) (\(count))",
+                                color: selectedEcosystem == eco ? Color(hex: eco.accentHex) : .secondary
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+
+        if isScanningRuntimes {
+            ProgressView("正在扫描多版本开发环境、SDK 与模拟器…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
+        } else if filteredRuntimes.isEmpty {
+            OmniEmptyState(
+                icon: "cpu",
+                title: "未检测到冗余多版本环境",
+                subtitle: "已支持扫描 nvm、pyenv、SDKMAN、rustup、Android NDK、Xcode 模拟器、Homebrew 多版本等"
+            )
+        } else {
+            LazyVStack(spacing: 6) {
+                ForEach(filteredRuntimes) { item in
+                    runtimeRow(item)
+                }
+            }
+        }
+    }
+
+    private func runtimeRow(_ item: DevRuntimeItem) -> some View {
+        let binding = Binding<Bool>(
+            get: { runtimes.first(where: { $0.id == item.id })?.isSelected ?? false },
+            set: { newVal in
+                if let idx = runtimes.firstIndex(where: { $0.id == item.id }) {
+                    runtimes[idx].isSelected = newVal
+                }
+            }
+        )
+        return OmniCard(padding: 11, cornerRadius: 10) {
+            HStack(spacing: 10) {
+                Toggle("", isOn: binding)
+                    .labelsHidden()
+                    .toggleStyle(.checkbox)
+
+                Image(systemName: item.ecosystem.sfSymbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(hex: item.ecosystem.accentHex))
+                    .frame(width: 24)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(item.displayName)
+                            .font(.system(size: 13, weight: .semibold))
+                        OmniBadge(text: item.manager, color: Color(hex: item.ecosystem.accentHex))
+                        if item.isActiveOrDefault {
+                            OmniBadge(text: "当前默认", color: .green, showDot: true)
+                        }
+                        if item.requiresAdmin {
+                            OmniBadge(text: "需管理员", color: .orange)
+                        }
+                    }
+                    Text(item.path.path)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                Spacer()
+
+                Text(SystemMetricsFormatter.formatBytes(item.sizeBytes))
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+
+                if !item.uninstallHint.isEmpty {
+                    CopyActionButton(title: "命令", valueToCopy: item.uninstallHint, toastMessage: "已复制卸载命令：\(item.uninstallHint)")
+                }
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([item.path])
+                } label: {
+                    Image(systemName: "folder")
+                        .font(.system(size: 12))
+                }
+                .buttonStyle(.plain)
+                .help("在访达显示")
+            }
+        }
+    }
+
+    // MARK: - Tab 2: Project Build Junk
+
+    @ViewBuilder
+    private var projectJunkContent: some View {
+        OmniCard(padding: 16) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("已勾选构建产物可释放空间")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Text(SystemMetricsFormatter.formatBytes(selectedJunkBytes))
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .foregroundStyle(.blue)
+                        .monospacedDigit()
+                    Text("扫描目录：\(projectRoots.map(\.lastPathComponent).joined(separator: "、"))（支持 node_modules / target / .build / Pods / .venv / .next）")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer()
+                OmniActionButton(title: "添加扫描目录", systemImage: "folder.badge.plus", role: .secondary) {
+                    pickFolder { url in
+                        if !projectRoots.contains(url) { projectRoots.append(url) }
+                        scanJunkNow()
+                    }
+                }
+                OmniActionButton(title: isScanningJunk ? "扫描中…" : "重新扫描", systemImage: "arrow.clockwise", role: .secondary) {
+                    scanJunkNow()
+                }
+                .disabled(isScanningJunk)
+
+                OmniActionButton(title: isCleaningJunk ? "清理中…" : "移至废纸篓", systemImage: "trash.fill", role: .destructive) {
+                    showJunkConfirm = true
+                }
+                .disabled(isScanningJunk || isCleaningJunk || projectJunk.allSatisfy { !$0.isSelected })
+            }
+        }
+
+        if isScanningJunk {
+            ProgressView("正在递归扫描本地项目构建目录（node_modules / target / .build / Pods）…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
+        } else if projectJunk.isEmpty {
+            OmniEmptyState(
+                icon: "folder.badge.minus",
+                title: "未发现可清理的构建目录",
+                subtitle: "可点击右上角「添加扫描目录」指定你的代码工作区文件夹"
+            )
+        } else {
+            HStack {
+                Text("发现 \(projectJunk.count) 个构建目录")
+                    .font(OmniFont.secondaryMedium)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                OmniActionButton(title: "勾选 >30 天未改", role: .secondary, height: 24) {
+                    for i in projectJunk.indices {
+                        projectJunk[i].isSelected = projectJunk[i].daysSinceModified >= 30
+                    }
+                }
+            }
+            LazyVStack(spacing: 6) {
+                ForEach($projectJunk) { $item in
+                    OmniCard(padding: 11, cornerRadius: 10) {
+                        HStack(spacing: 10) {
+                            Toggle("", isOn: $item.isSelected)
+                                .labelsHidden()
+                                .toggleStyle(.checkbox)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(item.projectName)
+                                        .font(.system(size: 13, weight: .semibold))
+                                    OmniBadge(text: item.artifactKind, color: .blue)
+                                    OmniBadge(
+                                        text: item.daysSinceModified == 0 ? "今天修改" : "\(item.daysSinceModified) 天前",
+                                        color: item.daysSinceModified >= 30 ? .orange : .secondary
+                                    )
+                                }
+                                Text(item.path.path)
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer()
+                            Text(SystemMetricsFormatter.formatBytes(item.sizeBytes))
+                                .font(.system(size: 13, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                            Button {
+                                NSWorkspace.shared.activateFileViewerSelecting([item.path])
+                            } label: {
+                                Image(systemName: "folder")
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Tab 3: Large Files
+
+    @ViewBuilder
+    private var largeFilesContent: some View {
+        OmniCard(padding: 16) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("已勾选大文件可释放空间")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Text(SystemMetricsFormatter.formatBytes(selectedLargeBytes))
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .foregroundStyle(.purple)
+                        .monospacedDigit()
+                    Text("扫描目录：\(largeFileRoots.map(\.lastPathComponent).joined(separator: "、"))（当前阈值 ≥ \(minLargeMB) MB）")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+
+                OmniSegmentedControl(
+                    options: [(50, "≥50M"), (100, "≥100M"), (500, "≥500M")],
+                    selection: $minLargeMB
+                )
+                .onChange(of: minLargeMB) { _, _ in scanLargeFilesNow() }
+
+                OmniActionButton(title: "选文件夹", systemImage: "folder.badge.plus", role: .secondary) {
+                    pickFolder { url in
+                        if !largeFileRoots.contains(url) { largeFileRoots.append(url) }
+                        scanLargeFilesNow()
+                    }
+                }
+
+                OmniActionButton(title: isScanningLarge ? "扫描中…" : "重新扫描", systemImage: "arrow.clockwise", role: .secondary) {
+                    scanLargeFilesNow()
+                }
+                .disabled(isScanningLarge)
+
+                OmniActionButton(title: isCleaningLarge ? "清理中…" : "移至废纸篓", systemImage: "trash.fill", role: .destructive) {
+                    showLargeConfirm = true
+                }
+                .disabled(isScanningLarge || isCleaningLarge || largeFiles.allSatisfy { !$0.isSelected })
+            }
+        }
+
+        if isScanningLarge {
+            ProgressView("正在定位大于 \(minLargeMB) MB 的安装包、镜像与归档大文件…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
+        } else if largeFiles.isEmpty {
+            OmniEmptyState(
+                icon: "doc.zipper",
+                title: "未发现大于 \(minLargeMB) MB 的大文件",
+                subtitle: "下载、桌面和文稿目录都很清爽"
+            )
+        } else {
+            LazyVStack(spacing: 6) {
+                ForEach($largeFiles) { $item in
+                    OmniCard(padding: 11, cornerRadius: 10) {
+                        HStack(spacing: 10) {
+                            Toggle("", isOn: $item.isSelected)
+                                .labelsHidden()
+                                .toggleStyle(.checkbox)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(item.name)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .lineLimit(1)
+                                    if !item.fileExtension.isEmpty {
+                                        OmniBadge(text: item.fileExtension, color: .purple)
+                                    }
+                                    Text(item.modifiedAt.formatted(date: .abbreviated, time: .omitted))
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                Text(item.path.path)
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer()
+                            Text(SystemMetricsFormatter.formatBytes(item.sizeBytes))
+                                .font(.system(size: 13, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                            Button {
+                                NSWorkspace.shared.activateFileViewerSelecting([item.path])
+                            } label: {
+                                Image(systemName: "folder")
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Actions
+
+    private func setAllCategoriesSelected(_ selected: Bool) {
+        for i in categories.indices {
+            categories[i].isSelected = selected
+            for j in categories[i].subItems.indices {
+                categories[i].subItems[j].isSelected = selected
+            }
+        }
+    }
+
+    private func scanCachesNow() {
+        isScanningCaches = true
+        cacheScanGen &+= 1
+        let gen = cacheScanGen
+        DispatchQueue.global(qos: .userInitiated).async {
+            let scanned = SystemCleanerEngine.scanCategories()
+            Task { @MainActor in
+                guard self.cacheScanGen == gen else { return }
+                self.categories = scanned
+                self.isScanningCaches = false
+            }
+        }
+    }
+
+    private func runCacheClean() {
+        guard !isCleaningCaches else { return }
+        isCleaningCaches = true
+        let snapshot = categories
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = SystemCleanerEngine.cleanCategories(snapshot)
+            Task { @MainActor in
+                self.isCleaningCaches = false
+                if res.skippedItems == 0 {
+                    ToastHUDController.shared.show(
+                        message: "清理完成：已清理 \(res.removedItems) 项，释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))",
+                        symbol: "sparkles",
+                        accent: .green
+                    )
+                } else {
+                    ToastHUDController.shared.show(
+                        message: "已释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))，跳过 \(res.skippedItems) 项占用/受保护文件",
+                        symbol: "exclamationmark.triangle.fill",
+                        accent: .orange
+                    )
+                }
+                self.scanCachesNow()
+            }
+        }
+    }
+
+    private func scanRuntimesNow() {
+        isScanningRuntimes = true
+        runtimeScanGen &+= 1
+        let gen = runtimeScanGen
+        DispatchQueue.global(qos: .userInitiated).async {
+            let items = DevEnvironmentCleanerEngine.scanDevRuntimes()
+            Task { @MainActor in
+                guard self.runtimeScanGen == gen else { return }
+                self.runtimes = items
+                if let eco = self.selectedEcosystem, !items.contains(where: { $0.ecosystem == eco }) {
+                    self.selectedEcosystem = nil
+                }
+                self.isScanningRuntimes = false
+            }
+        }
+    }
+
+    private func runRuntimeClean() {
+        guard !isCleaningRuntimes else { return }
+        isCleaningRuntimes = true
+        let targets = runtimes.filter(\.isSelected).map(\.path)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = DevEnvironmentCleanerEngine.trashItems(urls: targets)
+            Task { @MainActor in
+                self.isCleaningRuntimes = false
+                let adminPaths = res.failedPaths.filter { $0.hasPrefix("/Library/") }
+                if !adminPaths.isEmpty {
+                    self.pendingAdminJVMPaths = adminPaths
+                    self.showAdminJVMAlert = true
+                }
+                if res.failedPaths.isEmpty {
+                    ToastHUDController.shared.show(
+                        message: "已移至废纸篓 \(res.trashedCount) 个环境，释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))",
+                        symbol: "trash.fill",
+                        accent: .green
+                    )
+                } else {
+                    ToastHUDController.shared.show(
+                        message: "已移至废纸篓 \(res.trashedCount) 个（释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))），\(res.failedPaths.count) 项失败或需权限",
+                        symbol: "exclamationmark.triangle.fill",
+                        accent: res.trashedCount == 0 ? .red : .orange
+                    )
+                }
+                self.scanRuntimesNow()
+            }
+        }
+    }
+
+    private func scanJunkNow() {
+        isScanningJunk = true
+        junkScanGen &+= 1
+        let gen = junkScanGen
+        let roots = projectRoots
+        DispatchQueue.global(qos: .userInitiated).async {
+            let items = DevEnvironmentCleanerEngine.scanProjectJunk(in: roots)
+            Task { @MainActor in
+                guard self.junkScanGen == gen else { return }
+                self.projectJunk = items
+                self.isScanningJunk = false
+            }
+        }
+    }
+
+    private func runJunkClean() {
+        guard !isCleaningJunk else { return }
+        isCleaningJunk = true
+        let targets = projectJunk.filter(\.isSelected).map(\.path)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = DevEnvironmentCleanerEngine.trashItems(urls: targets)
+            Task { @MainActor in
+                self.isCleaningJunk = false
+                if res.failedPaths.isEmpty {
+                    ToastHUDController.shared.show(
+                        message: "已清理 \(res.trashedCount) 个构建目录，释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))",
+                        symbol: "sparkles",
+                        accent: .green
+                    )
+                } else {
+                    ToastHUDController.shared.show(
+                        message: "已清理 \(res.trashedCount) 个（释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))），\(res.failedPaths.count) 项失败",
+                        symbol: "exclamationmark.triangle.fill",
+                        accent: res.trashedCount == 0 ? .red : .orange
+                    )
+                }
+                self.scanJunkNow()
+            }
+        }
+    }
+
+    private func scanLargeFilesNow() {
+        isScanningLarge = true
+        largeScanGen &+= 1
+        let gen = largeScanGen
+        let roots = largeFileRoots
+        let minBytes = UInt64(minLargeMB) * 1024 * 1024
+        DispatchQueue.global(qos: .userInitiated).async {
+            let items = DevEnvironmentCleanerEngine.scanLargeFiles(in: roots, minBytes: minBytes)
+            Task { @MainActor in
+                guard self.largeScanGen == gen else { return }
+                self.largeFiles = items
+                self.isScanningLarge = false
+            }
+        }
+    }
+
+    private func runLargeClean() {
+        guard !isCleaningLarge else { return }
+        isCleaningLarge = true
+        let targets = largeFiles.filter(\.isSelected).map(\.path)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = DevEnvironmentCleanerEngine.trashItems(urls: targets)
+            Task { @MainActor in
+                self.isCleaningLarge = false
+                if res.failedPaths.isEmpty {
+                    ToastHUDController.shared.show(
+                        message: "已移至废纸篓 \(res.trashedCount) 个大文件，释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))",
+                        symbol: "trash.fill",
+                        accent: .green
+                    )
+                } else {
+                    ToastHUDController.shared.show(
+                        message: "已移至废纸篓 \(res.trashedCount) 个（释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))），\(res.failedPaths.count) 项失败",
+                        symbol: "exclamationmark.triangle.fill",
+                        accent: res.trashedCount == 0 ? .red : .orange
+                    )
+                }
+                self.scanLargeFilesNow()
+            }
+        }
+    }
+
+    private func pickFolder(_ onPicked: @escaping (URL) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            onPicked(url)
+        }
+    }
+}

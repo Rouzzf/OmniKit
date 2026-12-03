@@ -1,0 +1,486 @@
+import AppKit
+import OmniKitCore
+import SwiftUI
+
+private final class HUDMonitorBag {
+    var localKeyMonitor: Any?
+    var localMouseDownMonitor: Any?
+    var globalMouseDownMonitor: Any?
+
+    deinit {
+        if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
+        if let localMouseDownMonitor { NSEvent.removeMonitor(localMouseDownMonitor) }
+        if let globalMouseDownMonitor { NSEvent.removeMonitor(globalMouseDownMonitor) }
+    }
+}
+
+@Observable
+@MainActor
+private final class TranslationHUDState {
+    var sourceText: String = ""
+    var sourceBadge: String = "划词"
+    var result: TranslationResult?
+    var isLoading: Bool = false
+    var isPinned: Bool = false
+    var targetLanguage: TranslationLanguage = .zhHans
+    var activeTargetLanguage: TranslationLanguage = .zhHans
+}
+
+@MainActor
+final class TranslationHUDController: NSObject, NSWindowDelegate {
+    private let appState: AppState
+    private let hudState = TranslationHUDState()
+    private let monitorBag = HUDMonitorBag()
+    private var hudWindow: NSPanel?
+    private var badgeWindow: NSWindow?
+    private var pendingBadgeText: String = ""
+    private var badgeAutoHideTask: Task<Void, Never>?
+    private var translationTask: Task<Void, Never>?
+    private var activeRequestID: Int = 0
+
+    init(appState: AppState) {
+        self.appState = appState
+        self.hudState.targetLanguage = appState.translationService.targetLanguage
+        self.hudState.activeTargetLanguage = appState.translationService.targetLanguage
+        super.init()
+    }
+
+    func translateCurrentSelection(at anchorPoint: NSPoint? = nil) {
+        hideSelectionBadge()
+        let externalApp = appState.windowManager.lastExternalApplication
+        Task { @MainActor in
+            let grabbed = await appState.translationService.captureSelectedText(
+                targetApp: externalApp,
+                clipboardMonitor: appState.clipboardService
+            )
+            let fallbackClip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let targetText = grabbed ?? (fallbackClip?.isEmpty == false ? fallbackClip : nil)
+
+            guard let text = targetText, !text.isEmpty else {
+                appState.openStandaloneTool(.translator, initialInput: nil)
+                let msg = AXIsProcessTrusted()
+                    ? "未获取到选中文本，已打开完整翻译窗口"
+                    : "需要「辅助功能」权限以读取选中文本，已打开翻译窗口"
+                ToastHUDController.shared.show(message: msg, symbol: "character.book.closed", accent: .indigo)
+                return
+            }
+
+            let axMissing = (grabbed == nil) && !AXIsProcessTrusted()
+            if axMissing {
+                ToastHUDController.shared.show(message: "未开启「辅助功能」权限无法划词取词，已回退翻译剪贴板", symbol: "hand.raised.fill", accent: .orange)
+            }
+            let sourceLabel = grabbed != nil ? "划词取词" : (axMissing ? "剪贴板(缺权限)" : "剪贴板")
+            presentHUD(for: text, at: anchorPoint ?? NSEvent.mouseLocation, sourceLabel: sourceLabel)
+        }
+    }
+
+    func presentHUD(for text: String, at anchorPoint: NSPoint = NSEvent.mouseLocation, sourceLabel: String = "划词") {
+        hideSelectionBadge()
+        translationTask?.cancel()
+        activeRequestID &+= 1
+        let reqID = activeRequestID
+
+        let initialTarget = appState.translationService.targetLanguage
+        hudState.sourceText = text
+        hudState.sourceBadge = sourceLabel
+        hudState.activeTargetLanguage = initialTarget
+        hudState.targetLanguage = initialTarget
+        hudState.result = nil
+        hudState.isLoading = true
+
+        ensureHUDWindow()
+        positionWindow(hudWindow, near: anchorPoint, width: 416, height: 320)
+        if let hudWindow {
+            hudWindow.alphaValue = 0
+            hudWindow.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.12
+                hudWindow.animator().alphaValue = 1
+            }
+        }
+
+        translationTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let res = await self.appState.translationService.translate(
+                text,
+                target: initialTarget
+            )
+            guard !Task.isCancelled, self.activeRequestID == reqID else { return }
+            self.hudState.result = res
+            self.hudState.isLoading = false
+        }
+    }
+
+    func hideHUD() {
+        translationTask?.cancel()
+        translationTask = nil
+        activeRequestID &+= 1
+        hudWindow?.orderOut(nil)
+        appState.translationService.resetLastHoverWord()
+    }
+
+    func showSelectionBadge(at point: NSPoint, text: String) {
+        guard !(hudWindow?.isVisible ?? false) else { return }
+        pendingBadgeText = text
+        badgeAutoHideTask?.cancel()
+
+        if badgeWindow == nil {
+            let win = NSPanel(
+                contentRect: NSRect(x: 0, y: 0, width: 34, height: 30),
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            win.isOpaque = false
+            win.backgroundColor = .clear
+            win.level = .floating
+            win.hidesOnDeactivate = false
+            win.hasShadow = true
+            win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+            let pill = Button { [weak self] in
+                guard let self else { return }
+                let captured = self.pendingBadgeText
+                let loc = NSEvent.mouseLocation
+                self.presentHUD(for: captured, at: loc, sourceLabel: "划词气泡")
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "character.book.closed.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("译")
+                        .font(.system(size: 11.5, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 26)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.indigo))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 0.8))
+            }
+            .buttonStyle(.plain)
+
+            win.contentViewController = NSHostingController(rootView: pill)
+            badgeWindow = win
+        }
+
+        positionWindow(badgeWindow, near: NSPoint(x: point.x + 8, y: point.y - 12), width: 34, height: 30)
+        badgeWindow?.orderFrontRegardless()
+
+        badgeAutoHideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4.0))
+            guard !Task.isCancelled else { return }
+            self?.hideSelectionBadge()
+        }
+    }
+
+    func hideSelectionBadge() {
+        badgeAutoHideTask?.cancel()
+        badgeWindow?.orderOut(nil)
+    }
+
+    private func ensureHUDWindow() {
+        if let hudWindow {
+            hudWindow.appearance = appState.appearanceMode.nsAppearance
+            return
+        }
+
+        let content = TranslationHUDView(
+            appState: appState,
+            state: hudState,
+            onRetranslate: { [weak self] in
+                guard let self else { return }
+                self.translationTask?.cancel()
+                self.activeRequestID &+= 1
+                let reqID = self.activeRequestID
+                self.hudState.isLoading = true
+                let text = self.hudState.sourceText
+                let target = self.hudState.targetLanguage
+                self.translationTask = Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let res = await self.appState.translationService.translate(text, target: target)
+                    guard !Task.isCancelled, self.activeRequestID == reqID else { return }
+                    self.hudState.result = res
+                    self.hudState.isLoading = false
+                }
+            },
+            onTogglePin: { [weak self] in
+                guard let self else { return }
+                self.hudState.isPinned.toggle()
+                self.hudWindow?.level = self.hudState.isPinned ? .statusBar : .floating
+            },
+            onOpenFullWindow: { [weak self] in
+                guard let self else { return }
+                let src = self.hudState.sourceText
+                self.hideHUD()
+                self.appState.openStandaloneTool(.translator, initialInput: src)
+            },
+            onClose: { [weak self] in
+                self?.hideHUD()
+            }
+        )
+
+        let panel = KeyablePanel(
+            contentRect: NSRect(x: 0, y: 0, width: 416, height: 320),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = hudState.isPinned ? .statusBar : .floating
+        panel.isMovableByWindowBackground = true
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.appearance = appState.appearanceMode.nsAppearance
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
+        panel.contentViewController = NSHostingController(rootView: content)
+        hudWindow = panel
+
+        if let m = monitorBag.localKeyMonitor { NSEvent.removeMonitor(m) }
+        monitorBag.localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let win = self.hudWindow, win.isVisible, event.window === win else {
+                return event
+            }
+            if event.keyCode == 53 {
+                self.hideHUD()
+                return nil
+            }
+            return event
+        }
+
+        if let m = monitorBag.localMouseDownMonitor { NSEvent.removeMonitor(m) }
+        monitorBag.localMouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self, let win = self.hudWindow, win.isVisible, !self.hudState.isPinned else {
+                return event
+            }
+            if event.window === win || event.window === self.badgeWindow {
+                return event
+            }
+            if let otherWin = event.window, otherWin.level.rawValue >= NSWindow.Level.popUpMenu.rawValue {
+                return event
+            }
+            self.hideHUD()
+            return event
+        }
+
+        if let m = monitorBag.globalMouseDownMonitor { NSEvent.removeMonitor(m) }
+        monitorBag.globalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let win = self.hudWindow, win.isVisible, !self.hudState.isPinned else {
+                    return
+                }
+                let loc = NSEvent.mouseLocation
+                // Do not auto-hide when clicking inside the HUD's own open Picker/NSMenu popup window
+                let clickedAppPopup = NSApp.windows.contains { otherWin in
+                    otherWin !== win
+                        && otherWin.isVisible
+                        && otherWin.level.rawValue >= NSWindow.Level.popUpMenu.rawValue
+                        && otherWin.frame.contains(loc)
+                }
+                if !win.frame.contains(loc) && !clickedAppPopup {
+                    self.hideHUD()
+                }
+            }
+        }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        guard !hudState.isPinned,
+              appState.autoCloseQuickPanelsOnBlur,
+              let win = hudWindow,
+              !win.isKeyWindow else {
+            return
+        }
+        hideHUD()
+    }
+
+    private func positionWindow(_ window: NSWindow?, near point: NSPoint, width: CGFloat, height: CGFloat) {
+        guard let window else { return }
+        let screenFrame = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame
+            ?? NSScreen.main?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+
+        var x = point.x + 12
+        var y = point.y - height - 10
+        x = max(screenFrame.minX + 12, min(screenFrame.maxX - width - 12, x))
+        if y < screenFrame.minY + 12 {
+            y = point.y + 18
+        }
+        y = max(screenFrame.minY + 12, min(screenFrame.maxY - height - 12, y))
+        window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+    }
+}
+
+private struct TranslationHUDView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let appState: AppState
+    @Bindable var state: TranslationHUDState
+    let onRetranslate: () -> Void
+    let onTogglePin: () -> Void
+    let onOpenFullWindow: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Sleek borderless draggable header
+            HStack(spacing: 7) {
+                OmniBadge(text: state.sourceBadge, color: state.sourceBadge.contains("OCR") ? .orange : .cyan)
+                OmniBadge(text: state.result?.engineName ?? "翻译中", color: .indigo)
+
+                Spacer()
+
+                Picker("", selection: $state.targetLanguage) {
+                    ForEach(TranslationLanguage.targetCases) { lang in
+                        Text(lang.title).tag(lang)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 88)
+                .onChange(of: state.targetLanguage) { _, newLang in
+                    guard state.activeTargetLanguage != newLang else { return }
+                    state.activeTargetLanguage = newLang
+                    appState.translationService.targetLanguage = newLang
+                    onRetranslate()
+                }
+
+                Button(action: onTogglePin) {
+                    Image(systemName: state.isPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(state.isPinned ? .orange : .secondary)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(Color.primary.opacity(state.isPinned ? 0.14 : 0.06)))
+                }
+                .buttonStyle(.plain)
+                .help(state.isPinned ? "取消置顶" : "置顶固定卡片")
+
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(Color.primary.opacity(0.06)))
+                }
+                .buttonStyle(.plain)
+                .help("关闭 (Esc)")
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .background(Color.primary.opacity(colorScheme == .dark ? 0.04 : 0.03))
+
+            Divider().opacity(0.45)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 9) {
+                    OmniCard(padding: 10) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("原文")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button {
+                                    appState.translationService.speak(
+                                        state.sourceText,
+                                        languageCode: state.result.flatMap { $0.sourceLanguage == "auto" ? nil : $0.sourceLanguage }
+                                    )
+                                } label: {
+                                    Image(systemName: "speaker.wave.2")
+                                        .font(.system(size: 11))
+                                }
+                                .buttonStyle(.plain)
+                                .help("朗读原文")
+                            }
+                            Text(state.sourceText)
+                                .font(.system(size: 12.5))
+                                .textSelection(.enabled)
+                                .lineLimit(4)
+                        }
+                    }
+
+                    OmniCard(padding: 11) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("译文")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.indigo)
+                                if let phonetic = state.result?.phonetic, !phonetic.isEmpty {
+                                    Text("[\(phonetic)]")
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if let ms = state.result?.latencyMs, ms > 0 {
+                                    Text("\(ms)ms")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                if let text = state.result?.translatedText, !text.isEmpty {
+                                    Button {
+                                        appState.translationService.speak(
+                                            text,
+                                            languageCode: state.targetLanguage.googleCode
+                                        )
+                                    } label: {
+                                        Image(systemName: "speaker.wave.2")
+                                            .font(.system(size: 11))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("朗读译文")
+                                }
+                            }
+
+                            if state.isLoading {
+                                HStack(spacing: 8) {
+                                    ProgressView().controlSize(.small)
+                                    Text("正在识别与翻译…")
+                                        .font(OmniFont.secondary)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.vertical, 8)
+                            } else if let err = state.result?.errorMessage {
+                                Text(err)
+                                    .font(OmniFont.secondary)
+                                    .foregroundStyle(.orange)
+                            } else if let translated = state.result?.translatedText {
+                                Text(translated)
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .textSelection(.enabled)
+                            }
+
+                            if let dict = state.result?.dictionaryDefinitions,
+                               dict != state.result?.translatedText {
+                                Divider().opacity(0.4)
+                                Text("系统词典：\(dict)")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(3)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+                .padding(11)
+            }
+
+            Divider().opacity(0.45)
+
+            HStack(spacing: 8) {
+                OmniActionButton(title: "完整窗口", systemImage: "macwindow", role: .secondary, height: 24, action: onOpenFullWindow)
+                Spacer()
+                if let translated = state.result?.translatedText, !translated.isEmpty {
+                    CopyActionButton(title: "复制译文", valueToCopy: translated, toastMessage: "已复制译文", compact: true)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Color.primary.opacity(colorScheme == .dark ? 0.035 : 0.025))
+        }
+        .background(VisualEffectView(material: .hudWindow, blendingMode: .behindWindow))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.12), lineWidth: 0.9)
+        )
+        .preferredColorScheme(appState.appearanceMode.colorScheme)
+    }
+}

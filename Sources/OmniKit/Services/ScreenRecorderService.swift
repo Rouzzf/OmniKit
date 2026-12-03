@@ -1,0 +1,931 @@
+@preconcurrency import AVFoundation
+import AppKit
+import CoreImage
+import Foundation
+import Observation
+import OmniKitCore
+@preconcurrency import ScreenCaptureKit
+import SwiftUI
+
+struct ScreenRecordingRecord: Identifiable, Sendable {
+    let id = UUID()
+    let url: URL
+    let format: ScreenRecordingFormat
+    let durationSeconds: TimeInterval
+    let frameCount: Int
+    let fileSizeBytes: Int64
+    let createdAt = Date()
+}
+
+/// Serial SCStreamOutput delegate streaming MP4 directly to disk via AVAssetWriter or buffering downscaled GIF frames.
+private final class RecordingStreamCoordinator: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    private let queue = DispatchQueue(label: "com.omnikit.screenrecorder.stream")
+    private let ciContext = CIContext()
+    private let format: ScreenRecordingFormat
+    private let maxWidth: Int
+    private let maxGIFFrames: Int
+
+    private var assetWriter: AVAssetWriter?
+    private var videoInput: AVAssetWriterInput?
+    private var audioInput: AVAssetWriterInput?
+    private var micInput: AVAssetWriterInput?
+    private var sessionStarted = false
+    private(set) var gifFrames: [CGImage] = []
+    private(set) var frameCount = 0
+    private(set) var outputURL: URL
+    var onFrameTick: (@Sendable (Int) -> Void)?
+    var onAutoFinish: (@Sendable () -> Void)?
+
+    init(
+        format: ScreenRecordingFormat,
+        outputURL: URL,
+        targetWidth: Int,
+        targetHeight: Int,
+        maxWidth: Int,
+        recordAudio: Bool,
+        recordMicrophone: Bool,
+        maxGIFFrames: Int = 450
+    ) throws {
+        self.format = format
+        self.outputURL = outputURL
+        self.maxWidth = maxWidth
+        self.maxGIFFrames = maxGIFFrames
+        super.init()
+
+        if format == .mp4 {
+            try? FileManager.default.removeItem(at: outputURL)
+            let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
+            let evenW = max(2, targetWidth % 2 == 0 ? targetWidth : targetWidth - 1)
+            let evenH = max(2, targetHeight % 2 == 0 ? targetHeight : targetHeight - 1)
+
+            let videoSettings: [String: Any] = [
+                AVVideoCodecKey: AVVideoCodecType.h264,
+                AVVideoWidthKey: evenW,
+                AVVideoHeightKey: evenH,
+                AVVideoCompressionPropertiesKey: [
+                    AVVideoAverageBitRateKey: max(2_000_000, evenW * evenH * 4)
+                ]
+            ]
+            let vInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+            vInput.expectsMediaDataInRealTime = true
+            if writer.canAdd(vInput) {
+                writer.add(vInput)
+                self.videoInput = vInput
+            }
+
+            if recordAudio {
+                let audioSettings: [String: Any] = [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC,
+                    AVNumberOfChannelsKey: 2,
+                    AVSampleRateKey: 48_000,
+                    AVEncoderBitRateKey: 128_000
+                ]
+                let aInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
+                aInput.expectsMediaDataInRealTime = true
+                if writer.canAdd(aInput) {
+                    writer.add(aInput)
+                    self.audioInput = aInput
+                }
+            }
+
+            if recordMicrophone {
+                let micSettings: [String: Any] = [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC,
+                    AVNumberOfChannelsKey: 1,
+                    AVSampleRateKey: 48_000,
+                    AVEncoderBitRateKey: 96_000
+                ]
+                let mInput = AVAssetWriterInput(mediaType: .audio, outputSettings: micSettings)
+                mInput.expectsMediaDataInRealTime = true
+                if writer.canAdd(mInput) {
+                    writer.add(mInput)
+                    self.micInput = mInput
+                }
+            }
+
+            guard writer.startWriting() else {
+                throw ScreenRecorderError.writerFailed(writer.error?.localizedDescription ?? "AVAssetWriter 启动失败")
+            }
+            self.assetWriter = writer
+        }
+    }
+
+    var sampleQueue: DispatchQueue { queue }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard CMSampleBufferDataIsReady(sampleBuffer) else { return }
+
+        switch format {
+        case .mp4:
+            handleMP4Sample(sampleBuffer, type: type)
+        case .gif:
+            if type == .screen {
+                handleGIFFrame(sampleBuffer)
+            }
+        }
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        onAutoFinish?()
+    }
+
+    private func handleMP4Sample(_ sampleBuffer: CMSampleBuffer, type: SCStreamOutputType) {
+        guard let writer = assetWriter else { return }
+        if writer.status == .failed { return }
+
+        switch type {
+        case .screen:
+            guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+                  let statusRaw = attachments.first?[.status] as? Int,
+                  let status = SCFrameStatus(rawValue: statusRaw),
+                  status == .complete else {
+                return
+            }
+            if !sessionStarted {
+                let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                writer.startSession(atSourceTime: pts)
+                sessionStarted = true
+            }
+            if let vInput = videoInput, vInput.isReadyForMoreMediaData {
+                vInput.append(sampleBuffer)
+                frameCount += 1
+                onFrameTick?(frameCount)
+            }
+        case .audio:
+            guard sessionStarted, let aInput = audioInput, aInput.isReadyForMoreMediaData else { return }
+            aInput.append(sampleBuffer)
+        case .microphone:
+            guard sessionStarted, let mInput = micInput, mInput.isReadyForMoreMediaData else { return }
+            mInput.append(sampleBuffer)
+        @unknown default:
+            break
+        }
+    }
+
+    private func handleGIFFrame(_ sampleBuffer: CMSampleBuffer) {
+        guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let ci = CIImage(cvImageBuffer: pb)
+        guard let rawCG = ciContext.createCGImage(ci, from: ci.extent) else { return }
+        let downscaled = ScreenRecorderEngine.resizeCGImage(rawCG, maxWidth: maxWidth)
+        gifFrames.append(downscaled)
+        frameCount = gifFrames.count
+        onFrameTick?(frameCount)
+        if gifFrames.count >= maxGIFFrames {
+            onAutoFinish?()
+        }
+    }
+
+    func finishMP4() async throws -> Int {
+        guard assetWriter != nil else { return frameCount }
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                guard let writer = self.assetWriter else {
+                    continuation.resume(returning: self.frameCount)
+                    return
+                }
+                self.videoInput?.markAsFinished()
+                self.audioInput?.markAsFinished()
+                self.micInput?.markAsFinished()
+                if !self.sessionStarted {
+                    writer.cancelWriting()
+                    continuation.resume(throwing: ScreenRecorderError.emptyFrames)
+                    return
+                }
+                writer.finishWriting {
+                    let status = self.assetWriter?.status
+                    let errorMessage = self.assetWriter?.error?.localizedDescription ?? "完成写入失败"
+                    if status == .failed {
+                        continuation.resume(throwing: ScreenRecorderError.writerFailed(errorMessage))
+                    } else {
+                        continuation.resume(returning: self.frameCount)
+                    }
+                }
+            }
+        }
+    }
+
+    func collectGIFFrames() async -> [CGImage] {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                let out = self.gifFrames
+                self.gifFrames.removeAll()
+                continuation.resume(returning: out)
+            }
+        }
+    }
+}
+
+@Observable
+@MainActor
+final class ScreenRecorderService {
+    var config = ScreenRecordingConfig()
+    private(set) var isRecording = false
+    private(set) var isExporting = false
+    private(set) var elapsedSeconds: TimeInterval = 0
+    private(set) var capturedFrameCount = 0
+    private(set) var history: [ScreenRecordingRecord] = []
+    private(set) var lastError: String?
+
+    weak var keystrokeHUDController: KeystrokeHUDController?
+
+    @ObservationIgnored private var stream: SCStream?
+    @ObservationIgnored private var coordinator: RecordingStreamCoordinator?
+    @ObservationIgnored private var durationTimer: Timer?
+    @ObservationIgnored private var regionOverlayPanel: RegionSelectPanel?
+    @ObservationIgnored private var controlHUDPanel: RecordingControlHUDPanel?
+    @ObservationIgnored private var countdownPanel: RecordingCountdownPanel?
+    @ObservationIgnored private var resultOverlayPanel: RecordingResultOverlayPanel?
+    @ObservationIgnored private var countdownTask: Task<Void, Never>?
+    @ObservationIgnored private var resultDismissTask: Task<Void, Never>?
+    @ObservationIgnored private var didEnableKeystrokeForSession = false
+    @ObservationIgnored private var recordingStartedAt: Date?
+    @ObservationIgnored private var activeOutputURL: URL?
+    @ObservationIgnored private var activeFormat: ScreenRecordingFormat = .gif
+    @ObservationIgnored private var activeConfigSnapshot = ScreenRecordingConfig()
+
+    func startRegionRecording(permissionManager: PermissionManager) {
+        guard !isRecording && !isExporting else { return }
+        guard CGPreflightScreenCaptureAccess() else {
+            ToastHUDController.shared.show(message: "需要屏幕录制权限以进行录屏", symbol: "record.circle", accent: .orange)
+            permissionManager.request(.screenRecording)
+            return
+        }
+
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
+        guard let screen else { return }
+
+        regionOverlayPanel?.orderOut(nil)
+        let selector = RegionSelectPanel(screen: screen) { [weak self] selectedLocalRect in
+            Task { @MainActor [weak self] in
+                self?.regionOverlayPanel = nil
+                if let rect = selectedLocalRect, rect.width >= 24, rect.height >= 24 {
+                    self?.beginCapture(on: screen, cropLocalRect: rect)
+                }
+            }
+        }
+        regionOverlayPanel = selector
+        selector.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func startFullScreenRecording(permissionManager: PermissionManager) {
+        guard !isRecording && !isExporting else { return }
+        guard CGPreflightScreenCaptureAccess() else {
+            ToastHUDController.shared.show(message: "需要屏幕录制权限以进行录屏", symbol: "record.circle", accent: .orange)
+            permissionManager.request(.screenRecording)
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
+        guard let screen else { return }
+        beginCapture(on: screen, cropLocalRect: nil)
+    }
+
+    func stopRecording() {
+        guard isRecording else { return }
+        isRecording = false
+        durationTimer?.invalidate()
+        durationTimer = nil
+        controlHUDPanel?.orderOut(nil)
+        controlHUDPanel = nil
+
+        if let countdownTask, stream == nil {
+            countdownTask.cancel()
+            self.countdownTask = nil
+            countdownPanel?.orderOut(nil)
+            countdownPanel = nil
+            return
+        }
+
+        if didEnableKeystrokeForSession {
+            keystrokeHUDController?.setEnabled(false, showToast: false)
+            didEnableKeystrokeForSession = false
+        }
+
+        let currentStream = stream
+        let currentCoordinator = coordinator
+        stream = nil
+        coordinator = nil
+
+        let finalDuration = recordingStartedAt.map { Date().timeIntervalSince($0) } ?? elapsedSeconds
+        let currentFormat = activeFormat
+        let snapshotCfg = activeConfigSnapshot
+        guard let outputURL = activeOutputURL, let currentCoordinator else {
+            lastError = "未采集到画面，请重试"
+            return
+        }
+
+        isExporting = true
+        Task {
+            do {
+                if let currentStream {
+                    try? await currentStream.stopCapture()
+                }
+
+                let finalFrames: Int
+                switch currentFormat {
+                case .mp4:
+                    finalFrames = try await currentCoordinator.finishMP4()
+                case .gif:
+                    let gifFrames = await currentCoordinator.collectGIFFrames()
+                    guard !gifFrames.isEmpty else { throw ScreenRecorderError.emptyFrames }
+                    finalFrames = gifFrames.count
+                    try await Task.detached(priority: .userInitiated) {
+                        try ScreenRecorderEngine.encodeGIF(frames: gifFrames, fps: Double(snapshotCfg.fps), outputURL: outputURL)
+                    }.value
+                }
+
+                let attrs = try? FileManager.default.attributesOfItem(atPath: outputURL.path)
+                let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+                let rec = ScreenRecordingRecord(
+                    url: outputURL,
+                    format: currentFormat,
+                    durationSeconds: finalDuration,
+                    frameCount: finalFrames,
+                    fileSizeBytes: size
+                )
+                history.insert(rec, at: 0)
+                isExporting = false
+                lastError = nil
+
+                if snapshotCfg.copyToClipboardOnFinish {
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.writeObjects([outputURL as NSURL])
+                }
+                ToastHUDController.shared.show(
+                    message: "录屏已导出 \(outputURL.lastPathComponent) (\(SystemMetricsFormatter.formatBytes(UInt64(max(0, size)))))",
+                    symbol: "checkmark.circle.fill",
+                    accent: .green
+                )
+                await showExportResultCard(for: rec)
+            } catch {
+                isExporting = false
+                lastError = error.localizedDescription
+                ToastHUDController.shared.show(message: "导出失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle", accent: .red)
+            }
+        }
+    }
+
+    func shutdown() {
+        durationTimer?.invalidate()
+        durationTimer = nil
+        countdownTask?.cancel()
+        countdownTask = nil
+        resultDismissTask?.cancel()
+        resultDismissTask = nil
+        regionOverlayPanel?.orderOut(nil)
+        regionOverlayPanel = nil
+        controlHUDPanel?.orderOut(nil)
+        controlHUDPanel = nil
+        countdownPanel?.orderOut(nil)
+        countdownPanel = nil
+        resultOverlayPanel?.orderOut(nil)
+        resultOverlayPanel = nil
+        let activeStream = stream
+        stream = nil
+        coordinator = nil
+        isRecording = false
+        if let activeStream {
+            Task { try? await activeStream.stopCapture() }
+        }
+    }
+
+    // MARK: - SCStream Streaming Capture
+
+    private func beginCapture(on screen: NSScreen, cropLocalRect: CGRect?) {
+        countdownTask?.cancel()
+        countdownPanel?.orderOut(nil)
+        countdownPanel = nil
+
+        let countdown = max(0, config.countdownSeconds)
+        if countdown == 0 {
+            startCaptureNow(on: screen, cropLocalRect: cropLocalRect)
+            return
+        }
+
+        isRecording = true
+        elapsedSeconds = 0
+        capturedFrameCount = 0
+        lastError = nil
+
+        let panel = RecordingCountdownPanel(screen: screen, initialCount: countdown)
+        panel.orderFrontRegardless()
+        countdownPanel = panel
+
+        countdownTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for remaining in stride(from: countdown, through: 1, by: -1) {
+                if Task.isCancelled || !self.isRecording {
+                    panel.orderOut(nil)
+                    return
+                }
+                panel.update(count: remaining)
+                try? await Task.sleep(for: .seconds(1))
+            }
+            panel.orderOut(nil)
+            self.countdownPanel = nil
+            guard !Task.isCancelled, self.isRecording else { return }
+            self.startCaptureNow(on: screen, cropLocalRect: cropLocalRect)
+        }
+    }
+
+    private func startCaptureNow(on screen: NSScreen, cropLocalRect: CGRect?) {
+        capturedFrameCount = 0
+        elapsedSeconds = 0
+        lastError = nil
+        activeConfigSnapshot = config
+        activeFormat = config.format
+        let outputURL = Self.makeOutputURL(format: config.format)
+        activeOutputURL = outputURL
+
+        isRecording = true
+        recordingStartedAt = Date()
+
+        if config.showKeystrokes, let hud = keystrokeHUDController, !hud.isEnabled {
+            hud.setEnabled(true, showToast: false)
+            didEnableKeystrokeForSession = true
+        }
+
+        showFloatingControlHUD(on: screen)
+
+        durationTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let start = self.recordingStartedAt, self.isRecording else { return }
+                self.elapsedSeconds = Date().timeIntervalSince(start)
+            }
+        }
+
+        let targetFPS = max(4, min(30, config.fps))
+        let snapshotCfg = config
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                let screenNumber = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+                guard let display = content.displays.first(where: { $0.displayID == screenNumber }) ?? content.displays.first else {
+                    self.lastError = "未找到显示器"
+                    self.stopRecording()
+                    return
+                }
+
+                let ownPID = ProcessInfo.processInfo.processIdentifier
+                let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
+                let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
+
+                let streamCfg = SCStreamConfiguration()
+                let scale = screen.backingScaleFactor
+                let baseW = cropLocalRect?.width ?? screen.frame.width
+                let baseH = cropLocalRect?.height ?? screen.frame.height
+                let sourcePixelW = Int((baseW * scale).rounded())
+                let sourcePixelH = Int((baseH * scale).rounded())
+
+                let outW: Int
+                let outH: Int
+                if snapshotCfg.maxWidth > 0 && sourcePixelW > snapshotCfg.maxWidth {
+                    let ratio = Double(snapshotCfg.maxWidth) / Double(max(1, sourcePixelW))
+                    let w = snapshotCfg.maxWidth
+                    let h = max(2, Int((Double(sourcePixelH) * ratio).rounded()))
+                    outW = w % 2 == 0 ? w : w - 1
+                    outH = h % 2 == 0 ? h : h - 1
+                } else {
+                    outW = max(2, sourcePixelW % 2 == 0 ? sourcePixelW : sourcePixelW - 1)
+                    outH = max(2, sourcePixelH % 2 == 0 ? sourcePixelH : sourcePixelH - 1)
+                }
+
+                streamCfg.width = outW
+                streamCfg.height = outH
+                streamCfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(targetFPS))
+                streamCfg.queueDepth = 5
+                streamCfg.showsCursor = true
+                streamCfg.capturesAudio = (snapshotCfg.format == .mp4 && snapshotCfg.recordSystemAudio)
+                var shouldCaptureMic = false
+                if #available(macOS 15.0, *), snapshotCfg.format == .mp4 && snapshotCfg.recordMicrophone {
+                    streamCfg.captureMicrophone = true
+                    shouldCaptureMic = true
+                }
+
+                if let crop = cropLocalRect {
+                    // sourceRect uses point coordinates in display space (top-left origin)
+                    let topOriginY = screen.frame.height - crop.maxY
+                    streamCfg.sourceRect = CGRect(x: crop.minX, y: topOriginY, width: crop.width, height: crop.height)
+                }
+
+                let coord = try RecordingStreamCoordinator(
+                    format: snapshotCfg.format,
+                    outputURL: outputURL,
+                    targetWidth: outW,
+                    targetHeight: outH,
+                    maxWidth: snapshotCfg.maxWidth,
+                    recordAudio: snapshotCfg.format == .mp4 && snapshotCfg.recordSystemAudio,
+                    recordMicrophone: shouldCaptureMic
+                )
+                coord.onFrameTick = { [weak self] count in
+                    Task { @MainActor [weak self] in
+                        self?.capturedFrameCount = count
+                    }
+                }
+                coord.onAutoFinish = { [weak self] in
+                    Task { @MainActor [weak self] in
+                        if self?.isRecording == true {
+                            self?.stopRecording()
+                        }
+                    }
+                }
+
+                let scStream = SCStream(filter: filter, configuration: streamCfg, delegate: coord)
+                try scStream.addStreamOutput(coord, type: .screen, sampleHandlerQueue: coord.sampleQueue)
+                if snapshotCfg.format == .mp4 && snapshotCfg.recordSystemAudio {
+                    try scStream.addStreamOutput(coord, type: .audio, sampleHandlerQueue: coord.sampleQueue)
+                }
+                if #available(macOS 15.0, *), shouldCaptureMic {
+                    try scStream.addStreamOutput(coord, type: .microphone, sampleHandlerQueue: coord.sampleQueue)
+                }
+                self.coordinator = coord
+                self.stream = scStream
+                try await scStream.startCapture()
+            } catch {
+                self.lastError = error.localizedDescription
+                self.isRecording = false
+                self.durationTimer?.invalidate()
+                self.durationTimer = nil
+                self.controlHUDPanel?.orderOut(nil)
+                self.controlHUDPanel = nil
+                ToastHUDController.shared.show(message: "录屏启动失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle", accent: .red)
+            }
+        }
+    }
+
+    private func showFloatingControlHUD(on screen: NSScreen) {
+        controlHUDPanel?.orderOut(nil)
+        let hud = RecordingControlHUDPanel(service: self, screen: screen)
+        hud.orderFrontRegardless()
+        controlHUDPanel = hud
+    }
+
+    private func showExportResultCard(for record: ScreenRecordingRecord) async {
+        resultDismissTask?.cancel()
+        resultOverlayPanel?.orderOut(nil)
+
+        let thumbnail = await Self.generateThumbnail(for: record.url, format: record.format)
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let width: CGFloat = 310
+        let height: CGFloat = 190
+        let rect = NSRect(x: vf.maxX - width - 18, y: vf.minY + 18, width: width, height: height)
+
+        let panel = RecordingResultOverlayPanel(
+            rect: rect,
+            record: record,
+            thumbnail: thumbnail,
+            onCopy: {
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.writeObjects([record.url as NSURL])
+                ToastHUDController.shared.show(message: "已复制 \(record.url.lastPathComponent)", symbol: "doc.on.doc", accent: .green)
+            },
+            onOpen: {
+                NSWorkspace.shared.open(record.url)
+            },
+            onReveal: {
+                NSWorkspace.shared.activateFileViewerSelecting([record.url])
+            },
+            onDismiss: { [weak self] in
+                self?.resultOverlayPanel?.orderOut(nil)
+                self?.resultOverlayPanel = nil
+            }
+        )
+        panel.orderFrontRegardless()
+        resultOverlayPanel = panel
+
+        resultDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled else { return }
+            self?.resultOverlayPanel?.orderOut(nil)
+            self?.resultOverlayPanel = nil
+        }
+    }
+
+    private static func generateThumbnail(for url: URL, format: ScreenRecordingFormat) async -> NSImage? {
+        if format == .gif {
+            return NSImage(contentsOf: url)
+        }
+        return await Task.detached(priority: .utility) {
+            let asset = AVURLAsset(url: url)
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 560, height: 340)
+            if let cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil) {
+                return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+            }
+            return nil
+        }.value
+    }
+
+    private static func makeOutputURL(format: ScreenRecordingFormat) -> URL {
+        let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let df = DateFormatter()
+        df.dateFormat = "yyyyMMdd_HHmmss"
+        return desktop.appendingPathComponent("OmniKit_Recording_\(df.string(from: Date())).\(format.fileExtension)")
+    }
+}
+
+// MARK: - Floating Top Recording Control Pill
+
+private final class RecordingControlHUDPanel: NSPanel {
+    init(service: ScreenRecorderService, screen: NSScreen) {
+        let width: CGFloat = 290
+        let height: CGFloat = 42
+        let vf = screen.visibleFrame
+        let rect = NSRect(x: vf.midX - width / 2, y: vf.maxY - height - 10, width: width, height: height)
+        super.init(
+            contentRect: rect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        level = .statusBar
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isMovableByWindowBackground = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        isReleasedWhenClosed = false
+        contentViewController = NSHostingController(rootView: RecordingControlHUDView(service: service))
+    }
+}
+
+private struct RecordingControlHUDView: View {
+    let service: ScreenRecorderService
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(Color.red)
+                .frame(width: 9, height: 9)
+
+            Text(SystemMetricsFormatter.formatCountdown(service.elapsedSeconds))
+                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white)
+                .monospacedDigit()
+
+            Text("\(service.capturedFrameCount) 帧")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.72))
+
+            Spacer(minLength: 4)
+
+            Button {
+                service.stopRecording()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 10))
+                    Text("停止导出")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Color.red))
+                .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(Capsule().fill(Color.black.opacity(0.86)))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75))
+    }
+}
+
+// MARK: - Drag Region Selection Panel
+
+private final class RegionSelectPanel: NSPanel {
+    init(screen: NSScreen, completion: @escaping (CGRect?) -> Void) {
+        super.init(
+            contentRect: screen.frame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        level = .screenSaver
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        isReleasedWhenClosed = false
+
+        let selector = RegionSelectCanvasView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        selector.onComplete = { [weak self] rect in
+            self?.orderOut(nil)
+            completion(rect)
+        }
+        contentView = selector
+        makeFirstResponder(selector)
+    }
+
+    override var canBecomeKey: Bool { true }
+}
+
+private final class RegionSelectCanvasView: NSView {
+    var onComplete: ((CGRect?) -> Void)?
+    private var startPt: NSPoint?
+    private var currentPt: NSPoint?
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .crosshair)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        startPt = pt
+        currentPt = pt
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        currentPt = convert(event.locationInWindow, from: nil)
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        currentPt = convert(event.locationInWindow, from: nil)
+        if let s = startPt, let e = currentPt {
+            let rect = NSRect(x: min(s.x, e.x), y: min(s.y, e.y), width: abs(e.x - s.x), height: abs(e.y - s.y))
+            onComplete?(rect)
+        } else {
+            onComplete?(nil)
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {
+            onComplete?(nil)
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        onComplete?(nil)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.setFillColor(NSColor.black.withAlphaComponent(0.28).cgColor)
+        ctx.fill(bounds)
+
+        if let s = startPt, let e = currentPt {
+            let rect = NSRect(x: min(s.x, e.x), y: min(s.y, e.y), width: abs(e.x - s.x), height: abs(e.y - s.y))
+            ctx.clear(rect)
+            ctx.setStrokeColor(NSColor.systemRed.cgColor)
+            ctx.setLineWidth(2)
+            ctx.stroke(rect)
+        }
+
+        let tip = "拖拽框选录屏区域（Esc / 右键取消）" as NSString
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: NSColor.white
+        ]
+        let sz = tip.size(withAttributes: attrs)
+        tip.draw(at: NSPoint(x: bounds.midX - sz.width / 2, y: 42), withAttributes: attrs)
+    }
+}
+
+private final class RecordingCountdownPanel: NSPanel {
+    private let hosting: NSHostingController<RecordingCountdownView>
+
+    init(screen: NSScreen, initialCount: Int) {
+        let size: CGFloat = 110
+        let vf = screen.visibleFrame
+        let rect = NSRect(x: vf.midX - size / 2, y: vf.midY - size / 2, width: size, height: size)
+        self.hosting = NSHostingController(rootView: RecordingCountdownView(count: initialCount))
+        super.init(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        level = .screenSaver
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        ignoresMouseEvents = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        isReleasedWhenClosed = false
+        contentViewController = hosting
+    }
+
+    func update(count: Int) {
+        hosting.rootView = RecordingCountdownView(count: count)
+    }
+}
+
+private struct RecordingCountdownView: View {
+    let count: Int
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.black.opacity(0.82))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 1.5))
+            Text("\(count)")
+                .font(.system(size: 46, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .monospacedDigit()
+        }
+        .frame(width: 110, height: 110)
+    }
+}
+
+private final class RecordingResultOverlayPanel: NSPanel {
+    init(
+        rect: NSRect,
+        record: ScreenRecordingRecord,
+        thumbnail: NSImage?,
+        onCopy: @escaping () -> Void,
+        onOpen: @escaping () -> Void,
+        onReveal: @escaping () -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        super.init(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        level = .floating
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isMovableByWindowBackground = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        isReleasedWhenClosed = false
+        contentViewController = NSHostingController(
+            rootView: RecordingResultOverlayView(
+                record: record,
+                thumbnail: thumbnail,
+                onCopy: onCopy,
+                onOpen: onOpen,
+                onReveal: onReveal,
+                onDismiss: onDismiss
+            )
+        )
+    }
+}
+
+private struct RecordingResultOverlayView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let record: ScreenRecordingRecord
+    let thumbnail: NSImage?
+    let onCopy: () -> Void
+    let onOpen: () -> Void
+    let onReveal: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .topTrailing) {
+                Group {
+                    if let thumbnail {
+                        Image(nsImage: thumbnail)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        ZStack {
+                            Color.black.opacity(0.25)
+                            Image(systemName: "film")
+                                .font(.system(size: 24))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .frame(width: 290, height: 108)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .onTapGesture(perform: onOpen)
+
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .shadow(radius: 2)
+                }
+                .buttonStyle(.plain)
+                .padding(6)
+            }
+
+            HStack(spacing: 6) {
+                OmniBadge(text: record.format.rawValue.uppercased(), color: record.format == .mp4 ? .blue : .pink)
+                Text(SystemMetricsFormatter.formatBytes(UInt64(max(0, record.fileSizeBytes))))
+                    .font(OmniFont.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                OmniActionButton(title: "复制", role: .secondary, height: 22, action: onCopy)
+                OmniActionButton(title: "预览", role: .secondary, height: 22, action: onOpen)
+                OmniActionButton(title: "访达", role: .primary, height: 22, action: onReveal)
+            }
+        }
+        .padding(10)
+        .frame(width: 310, height: 190)
+        .background(VisualEffectView(material: .hudWindow, blendingMode: .behindWindow))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(OmniPalette.borderColor(colorScheme), lineWidth: 0.9)
+        )
+    }
+}

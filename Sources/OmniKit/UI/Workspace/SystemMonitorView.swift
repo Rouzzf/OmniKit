@@ -1,0 +1,1149 @@
+import AppKit
+import Charts
+import OmniKitCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct SystemMonitorView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let appState: AppState
+
+    @State private var processQuery = ""
+    @State private var sortMode: ProcessSortMode = .cpu
+    @State private var sortAscending = false
+    @State private var filterNetworkOnly = false
+    @State private var filterPortsOnly = false
+    @State private var isListPaused = false
+    @State private var frozenRows: [UnifiedProcessRowData] = []
+    @State private var pendingKill: (pid: Int32, name: String)?
+    @State private var inspectedPID: Int32?
+    @State private var didBeginDetail = false
+
+    enum ProcessSortMode: String, CaseIterable, Identifiable {
+        case cpu = "CPU"
+        case gpu = "GPU"
+        case memory = "内存"
+        case network = "流量"
+        case disk = "磁盘"
+        case ports = "端口"
+        case connections = "连接数"
+        case name = "进程名"
+        case pid = "PID"
+
+        var id: String { rawValue }
+        var defaultAscending: Bool { self == .name || self == .pid }
+    }
+
+    private func toggleSort(_ mode: ProcessSortMode) {
+        if sortMode == mode {
+            sortAscending.toggle()
+        } else {
+            sortMode = mode
+            sortAscending = mode.defaultAscending
+        }
+    }
+
+    private struct InspectedPIDWrapper: Identifiable {
+        let id: Int32
+    }
+
+    private var traffic: NetworkTrafficService {
+        appState.trafficService
+    }
+
+    private var tabBinding: Binding<Int> {
+        Binding(
+            get: { appState.systemMonitorTab },
+            set: { appState.systemMonitorTab = $0 }
+        )
+    }
+
+    private var inspectedBinding: Binding<InspectedPIDWrapper?> {
+        Binding(
+            get: { inspectedPID.map { InspectedPIDWrapper(id: $0) } },
+            set: { inspectedPID = $0?.id }
+        )
+    }
+
+    private func consumeSharedInspectedPID() {
+        if let pid = appState.inspectedProcessPID {
+            inspectedPID = pid
+            appState.inspectedProcessPID = nil
+        }
+    }
+
+    private struct UnifiedProcessRowData: Identifiable {
+        let id: Int32
+        let resource: ProcessResourceSample
+        let traffic: ProcessTrafficInfo?
+        let ports: [PortEntry]
+        let connections: [NetworkConnectionEntry]
+        let protocols: [String]
+        let primaryRemoteLabel: String?
+        let primaryRemoteGeo: String?
+    }
+
+    private var liveMergedProcesses: [UnifiedProcessRowData] {
+        let trafficByPID = Dictionary(traffic.processes.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
+
+        var portsMap: [String: PortEntry] = [:]
+        for p in traffic.discoveredPorts { portsMap[p.id] = p }
+        for p in appState.listeningPorts { portsMap[p.id] = p }
+        let portsByPID = Dictionary(grouping: portsMap.values, by: \.pid)
+        let connsByPID = Dictionary(grouping: traffic.connections, by: \.pid)
+
+        var merged: [UnifiedProcessRowData] = []
+        let catalogPIDs = Set(appState.processCatalog.map(\.pid))
+
+        for sample in appState.processCatalog {
+            let t = trafficByPID[sample.pid]
+            let pList = (portsByPID[sample.pid] ?? []).sorted { $0.port < $1.port }
+            let cList = connsByPID[sample.pid] ?? []
+            var protoSet = Set(t?.protocols ?? [])
+            for p in pList { protoSet.insert(p.protocolName) }
+            for c in cList { protoSet.insert(c.protocolName) }
+
+            let bestConn = cList.first(where: { $0.routeBadge.contains("公网") }) ?? cList.first
+            let remoteLabel = bestConn.map { c in
+                c.remoteAddress.isEmpty ? c.remoteEndpoint : "\(c.remoteAddress):\(c.remotePort)"
+            }
+            let remoteGeo: String? = bestConn.map { c in
+                let ip = NetworkDiagnosticsEngine.stripBracketsAndScope(c.remoteAddress)
+                return traffic.remoteGeoLabels[ip] ?? c.routeBadge
+            }
+
+            merged.append(UnifiedProcessRowData(
+                id: sample.pid,
+                resource: sample,
+                traffic: t,
+                ports: pList,
+                connections: cList,
+                protocols: Array(protoSet).sorted(),
+                primaryRemoteLabel: remoteLabel,
+                primaryRemoteGeo: remoteGeo
+            ))
+        }
+
+        // Include any active network/port PIDs not in catalog
+        for t in traffic.processes where !catalogPIDs.contains(t.pid) {
+            let pList = (portsByPID[t.pid] ?? []).sorted { $0.port < $1.port }
+            let cList = connsByPID[t.pid] ?? []
+            var protoSet = Set(t.protocols)
+            for p in pList { protoSet.insert(p.protocolName) }
+            for c in cList { protoSet.insert(c.protocolName) }
+            let bestConn = cList.first(where: { $0.routeBadge.contains("公网") }) ?? cList.first
+            let remoteLabel = bestConn.map { $0.remoteAddress.isEmpty ? $0.remoteEndpoint : "\($0.remoteAddress):\($0.remotePort)" }
+            let remoteGeo: String? = bestConn.map {
+                let ip = NetworkDiagnosticsEngine.stripBracketsAndScope($0.remoteAddress)
+                return traffic.remoteGeoLabels[ip] ?? $0.routeBadge
+            }
+            merged.append(UnifiedProcessRowData(
+                id: t.pid,
+                resource: ProcessResourceSample(pid: t.pid, name: t.processName, cpuPercent: 0, memoryBytes: 0, threadCount: 0),
+                traffic: t,
+                ports: pList,
+                connections: cList,
+                protocols: Array(protoSet).sorted(),
+                primaryRemoteLabel: remoteLabel,
+                primaryRemoteGeo: remoteGeo
+            ))
+        }
+
+        return merged
+    }
+
+    private var displayedProcesses: [UnifiedProcessRowData] {
+        let baseRows = isListPaused ? frozenRows : liveMergedProcesses
+        let q = processQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered = baseRows.filter { item in
+            if filterNetworkOnly && item.connections.isEmpty && (item.traffic?.downloadBps ?? 0) + (item.traffic?.uploadBps ?? 0) <= 0 {
+                return false
+            }
+            if filterPortsOnly && item.ports.isEmpty {
+                return false
+            }
+            guard !q.isEmpty else { return true }
+            if item.resource.name.lowercased().contains(q)
+                || String(item.id).contains(q)
+                || item.resource.executablePath.lowercased().contains(q)
+                || item.ports.contains(where: { String($0.port).contains(q) })
+                || item.connections.contains(where: { $0.remoteEndpoint.lowercased().contains(q) }) {
+                return true
+            }
+            return false
+        }
+
+        return filtered.sorted { a, b in
+            let asc = sortAscending
+            func compareOrdered<T: Comparable>(_ lhs: T, _ rhs: T) -> Bool? {
+                guard lhs != rhs else { return nil }
+                return asc ? (lhs < rhs) : (lhs > rhs)
+            }
+
+            switch sortMode {
+            case .name:
+                let cmp = a.resource.name.localizedCaseInsensitiveCompare(b.resource.name)
+                if cmp != .orderedSame {
+                    return asc ? (cmp == .orderedAscending) : (cmp == .orderedDescending)
+                }
+            case .pid:
+                if let r = compareOrdered(a.id, b.id) { return r }
+            case .cpu:
+                if let r = compareOrdered(a.resource.cpuPercent, b.resource.cpuPercent) { return r }
+            case .gpu:
+                if let r = compareOrdered(a.resource.gpuPercent, b.resource.gpuPercent) { return r }
+            case .memory:
+                if let r = compareOrdered(a.resource.memoryBytes, b.resource.memoryBytes) { return r }
+            case .disk:
+                let aDisk = a.resource.diskReadBps + a.resource.diskWriteBps
+                let bDisk = b.resource.diskReadBps + b.resource.diskWriteBps
+                if let r = compareOrdered(aDisk, bDisk) { return r }
+                let aCum = a.resource.diskReadBytes + a.resource.diskWriteBytes
+                let bCum = b.resource.diskReadBytes + b.resource.diskWriteBytes
+                if let r = compareOrdered(aCum, bCum) { return r }
+            case .network:
+                let aNet = (a.traffic?.downloadBps ?? 0) + (a.traffic?.uploadBps ?? 0)
+                let bNet = (b.traffic?.downloadBps ?? 0) + (b.traffic?.uploadBps ?? 0)
+                if let r = compareOrdered(aNet, bNet) { return r }
+                if let r = compareOrdered(a.traffic?.totalCombinedBytes ?? 0, b.traffic?.totalCombinedBytes ?? 0) { return r }
+            case .ports:
+                let aCount = a.ports.count
+                let bCount = b.ports.count
+                if let r = compareOrdered(aCount, bCount) { return r }
+                let aFirst = a.ports.first?.port ?? (asc ? Int.max : 0)
+                let bFirst = b.ports.first?.port ?? (asc ? Int.max : 0)
+                if let r = compareOrdered(aFirst, bFirst) { return r }
+            case .connections:
+                let aCount = a.connections.count
+                let bCount = b.connections.count
+                if let r = compareOrdered(aCount, bCount) { return r }
+            }
+
+            if a.resource.cpuPercent != b.resource.cpuPercent {
+                return a.resource.cpuPercent > b.resource.cpuPercent
+            }
+            if a.resource.memoryBytes != b.resource.memoryBytes {
+                return a.resource.memoryBytes > b.resource.memoryBytes
+            }
+            return a.id < b.id
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Top Controls Bar
+            HStack(spacing: 12) {
+                OmniSegmentedControl(
+                    options: [
+                        (0, "系统概览"),
+                        (1, "全维进程监控 (\(appState.processCatalog.count))")
+                    ],
+                    selection: tabBinding
+                )
+
+                OmniBadge(text: "实时遥测 · 1.5s 采样", color: .blue, showDot: true)
+
+                Spacer()
+
+                OmniActionButton(title: "立即采样", systemImage: "arrow.clockwise", role: .secondary, height: 28) {
+                    appState.sampleOnce()
+                    appState.refreshProcessTopLists()
+                    Task {
+                        await traffic.refreshProcessesAndConnections()
+                        await appState.refreshPorts()
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Divider().opacity(0.5)
+
+            if appState.systemMonitorTab == 0 {
+                overviewScrollView
+            } else {
+                unifiedProcessWorkbench
+            }
+        }
+        .onAppear {
+            if !didBeginDetail {
+                didBeginDetail = true
+                traffic.beginDetailObservation()
+            }
+            consumeSharedInspectedPID()
+            appState.refreshProcessTopLists()
+            Task {
+                await traffic.refreshProcessesAndConnections()
+                await appState.refreshPorts()
+            }
+        }
+        .onChange(of: appState.inspectedProcessPID) { _, _ in
+            consumeSharedInspectedPID()
+        }
+        .onDisappear {
+            if didBeginDetail {
+                didBeginDetail = false
+                traffic.endDetailObservation()
+            }
+        }
+        .sheet(item: inspectedBinding) { wrapper in
+            ProcessDetailInspectorSheet(appState: appState, pid: wrapper.id) {
+                inspectedPID = nil
+            }
+        }
+        .alert(
+            "确认结束进程？",
+            isPresented: Binding(
+                get: { pendingKill != nil },
+                set: { if !$0 { pendingKill = nil } }
+            )
+        ) {
+            Button("取消", role: .cancel) { pendingKill = nil }
+            Button("结束进程", role: .destructive) {
+                if let target = pendingKill {
+                    pendingKill = nil
+                    appState.killAnyProcess(pid: target.pid, name: target.name, force: false)
+                }
+            }
+        } message: {
+            if let target = pendingKill {
+                Text("将终止进程「\(target.name)」(PID \(target.pid))。")
+            }
+        }
+    }
+
+    // MARK: - Overview Tab
+
+    private var overviewScrollView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                // Hardware & Network Topology Strip
+                OmniCard(padding: 13) {
+                    VStack(spacing: 10) {
+                        HStack(spacing: 18) {
+                            HStack(spacing: 10) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .fill(Color.blue.opacity(0.16))
+                                        .frame(width: 36, height: 36)
+                                    Image(systemName: "laptopcomputer")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(.blue)
+                                }
+                                VStack(alignment: .leading, spacing: 1.5) {
+                                    Text("\(appState.metrics.cpuBrand) · \(appState.metrics.modelIdentifier)")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                    Text("\(appState.metrics.performanceCores)P + \(appState.metrics.efficiencyCores)E 核心 · 已运行 \(SystemMetricsFormatter.formatUptime(appState.metrics.uptimeSeconds))")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                            }
+
+                            Spacer()
+
+                            VStack(alignment: .trailing, spacing: 4) {
+                                HStack(spacing: 8) {
+                                    Text(String(format: "Load Avg: %.2f  %.2f  %.2f", appState.metrics.loadAverage1m, appState.metrics.loadAverage5m, appState.metrics.loadAverage15m))
+                                        .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                    OmniBadge(
+                                        text: appState.metrics.thermalStateLabel,
+                                        color: appState.metrics.thermalStateLabel == "温度正常" ? .green : .orange,
+                                        showDot: true
+                                    )
+                                }
+                            }
+                        }
+
+                        Divider().opacity(0.4)
+
+                        // Intranet + Tunnel + Public GeoIP Strip
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ipChip(
+                                    badge: "内网",
+                                    badgeColor: .cyan,
+                                    value: "\(appState.metrics.localIPAddress)\(appState.metrics.primaryInterface != "—" ? " (\(appState.metrics.primaryInterface))" : "")",
+                                    copyValue: appState.metrics.localIPAddress
+                                )
+
+                                if let vpnIP = appState.metrics.vpnIPAddress {
+                                    ipChip(
+                                        badge: appState.metrics.vpnInterface ?? "TUN",
+                                        badgeColor: .purple,
+                                        value: vpnIP,
+                                        copyValue: vpnIP
+                                    )
+                                }
+
+                                if let gw = traffic.gatewayIP, !gw.isEmpty {
+                                    ipChip(
+                                        badge: "网关",
+                                        badgeColor: .secondary,
+                                        value: gw,
+                                        copyValue: gw
+                                    )
+                                }
+
+                                if let ip = traffic.publicIPInfo {
+                                    ipChip(
+                                        badge: "出口",
+                                        badgeColor: .green,
+                                        value: "\(ip.flagEmoji) \(ip.ip) · \(ip.compactGeoSummary)",
+                                        copyValue: ip.ip
+                                    )
+                                }
+
+                                if let dom = traffic.domesticIPInfo, dom.ip != traffic.publicIPInfo?.ip {
+                                    ipChip(
+                                        badge: "直连",
+                                        badgeColor: .blue,
+                                        value: "\(dom.flagEmoji) \(dom.ip) · \(dom.compactGeoSummary)",
+                                        copyValue: dom.ip
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5 Ring Gauges (CPU, GPU, Memory, Disk, Battery)
+                HStack(spacing: 12) {
+                    OmniCard {
+                        OmniRingGauge(
+                            progress: appState.metrics.cpuTotal,
+                            valueText: SystemMetricsFormatter.formatPercent(appState.metrics.cpuTotal),
+                            label: "CPU 负载",
+                            sublabel: String(format: "用户 %.0f%% · 系统 %.0f%%", appState.metrics.cpuUser * 100, appState.metrics.cpuSystem * 100),
+                            tint: .blue
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+
+                    OmniCard {
+                        OmniRingGauge(
+                            progress: appState.metrics.gpuUtilizationPercent / 100.0,
+                            valueText: String(format: "%.0f%%", appState.metrics.gpuUtilizationPercent),
+                            label: "GPU 占用",
+                            sublabel: String(format: "渲染 %.0f%% · Tiler %.0f%%", appState.metrics.gpuRendererPercent, appState.metrics.gpuTilerPercent),
+                            tint: .cyan
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+
+                    OmniCard {
+                        OmniRingGauge(
+                            progress: appState.metrics.memoryPressureRatio,
+                            valueText: SystemMetricsFormatter.formatPercent(appState.metrics.memoryPressureRatio),
+                            label: "内存占用",
+                            sublabel: "\(SystemMetricsFormatter.formatBytes(appState.metrics.memoryUsedBytes)) / \(SystemMetricsFormatter.formatBytes(appState.metrics.memoryTotalBytes))",
+                            tint: .purple
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+
+                    OmniCard {
+                        OmniRingGauge(
+                            progress: appState.metrics.diskUsageRatio,
+                            valueText: SystemMetricsFormatter.formatPercent(appState.metrics.diskUsageRatio),
+                            label: "磁盘空间",
+                            sublabel: "\(SystemMetricsFormatter.formatBytes(appState.metrics.diskUsedBytes)) / \(SystemMetricsFormatter.formatBytes(appState.metrics.diskTotalBytes))",
+                            tint: .teal
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+
+                    OmniCard {
+                        if appState.metrics.hasBattery {
+                            let healthStr = appState.metrics.batteryHealthPercent.map { String(format: "健康 %.0f%%", $0) } ?? "电池"
+                            let cycleStr = appState.metrics.batteryCycleCount.map { "\($0) 次循环" } ?? ""
+                            OmniRingGauge(
+                                progress: appState.metrics.batteryPercent / 100.0,
+                                valueText: String(format: "%.0f%%", appState.metrics.batteryPercent),
+                                label: appState.metrics.isCharging ? "正在充电" : (appState.metrics.isPluggedIn ? "电源供电" : "使用电池"),
+                                sublabel: [healthStr, cycleStr].filter { !$0.isEmpty }.joined(separator: " · "),
+                                tint: appState.metrics.batteryPercent < 20 ? .red : .green
+                            )
+                            .frame(maxWidth: .infinity)
+                        } else {
+                            OmniRingGauge(
+                                progress: 1.0,
+                                valueText: "AC",
+                                label: "桌面电源",
+                                sublabel: "交流供电",
+                                tint: .green
+                            )
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+
+                // Battery Deep Telemetry Strip (if laptop)
+                if appState.metrics.hasBattery {
+                    OmniCard(padding: 12) {
+                        HStack(spacing: 20) {
+                            Label("电池健康详情", systemImage: "battery.100.bolt")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(.green)
+                            if let cycles = appState.metrics.batteryCycleCount {
+                                Text("循环次数：\(cycles)")
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                            }
+                            if let health = appState.metrics.batteryHealthPercent {
+                                Text(String(format: "最大容量健康度：%.1f%%", health))
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                            }
+                            if let temp = appState.metrics.batteryTemperatureC {
+                                Text(String(format: "电池温度：%.1f°C", temp))
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                            }
+                            if let watts = appState.metrics.batteryPowerWatts {
+                                Text(String(format: "实时功率：%.1f W", watts))
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                            }
+                            Spacer()
+                        }
+                    }
+                }
+
+                // CPU/GPU Chart + Disk I/O Chart
+                HStack(spacing: 14) {
+                    OmniCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Label("CPU / GPU 负载趋势", systemImage: "cpu")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Spacer()
+                                HStack(spacing: 10) {
+                                    HStack(spacing: 4) { Circle().fill(.blue).frame(width: 6, height: 6); Text("CPU").font(.system(size: 10.5)).foregroundStyle(.secondary) }
+                                    HStack(spacing: 4) { Circle().fill(.cyan).frame(width: 6, height: 6); Text("GPU").font(.system(size: 10.5)).foregroundStyle(.secondary) }
+                                }
+                            }
+
+                            Chart(appState.metricHistory) { pt in
+                                AreaMark(
+                                    x: .value("Time", pt.timestamp),
+                                    y: .value("CPU", pt.cpuPercent)
+                                )
+                                .interpolationMethod(.catmullRom)
+                                .foregroundStyle(LinearGradient(colors: [.blue.opacity(0.28), .blue.opacity(0.01)], startPoint: .top, endPoint: .bottom))
+
+                                LineMark(
+                                    x: .value("Time", pt.timestamp),
+                                    y: .value("CPU", pt.cpuPercent)
+                                )
+                                .interpolationMethod(.catmullRom)
+                                .foregroundStyle(.blue)
+                                .lineStyle(StrokeStyle(lineWidth: 2))
+
+                                LineMark(
+                                    x: .value("Time", pt.timestamp),
+                                    y: .value("GPU", pt.gpuPercent)
+                                )
+                                .interpolationMethod(.catmullRom)
+                                .foregroundStyle(.cyan)
+                                .lineStyle(StrokeStyle(lineWidth: 1.5))
+                            }
+                            .chartYScale(domain: 0...100)
+                            .chartXAxis(.hidden)
+                            .frame(height: 115)
+                        }
+                    }
+
+                    OmniCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Label("磁盘 I/O 读写 (KB/s)", systemImage: "internaldrive")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Spacer()
+                                Text(String(format: "IOPS R %.0f · W %.0f", appState.metrics.diskReadIOPS, appState.metrics.diskWriteIOPS))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+
+                            HStack(spacing: 18) {
+                                HStack(spacing: 5) {
+                                    Circle().fill(.teal).frame(width: 7, height: 7)
+                                    Text("读 \(SystemMetricsFormatter.formatRate(appState.metrics.diskReadBps))")
+                                        .font(.system(size: 12.5, weight: .bold))
+                                        .monospacedDigit()
+                                }
+                                HStack(spacing: 5) {
+                                    Circle().fill(.orange).frame(width: 7, height: 7)
+                                    Text("写 \(SystemMetricsFormatter.formatRate(appState.metrics.diskWriteBps))")
+                                        .font(.system(size: 12.5, weight: .bold))
+                                        .monospacedDigit()
+                                }
+                                Spacer()
+                                Text("会话 R \(SystemMetricsFormatter.formatBytes(appState.metrics.diskSessionReadBytes)) · W \(SystemMetricsFormatter.formatBytes(appState.metrics.diskSessionWriteBytes))")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.tertiary)
+                                    .monospacedDigit()
+                            }
+
+                            Chart(appState.metricHistory) { pt in
+                                LineMark(
+                                    x: .value("Time", pt.timestamp),
+                                    y: .value("Read", pt.diskReadBps / 1024.0)
+                                )
+                                .interpolationMethod(.catmullRom)
+                                .foregroundStyle(.teal)
+                                .lineStyle(StrokeStyle(lineWidth: 2))
+
+                                LineMark(
+                                    x: .value("Time", pt.timestamp),
+                                    y: .value("Write", pt.diskWriteBps / 1024.0)
+                                )
+                                .interpolationMethod(.catmullRom)
+                                .foregroundStyle(.orange)
+                                .lineStyle(StrokeStyle(lineWidth: 1.8))
+                            }
+                            .chartXAxis(.hidden)
+                            .frame(height: 92)
+                        }
+                    }
+                }
+
+                // Memory Stacked Bar
+                OmniCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Label("内存组成明细", systemImage: "memorychip")
+                                .font(.system(size: 13.5, weight: .semibold))
+                            Spacer()
+                            Text("\(SystemMetricsFormatter.formatBytes(appState.metrics.memoryUsedBytes)) / \(SystemMetricsFormatter.formatBytes(appState.metrics.memoryTotalBytes))")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .monospacedDigit()
+                        }
+
+                        let freeBytes = appState.metrics.memoryTotalBytes > appState.metrics.memoryUsedBytes
+                            ? appState.metrics.memoryTotalBytes - appState.metrics.memoryUsedBytes
+                            : 0
+                        OmniStackedBar(segments: [
+                            OmniStackedSegment(label: "活跃", value: Double(appState.metrics.memoryActiveBytes), color: .blue),
+                            OmniStackedSegment(label: "联动", value: Double(appState.metrics.memoryWiredBytes), color: .orange),
+                            OmniStackedSegment(label: "压缩", value: Double(appState.metrics.memoryCompressedBytes), color: .purple),
+                            OmniStackedSegment(label: "可用", value: Double(freeBytes), color: Color.primary.opacity(0.08))
+                        ], height: 12)
+
+                        HStack {
+                            memPill("活跃内存", appState.metrics.memoryActiveBytes, .blue)
+                            memPill("联动内存", appState.metrics.memoryWiredBytes, .orange)
+                            memPill("已压缩", appState.metrics.memoryCompressedBytes, .purple)
+                            memPill("交换空间 (Swap)", appState.metrics.swapUsedBytes, .pink)
+                        }
+                    }
+                }
+
+                // Top 10 CPU & Top 10 Memory Processes (with network/port preview & Inspector drilldown)
+                let trafficByPID = Dictionary(traffic.processes.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
+                HStack(alignment: .top, spacing: 14) {
+                    OmniCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Label("CPU 消耗 Top 10 进程", systemImage: "flame.fill")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(.orange)
+                                Spacer()
+                                Button("进入全维进程表 →") {
+                                    appState.systemMonitorTab = 1
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Color.accentColor)
+                            }
+                            Divider().opacity(0.45)
+
+                            ForEach(appState.topCPUProcesses) { proc in
+                                ProcessMonitorRow(
+                                    process: proc,
+                                    traffic: trafficByPID[proc.pid],
+                                    metricText: String(format: "%.1f%%", proc.cpuPercent),
+                                    subDetail: "\(proc.threadCount) 线程",
+                                    accent: proc.cpuPercent > 50 ? .red : .blue,
+                                    onInspect: { inspectedPID = proc.pid },
+                                    onKill: { pendingKill = (proc.pid, proc.name) }
+                                )
+                            }
+                        }
+                    }
+
+                    OmniCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Label("内存占用 Top 10 进程", systemImage: "memorychip.fill")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(.purple)
+                                Spacer()
+                                Text("点击行查看端口/出口/流量")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Divider().opacity(0.45)
+
+                            ForEach(appState.topMemoryProcesses) { proc in
+                                ProcessMonitorRow(
+                                    process: proc,
+                                    traffic: trafficByPID[proc.pid],
+                                    metricText: SystemMetricsFormatter.formatBytes(proc.memoryBytes),
+                                    subDetail: "\(proc.threadCount) 线程 · \(proc.user)",
+                                    accent: .purple,
+                                    onInspect: { inspectedPID = proc.pid },
+                                    onKill: { pendingKill = (proc.pid, proc.name) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Per-Core CPU Grid
+                if !appState.metrics.perCoreLoads.isEmpty {
+                    OmniCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("逻辑核心实时负载 (\(appState.metrics.perCoreLoads.count) 核)")
+                                .font(.system(size: 13.5, weight: .semibold))
+
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 95, maximum: 140), spacing: 10)], spacing: 10) {
+                                ForEach(Array(appState.metrics.perCoreLoads.enumerated()), id: \.offset) { idx, load in
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack {
+                                            Text("Core \(idx + 1)")
+                                                .font(.system(size: 10.5, weight: .medium))
+                                                .foregroundStyle(.secondary)
+                                            Spacer()
+                                            Text(SystemMetricsFormatter.formatPercent(load))
+                                                .font(.system(size: 11, weight: .bold))
+                                                .monospacedDigit()
+                                        }
+                                        ProgressView(value: load)
+                                            .tint(load > 0.8 ? .red : (load > 0.5 ? .orange : .blue))
+                                    }
+                                    .padding(9)
+                                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.045)))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    // MARK: - Unified Deep Process Workbench Tab
+
+    private var unifiedProcessWorkbench: some View {
+        let rows = displayedProcesses
+
+        return VStack(spacing: 0) {
+            VStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    OmniSearchField(placeholder: "搜索进程名、PID、可执行路径、端口 (如 3000) 或出口 IP…", text: $processQuery)
+
+                    OmniPillToggle(title: "仅看联网", isOn: $filterNetworkOnly, systemImage: "network")
+                    OmniPillToggle(title: "监听端口", isOn: $filterPortsOnly, systemImage: "door.left.hand.open")
+
+                    Button {
+                        if isListPaused {
+                            isListPaused = false
+                            frozenRows.removeAll()
+                        } else {
+                            frozenRows = liveMergedProcesses
+                            isListPaused = true
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: isListPaused ? "play.fill" : "pause.fill")
+                                .font(.system(size: 10.5))
+                            Text(isListPaused ? "恢复刷新" : "暂停刷新")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(
+                            Capsule().fill(isListPaused ? Color.orange.opacity(0.18) : OmniPalette.subtleSurface(colorScheme))
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(isListPaused ? Color.orange.opacity(0.45) : OmniPalette.borderColor(colorScheme), lineWidth: 0.75)
+                        )
+                        .foregroundStyle(isListPaused ? .orange : .primary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(isListPaused ? "恢复 1.5s 实时刷新列表" : "冻结当前列表便于查找和排序")
+                }
+
+                HStack(spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            Text("排序:")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            ForEach(ProcessSortMode.allCases) { mode in
+                                let active = sortMode == mode
+                                Button {
+                                    toggleSort(mode)
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        Text(mode.rawValue)
+                                        if active {
+                                            Image(systemName: sortAscending ? "chevron.up" : "chevron.down")
+                                                .font(.system(size: 8.5, weight: .bold))
+                                        }
+                                    }
+                                    .font(.system(size: 11, weight: active ? .semibold : .medium))
+                                    .padding(.horizontal, 8.5)
+                                    .frame(height: 24)
+                                    .background(
+                                        Capsule().fill(active ? Color.accentColor : OmniPalette.subtleSurface(colorScheme))
+                                    )
+                                    .foregroundStyle(active ? Color.white : Color.primary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 6)
+
+                    Button {
+                        sortAscending.toggle()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: sortAscending ? "arrow.up" : "arrow.down")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(sortAscending ? "升序" : "降序")
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 24)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(OmniPalette.subtleSurface(colorScheme)))
+                        .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+
+                    Text("共 \(rows.count) 个进程 · 点击表头亦可排序")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
+                        .monospacedDigit()
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+
+            // Scrollable Process Table
+            if rows.isEmpty {
+                OmniEmptyState(
+                    icon: "cpu",
+                    title: "没有匹配的进程",
+                    subtitle: "调整搜索词或取消过滤条件即可恢复显示"
+                )
+            } else {
+                ScrollView(.horizontal, showsIndicators: true) {
+                    VStack(spacing: 0) {
+                        // Clickable Sortable Column Headers
+                        HStack(spacing: 10) {
+                            sortableHeader(title: "进程 / 架构 / PID", mode: .name, alignment: .leading, minWidth: 195)
+                            sortableHeader(title: "CPU", mode: .cpu, alignment: .trailing, width: 56)
+                            sortableHeader(title: "GPU", mode: .gpu, alignment: .trailing, width: 52)
+                            sortableHeader(title: "内存", mode: .memory, alignment: .trailing, width: 64)
+                            sortableHeader(title: "磁盘 R / W", mode: .disk, alignment: .trailing, width: 88)
+                            sortableHeader(title: "实时流量 ↓ / ↑", mode: .network, alignment: .trailing, width: 94)
+                                .padding(.trailing, 6)
+                            sortableHeader(title: "监听端口 / 协议", mode: .ports, alignment: .leading, width: 118)
+                            sortableHeader(title: "活跃出口 IP 与归属地", mode: .connections, alignment: .leading, width: 175)
+                            Text("操作")
+                                .frame(width: 50, alignment: .trailing)
+                        }
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 6)
+                        .background(OmniPalette.subtleSurface(colorScheme))
+
+                        Divider().opacity(0.5)
+
+                        ScrollView {
+                            LazyVStack(spacing: 5) {
+                                ForEach(rows) { item in
+                                    UnifiedProcessTableRow(
+                                        item: item,
+                                        onInspect: { inspectedPID = item.id },
+                                        onKill: { pendingKill = (item.id, item.resource.name) }
+                                    )
+                                }
+                            }
+                            .padding(16)
+                        }
+                    }
+                    .frame(minWidth: 970)
+                }
+            }
+        }
+    }
+
+    private func sortableHeader(
+        title: String,
+        mode: ProcessSortMode,
+        alignment: Alignment,
+        width: CGFloat? = nil,
+        minWidth: CGFloat? = nil
+    ) -> some View {
+        let active = sortMode == mode
+        return Button {
+            toggleSort(mode)
+        } label: {
+            HStack(spacing: 3) {
+                if alignment == .trailing { Spacer(minLength: 0) }
+                Text(title)
+                    .lineLimit(1)
+                if active {
+                    Image(systemName: sortAscending ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 8.5, weight: .bold))
+                }
+                if alignment == .leading { Spacer(minLength: 0) }
+            }
+            .foregroundStyle(active ? Color.accentColor : .secondary)
+            .padding(.vertical, 2)
+            .padding(.horizontal, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(active ? Color.accentColor.opacity(0.10) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .frame(
+            minWidth: minWidth,
+            maxWidth: minWidth != nil ? .infinity : width,
+            alignment: alignment
+        )
+        .frame(width: minWidth == nil ? width : nil, alignment: alignment)
+        .help("点击按「\(mode.rawValue)」排序 / 切换升降序")
+    }
+
+    private func ipChip(badge: String, badgeColor: Color, value: String, copyValue: String) -> some View {
+        Button {
+            appState.clipboardService.copyPlainText(copyValue, toastMessage: "已复制 \(copyValue)")
+        } label: {
+            HStack(spacing: 5) {
+                OmniBadge(text: badge, color: badgeColor)
+                Text(value)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3.5)
+            .background(RoundedRectangle(cornerRadius: 7).fill(OmniPalette.subtleSurface(colorScheme)))
+        }
+        .buttonStyle(.plain)
+        .help("点击复制 \(copyValue)")
+    }
+
+    private func memPill(_ title: String, _ bytes: UInt64, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(title)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Text(SystemMetricsFormatter.formatBytes(bytes))
+                .font(.system(size: 13, weight: .semibold))
+                .monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private struct UnifiedProcessTableRow: View {
+        let item: UnifiedProcessRowData
+        let onInspect: () -> Void
+        let onKill: () -> Void
+        @State private var isHovered = false
+
+        var body: some View {
+            HStack(spacing: 10) {
+                // Process icon + name + PID + arch
+                HStack(spacing: 8) {
+                    ProcessIconView(pid: item.id, size: 22)
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text(item.resource.name)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .lineLimit(1)
+                        Text("PID \(item.id) · \(item.resource.threadCount)T · \(item.resource.architecture)")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(minWidth: 195, maxWidth: .infinity, alignment: .leading)
+
+                // CPU%
+                Text(String(format: "%.1f%%", item.resource.cpuPercent))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(item.resource.cpuPercent > 50 ? .red : .blue)
+                    .monospacedDigit()
+                    .frame(width: 56, alignment: .trailing)
+
+                // GPU%
+                Text(String(format: "%.1f%%", item.resource.gpuPercent))
+                    .font(.system(size: 11.5, weight: item.resource.gpuPercent >= 0.5 ? .semibold : .regular))
+                    .foregroundStyle(item.resource.gpuPercent >= 0.5 ? Color.cyan : Color.secondary)
+                    .monospacedDigit()
+                    .frame(width: 52, alignment: .trailing)
+
+                // RAM
+                Text(SystemMetricsFormatter.formatBytes(item.resource.memoryBytes))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.purple)
+                    .monospacedDigit()
+                    .frame(width: 64, alignment: .trailing)
+
+                // Disk R/W
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text("R \(SystemMetricsFormatter.formatCompactRate(item.resource.diskReadBps))")
+                        .foregroundStyle(.teal)
+                    Text("W \(SystemMetricsFormatter.formatCompactRate(item.resource.diskWriteBps))")
+                        .foregroundStyle(.orange)
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .monospacedDigit()
+                .frame(width: 88, alignment: .trailing)
+
+                // Net ↓/↑
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text("↓ \(SystemMetricsFormatter.formatCompactRate(item.traffic?.downloadBps ?? 0))")
+                        .foregroundStyle(.green)
+                    Text("↑ \(SystemMetricsFormatter.formatCompactRate(item.traffic?.uploadBps ?? 0))")
+                        .foregroundStyle(.orange)
+                }
+                .font(.system(size: 10.5, weight: .semibold))
+                .monospacedDigit()
+                .frame(width: 94, alignment: .trailing)
+                .padding(.trailing, 6)
+
+                // Listening ports + Protocols
+                VStack(alignment: .leading, spacing: 2) {
+                    if item.ports.isEmpty {
+                        Text("—")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.quaternary)
+                    } else {
+                        let portText = item.ports.prefix(2).map { "\($0.protocolName) :\($0.port)" }.joined(separator: " ")
+                        Text(portText)
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.cyan)
+                            .lineLimit(1)
+                    }
+                    if !item.protocols.isEmpty {
+                        Text(item.protocols.joined(separator: "/"))
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 118, alignment: .leading)
+
+                // Remote exit IP & Geo/Route
+                VStack(alignment: .leading, spacing: 1.5) {
+                    if let remote = item.primaryRemoteLabel {
+                        Text(remote)
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .lineLimit(1)
+                        Text("\(item.primaryRemoteGeo ?? "公网")\(item.connections.count > 1 ? " (共\(item.connections.count)条)" : "")")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text("无活跃外连")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.quaternary)
+                    }
+                }
+                .frame(width: 175, alignment: .leading)
+
+                // Actions
+                HStack(spacing: 4) {
+                    if isHovered && item.id != ProcessInfo.processInfo.processIdentifier {
+                        OmniActionButton(title: "结束", role: .destructive, height: 22, action: onKill)
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .frame(width: 50, alignment: .trailing)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8).fill(isHovered ? Color.primary.opacity(0.06) : Color.primary.opacity(0.03)))
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onInspect)
+            .onHover { isHovered = $0 }
+        }
+    }
+}
+
+private struct ProcessMonitorRow: View {
+    let process: ProcessResourceSample
+    let traffic: ProcessTrafficInfo?
+    let metricText: String
+    let subDetail: String
+    let accent: Color
+    let onInspect: () -> Void
+    let onKill: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 9) {
+            ProcessIconView(pid: process.pid, size: 20)
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(process.name)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                let netSuffix: String = {
+                    if let t = traffic, (t.downloadBps + t.uploadBps) > 10 {
+                        return " · ↓\(SystemMetricsFormatter.formatCompactRate(t.downloadBps))"
+                    } else if let t = traffic, t.connectionCount > 0 {
+                        return " · \(t.connectionCount)连接"
+                    }
+                    return ""
+                }()
+                Text("PID \(process.pid) · \(subDetail)\(netSuffix)")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            Text(metricText)
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .foregroundStyle(accent)
+                .monospacedDigit()
+
+            if isHovered && process.pid != ProcessInfo.processInfo.processIdentifier {
+                OmniActionButton(title: "结束", role: .destructive, height: 22, action: onKill)
+            } else {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.quaternary)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 7).fill(isHovered ? Color.primary.opacity(0.06) : Color.primary.opacity(0.03)))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onInspect)
+        .onHover { isHovered = $0 }
+        .help("点击查看进程全维详情（资源、端口、协议、出口 IP）")
+    }
+}

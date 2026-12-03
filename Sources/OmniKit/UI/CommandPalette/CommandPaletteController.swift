@@ -1,0 +1,760 @@
+import AppKit
+import OmniKitCore
+import SwiftUI
+
+@Observable
+@MainActor
+final class CommandPaletteState {
+    enum SearchScope: String, CaseIterable, Identifiable {
+        case all = "全部"
+        case apps = "应用"
+        case files = "文件"
+        case tools = "工具"
+
+        var id: String { rawValue }
+
+        func localizedTitle(for lang: AppLanguage) -> String {
+            switch self {
+            case .all: return OmniL10n.tr("全部", "All", lang: lang)
+            case .apps: return OmniL10n.tr("应用", "Apps", lang: lang)
+            case .files: return OmniL10n.tr("文件", "Files", lang: lang)
+            case .tools: return OmniL10n.tr("工具", "Tools", lang: lang)
+            }
+        }
+    }
+
+    var scope: SearchScope = .all {
+        didSet {
+            if oldValue != scope {
+                selectedIndex = 0
+            }
+        }
+    }
+
+    var query: String = "" {
+        didSet {
+            if oldValue != query {
+                cachedGeneratedUUID = UUID().uuidString.lowercased()
+                cachedGeneratedNanoID = DevToolsEngine.generateNanoIDs(count: 1, length: 21).first ?? ""
+                selectedIndex = 0
+            }
+        }
+    }
+    var selectedIndex: Int = 0
+    var actions: [CommandAction] = []
+    var installedApps: [CommandAction] = []
+    var fileResults: [CommandAction] = []
+    var recentFiles: [CommandAction] = []
+    var isSearchingFiles: Bool = false
+    var clipboardMatches: [SmartMatchResult] = []
+    var clipboardPreviewText: String? = nil
+    var appearanceMode: AppAppearanceMode = .system
+    var appLanguage: AppLanguage = .system
+    var topRecentIDs: [String] = []
+    var frecencyBoostProvider: ((String) -> Int)?
+    var focusToken: Int = 0
+    var listeningPorts: [PortEntry] = []
+    var publicIPInfo: PublicIPInfo? = nil
+    var localIP: String = "—"
+
+    private var cachedGeneratedUUID: String = UUID().uuidString.lowercased()
+    private var cachedGeneratedNanoID: String = DevToolsEngine.generateNanoIDs(count: 1, length: 21).first ?? ""
+
+    var filteredActions: [CommandAction] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsed = LocalSearchEngine.parseQuery(trimmed)
+        let term = parsed.effectiveTerm
+
+        if trimmed.isEmpty {
+            let recentPrefix: [CommandAction] = topRecentIDs.compactMap { id in
+                guard let hit = (actions + installedApps).first(where: { $0.id == id }) else { return nil }
+                return CommandAction(
+                    id: hit.id,
+                    title: hit.title,
+                    subtitle: hit.subtitle,
+                    category: OmniL10n.tr("最近常用", "Recent", lang: appLanguage),
+                    sfSymbol: hit.sfSymbol,
+                    shortcutLabel: hit.shortcutLabel,
+                    keywords: hit.keywords,
+                    payload: hit.payload,
+                    initialInput: hit.initialInput,
+                    instantCopyValue: hit.instantCopyValue,
+                    previewTitle: hit.previewTitle,
+                    previewContent: hit.previewContent,
+                    previewLanguage: hit.previewLanguage,
+                    secondaryToolPayload: hit.secondaryToolPayload,
+                    filePath: hit.filePath
+                )
+            }
+            let recentSet = Set(recentPrefix.map(\.id))
+
+            switch scope {
+            case .all:
+                let smartActions = clipboardMatches.map { $0.asCommandAction(sourceLabel: OmniL10n.tr("剪贴板匹配", "Clipboard", lang: appLanguage)) }
+                return smartActions + recentPrefix + actions.filter { !recentSet.contains($0.id) }
+            case .apps:
+                return Array(installedApps.prefix(40))
+            case .files:
+                return recentFiles
+            case .tools:
+                let smartActions = clipboardMatches.map { $0.asCommandAction(sourceLabel: OmniL10n.tr("剪贴板匹配", "Clipboard", lang: appLanguage)) }
+                let toolRecents = recentPrefix.filter { act in actions.contains(where: { $0.id == act.id }) }
+                let toolRecentSet = Set(toolRecents.map(\.id))
+                return smartActions + toolRecents + actions.filter { !toolRecentSet.contains($0.id) }
+            }
+        }
+
+        if scope == .apps {
+            guard !term.isEmpty else { return Array(installedApps.prefix(40)) }
+            return installedApps
+                .compactMap { action -> (CommandAction, Int)? in
+                    guard let base = FuzzySearch.score(query: term, candidate: "\(action.title) \(action.keywords.joined(separator: " ")) \(action.subtitle)") else {
+                        return nil
+                    }
+                    return (action, base + (frecencyBoostProvider?(action.id) ?? 0))
+                }
+                .sorted { $0.1 > $1.1 }
+                .map(\.0)
+        }
+
+        if scope == .files {
+            guard !term.isEmpty else { return recentFiles }
+            return fileResults
+        }
+
+        let liveQueryMatches = ClipboardIntentDetector.detect(from: trimmed)
+            .map { $0.asCommandAction(sourceLabel: "实时识别") }
+        let dynamicActions = buildDynamicQueryActions(for: trimmed)
+        let rankedActions = FuzzySearch.filterAndRank(actions, query: term.isEmpty ? trimmed : term) { action in
+            [action.title, action.keywords.joined(separator: " "), action.subtitle, action.category]
+        }
+
+        if scope == .tools {
+            return liveQueryMatches + dynamicActions + rankedActions
+        }
+
+        // Scope == .all
+        switch parsed {
+        case .directPath, .filesOnly:
+            return fileResults + liveQueryMatches + dynamicActions
+        case .appsOnly(let appTerm):
+            if appTerm.isEmpty { return Array(installedApps.prefix(40)) }
+            return FuzzySearch.filterAndRank(installedApps, query: appTerm) { action in
+                [action.title, action.keywords.joined(separator: " "), action.subtitle]
+            }
+        case .mixed(let mixedTerm):
+            let appMatches = FuzzySearch.filterAndRank(installedApps, query: mixedTerm) { action in
+                [action.title, action.keywords.joined(separator: " "), action.subtitle]
+            }
+            // Score-merge apps & actions so exact/prefix app hits surface right beside tools
+            var mergedToolAndApp: [(action: CommandAction, score: Int)] = []
+            for action in rankedActions {
+                let s = max(
+                    FuzzySearch.score(query: mixedTerm, candidate: action.title) ?? 1,
+                    FuzzySearch.score(query: mixedTerm, candidate: action.keywords.joined(separator: " ")) ?? 0
+                ) + (frecencyBoostProvider?(action.id) ?? 0)
+                mergedToolAndApp.append((action, s))
+            }
+            for app in appMatches.prefix(10) {
+                let titleClean = app.title.replacingOccurrences(of: "打开应用：", with: "")
+                let s = max(
+                    FuzzySearch.score(query: mixedTerm, candidate: titleClean) ?? 1,
+                    FuzzySearch.score(query: mixedTerm, candidate: app.keywords.joined(separator: " ")) ?? 0
+                ) + (frecencyBoostProvider?(app.id) ?? 0)
+                mergedToolAndApp.append((app, s))
+            }
+            mergedToolAndApp.sort { $0.score > $1.score }
+            return liveQueryMatches + dynamicActions + mergedToolAndApp.map(\.action) + Array(fileResults.prefix(10))
+        }
+    }
+
+    var selectedAction: CommandAction? {
+        let list = filteredActions
+        guard !list.isEmpty else { return nil }
+        let idx = max(0, min(list.count - 1, selectedIndex))
+        return list[idx]
+    }
+
+    private func buildDynamicQueryActions(for trimmed: String) -> [CommandAction] {
+        var result: [CommandAction] = []
+        let lower = trimmed.lowercased()
+
+        // ":3000" / "port 3000" / "kill 3000" -> live listening port lookup + quick kill
+        if lower.hasPrefix(":") || lower.hasPrefix("port ") || lower.hasPrefix("kill ") {
+            let token = lower
+                .replacingOccurrences(of: ":", with: "")
+                .replacingOccurrences(of: "port ", with: "")
+                .replacingOccurrences(of: "kill ", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            let matchedPorts = listeningPorts.filter { entry in
+                token.isEmpty || String(entry.port).contains(token) || entry.processName.lowercased().contains(token)
+            }
+            for entry in matchedPorts.prefix(5) {
+                let preview = [
+                    "监听端口: :\(entry.port) (\(entry.protocolName))",
+                    "占用进程: \(entry.processName)",
+                    "PID:     \(entry.pid)",
+                    "用户:     \(entry.user)",
+                    "绑定地址: \(entry.address)",
+                    "本地 URL: \(entry.localURLString)"
+                ].joined(separator: "\n")
+                result.append(CommandAction(
+                    id: "live.killport.\(entry.pid).\(entry.port)",
+                    title: "结束端口 :\(entry.port) · \(entry.processName) (PID \(entry.pid))",
+                    subtitle: "↩ 结束进程 · ⌥↩ 复制 URL · ⌘O 打开端口管理",
+                    category: "端口快查",
+                    sfSymbol: "xmark.circle.fill",
+                    shortcutLabel: ":\(entry.port)",
+                    keywords: ["port", "kill", "\(entry.port)", entry.processName],
+                    payload: "killport:\(entry.pid):\(entry.port):\(entry.processName)",
+                    instantCopyValue: entry.localURLString,
+                    previewTitle: "端口 :\(entry.port) 进程详情",
+                    previewContent: preview,
+                    previewLanguage: "kv",
+                    secondaryToolPayload: "module:portManager"
+                ))
+            }
+        }
+
+        // "uuid" / "nanoid" instant inline generator
+        if "uuid".hasPrefix(lower) && lower.count >= 2 {
+            let uuid = cachedGeneratedUUID
+            result.append(CommandAction(
+                id: "live.uuid",
+                title: "生成 UUID v4 → \(uuid)",
+                subtitle: "↩ 立即复制 UUID · ⌥↩ 直接粘贴 · ⌘O 批量生成",
+                category: "即时生成",
+                sfSymbol: "die.face.5",
+                shortcutLabel: "UUID",
+                payload: "copy:\(uuid)",
+                instantCopyValue: uuid,
+                previewTitle: "随机 UUID v4",
+                previewContent: "小写: \(uuid)\n大写: \(uuid.uppercased())\n无连字符: \(uuid.replacingOccurrences(of: "-", with: ""))",
+                previewLanguage: "kv",
+                secondaryToolPayload: "tool:generator"
+            ))
+        }
+        if "nanoid".hasPrefix(lower) && lower.count >= 3 {
+            let nid = cachedGeneratedNanoID
+            result.append(CommandAction(
+                id: "live.nanoid",
+                title: "生成 NanoID → \(nid)",
+                subtitle: "↩ 立即复制 21 位 NanoID · ⌥↩ 直接粘贴",
+                category: "即时生成",
+                sfSymbol: "die.face.5",
+                shortcutLabel: "NanoID",
+                payload: "copy:\(nid)",
+                instantCopyValue: nid,
+                previewTitle: "随机 NanoID (21位)",
+                previewContent: "NanoID: \(nid)",
+                previewLanguage: "kv",
+                secondaryToolPayload: "tool:generator"
+            ))
+        }
+
+        // "now" / "ts" instant timestamp
+        if lower == "now" || lower == "ts" || lower == "timestamp" {
+            let now = Date()
+            let sec = Int64(now.timeIntervalSince1970)
+            let ms = Int64(now.timeIntervalSince1970 * 1000)
+            let localStr = (try? DevToolsEngine.timestampToDate("\(sec)").localFormatted) ?? ""
+            let utcStr = (try? DevToolsEngine.timestampToDate("\(sec)").iso8601UTC) ?? ""
+            result.append(CommandAction(
+                id: "live.nowts",
+                title: "当前时间戳 → \(sec)",
+                subtitle: "↩ 复制 Unix 秒 · ⌥↩ 直接粘贴 · ⌘O 打开时间戳转换",
+                category: "即时时间",
+                sfSymbol: "clock.fill",
+                shortcutLabel: "NOW",
+                payload: "copy:\(sec)",
+                initialInput: "\(sec)",
+                instantCopyValue: "\(sec)",
+                previewTitle: "当前系统时间",
+                previewContent: "Unix 秒 (s):   \(sec)\nUnix 毫秒 (ms): \(ms)\n本地时间:       \(localStr)\nUTC (ISO):     \(utcStr)",
+                previewLanguage: "kv",
+                secondaryToolPayload: "tool:timestamp"
+            ))
+        }
+
+        // "ip" instant network lookup
+        if lower == "ip" || lower == "myip" {
+            let pubStr = publicIPInfo.map { "\($0.flagEmoji) \($0.ip) · \($0.locationDisplay)" } ?? "未获取（点击详情刷新）"
+            let copyVal = publicIPInfo?.ip ?? localIP
+            result.append(CommandAction(
+                id: "live.ip",
+                title: "本机与公网 IP → \(copyVal)",
+                subtitle: "↩ 复制 IP 地址 · ⌥↩ 直接粘贴 · ⌘O 打开流量监控",
+                category: "网络速查",
+                sfSymbol: "globe.asia.australia.fill",
+                shortcutLabel: "IP",
+                payload: "copy:\(copyVal)",
+                instantCopyValue: copyVal,
+                previewTitle: "本机与公网地址",
+                previewContent: "公网 IP:   \(pubStr)\n局域网 IP: \(localIP)",
+                previewLanguage: "kv",
+                secondaryToolPayload: "module:trafficMonitor"
+            ))
+        }
+
+        // "pomo" / "focus" / "timer 15" quick Focus Timer trigger
+        if lower == "pomo" || lower == "focus" || lower == "timer" || lower.hasPrefix("timer ") {
+            let rest = lower.hasPrefix("timer ") ? String(lower.dropFirst(6)).trimmingCharacters(in: .whitespaces) : ""
+            let mins = max(1, min(180, Int(rest) ?? 25))
+            result.append(CommandAction(
+                id: "live.focus.\(mins)",
+                title: "立即开始 \(mins) 分钟专注倒计时",
+                subtitle: "↩ 启动 \(mins)m 番茄专注并开启状态栏倒计时",
+                category: "高效专注",
+                sfSymbol: "timer",
+                shortcutLabel: "\(mins)m",
+                payload: "action:startFocus:\(mins)",
+                secondaryToolPayload: "module:focusTimer"
+            ))
+        }
+
+        return result
+    }
+}
+
+@MainActor
+final class CommandPaletteController: NSObject, NSWindowDelegate {
+    private let appState: AppState
+    private let paletteState = CommandPaletteState()
+    private var panel: NSPanel?
+    private var keyMonitor: Any?
+    private var anchorTopY: CGFloat = 0
+    private var anchorMidX: CGFloat = 0
+    private var lastAppScanAt: Date?
+    private var fileSearchTask: Task<Void, Never>?
+
+    init(appState: AppState) {
+        self.appState = appState
+        super.init()
+    }
+
+    func toggle() {
+        if let panel, panel.isVisible {
+            hide()
+        } else {
+            show()
+        }
+    }
+
+    func show(initialQuery: String = "") {
+        fileSearchTask?.cancel()
+        paletteState.scope = .all
+        paletteState.query = initialQuery
+        paletteState.fileResults = []
+        paletteState.isSearchingFiles = false
+        paletteState.selectedIndex = 0
+        paletteState.appearanceMode = appState.appearanceMode
+        paletteState.appLanguage = appState.appLanguage
+        paletteState.topRecentIDs = appState.commandFrecencyStore.topIDs(limit: 5)
+        paletteState.frecencyBoostProvider = { [weak store = appState.commandFrecencyStore] id in
+            store?.frecencyBoost(for: id) ?? 0
+        }
+        paletteState.actions = appState.buildCommandActions()
+        paletteState.listeningPorts = appState.listeningPorts
+        paletteState.publicIPInfo = appState.trafficService.publicIPInfo
+        paletteState.localIP = appState.metrics.localIPAddress
+
+        let shouldScanApps = paletteState.installedApps.isEmpty
+            || lastAppScanAt.map { Date().timeIntervalSince($0) > 60 } ?? true
+        if shouldScanApps {
+            lastAppScanAt = Date()
+            let state = paletteState
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let apps = Self.scanLaunchableAppActions()
+                let recent = Self.makeRecentFileActions()
+                Task { @MainActor [weak self] in
+                    state.installedApps = apps
+                    state.recentFiles = recent
+                    self?.updatePanelHeightIfNeeded()
+                }
+            }
+        } else if paletteState.recentFiles.isEmpty {
+            let state = paletteState
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let recent = Self.makeRecentFileActions()
+                Task { @MainActor [weak self] in
+                    state.recentFiles = recent
+                    self?.updatePanelHeightIfNeeded()
+                }
+            }
+        }
+
+        // Smart clipboard intent detection on every summon
+        let pb = NSPasteboard.general
+        let types = (pb.types ?? []).map(\.rawValue)
+        if !ClipboardStore.shouldIgnorePasteboardTypes(types),
+           let clipText = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !clipText.isEmpty {
+            let matches = ClipboardIntentDetector.detect(from: clipText)
+            paletteState.clipboardMatches = matches
+            if !matches.isEmpty {
+                let flat = clipText.replacingOccurrences(of: "\n", with: " ")
+                paletteState.clipboardPreviewText = flat.count > 48 ? String(flat.prefix(48)) + "…" : flat
+            } else {
+                paletteState.clipboardPreviewText = nil
+            }
+        } else {
+            paletteState.clipboardMatches = []
+            paletteState.clipboardPreviewText = nil
+        }
+
+        let p = ensurePanel()
+        p.appearance = appState.appearanceMode.nsAppearance
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
+            let vf = screen.visibleFrame
+            anchorMidX = vf.midX
+            anchorTopY = vf.maxY - min(140, vf.height * 0.14)
+        }
+        paletteState.focusToken &+= 1
+        updatePanelHeightIfNeeded(forceReposition: true)
+
+        NSApp.activate(ignoringOtherApps: true)
+        p.makeKeyAndOrderFront(nil)
+        installKeyMonitor()
+
+        if !initialQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            scheduleLocalFileSearch()
+        }
+    }
+
+    func hide() {
+        fileSearchTask?.cancel()
+        removeKeyMonitor()
+        panel?.orderOut(nil)
+    }
+
+    private func scheduleLocalFileSearch() {
+        fileSearchTask?.cancel()
+        let rawQuery = paletteState.query
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let currentScope = paletteState.scope
+
+        if currentScope == .apps || currentScope == .tools || trimmed.isEmpty {
+            paletteState.isSearchingFiles = false
+            if !paletteState.fileResults.isEmpty {
+                paletteState.fileResults = []
+                updatePanelHeightIfNeeded()
+            }
+            return
+        }
+
+        let parsed = LocalSearchEngine.parseQuery(trimmed)
+        let effective = parsed.effectiveTerm
+        let isPath = {
+            if case .directPath = parsed { return true }
+            return false
+        }()
+        if case .appsOnly = parsed {
+            paletteState.isSearchingFiles = false
+            paletteState.fileResults = []
+            return
+        }
+        guard isPath || effective.count >= 2 else {
+            paletteState.isSearchingFiles = false
+            paletteState.fileResults = []
+            updatePanelHeightIfNeeded()
+            return
+        }
+
+        paletteState.isSearchingFiles = true
+        let limit = currentScope == .files ? 20 : 12
+        let queryToRun = isPath ? trimmed : effective
+        fileSearchTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(130))
+            guard !Task.isCancelled else { return }
+            let found = await Task.detached(priority: .userInitiated) {
+                LocalSearchEngine.searchLocalFiles(query: queryToRun, limit: limit)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.paletteState.fileResults = Self.convertFileResultsToActions(found)
+            self.paletteState.isSearchingFiles = false
+            self.updatePanelHeightIfNeeded()
+        }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        hide()
+    }
+
+    private func targetHeight() -> CGFloat {
+        let list = paletteState.filteredActions
+        let hasPreview = paletteState.selectedAction?.previewContent != nil
+        if hasPreview {
+            return 468
+        }
+        let headerAndFooter: CGFloat = 134 + (paletteState.clipboardPreviewText != nil && paletteState.query.isEmpty ? 34 : 0)
+        if list.isEmpty {
+            return headerAndFooter + 165
+        }
+        let rowsHeight = CGFloat(min(list.count, 7)) * 46
+        return min(468, max(265, headerAndFooter + rowsHeight))
+    }
+
+    private func updatePanelHeightIfNeeded(forceReposition: Bool = false) {
+        guard let panel else { return }
+        let width: CGFloat = 700
+        let h = targetHeight()
+        let x = anchorMidX - width / 2
+        let y = anchorTopY - h
+        guard forceReposition
+            || abs(panel.frame.origin.x - x) > 1.5
+            || abs(panel.frame.origin.y - y) > 1.5
+            || abs(panel.frame.height - h) > 1.5
+            || abs(panel.frame.width - width) > 1.5 else { return }
+        panel.setFrame(NSRect(x: x, y: y, width: width, height: h), display: true, animate: false)
+    }
+
+    private func ensurePanel() -> NSPanel {
+        if let panel { return panel }
+
+        let view = CommandPaletteView(
+            state: paletteState,
+            onExecute: { [weak self] action in
+                self?.performPrimaryExecute(action)
+            },
+            onCopyValue: { [weak self] val in
+                self?.hide()
+                self?.appState.clipboardService.copyPlainText(val, toastMessage: "已复制路径/结果")
+            },
+            onOpenTool: { [weak self] action in
+                self?.openInStandaloneWindow(action)
+            },
+            onRevealFile: { [weak self] path in
+                self?.hide()
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            },
+            onAddToDropShelf: { [weak self] path in
+                self?.hide()
+                self?.appState.addDropShelfURLs([URL(fileURLWithPath: path)])
+                self?.appState.onShowDropShelf?()
+            },
+            onQueryOrScopeChanged: { [weak self] in
+                self?.scheduleLocalFileSearch()
+                self?.updatePanelHeightIfNeeded()
+            },
+            onSelectionChanged: { [weak self] in
+                self?.updatePanelHeightIfNeeded()
+            }
+        )
+
+        let p = KeyablePanel(
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 440),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.level = .floating
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.collectionBehavior = [.canJoinAllSpaces, .transient, .fullScreenAuxiliary]
+        p.delegate = self
+        p.contentView = NSHostingView(rootView: view)
+        panel = p
+        return p
+    }
+
+    private func performPrimaryExecute(_ action: CommandAction) {
+        hide()
+        appState.commandFrecencyStore.recordUse(id: action.id)
+        // For instant smart matches (not killport actions), Return copies the computed result directly!
+        if (action.id.hasPrefix("smart.") || action.id.hasPrefix("live.")) && !action.payload.hasPrefix("killport:"),
+           let copyVal = action.instantCopyValue {
+            appState.clipboardService.copyPlainText(copyVal, toastMessage: "已复制：\(previewToast(copyVal))")
+            return
+        }
+        appState.executeCommandAction(action)
+    }
+
+    private func openInStandaloneWindow(_ action: CommandAction) {
+        let targetPayload = action.secondaryToolPayload
+            ?? (action.payload.hasPrefix("tool:") || action.payload.hasPrefix("module:") ? action.payload : nil)
+        guard let targetPayload else {
+            performPrimaryExecute(action)
+            return
+        }
+        hide()
+        appState.commandFrecencyStore.recordUse(id: action.id)
+        let synthetic = CommandAction(
+            id: action.id,
+            title: action.title,
+            subtitle: action.subtitle,
+            category: action.category,
+            sfSymbol: action.sfSymbol,
+            payload: targetPayload,
+            initialInput: action.initialInput
+        )
+        appState.executeCommandAction(synthetic)
+    }
+
+    private func previewToast(_ str: String) -> String {
+        let flat = str.replacingOccurrences(of: "\n", with: " ")
+        return flat.count > 36 ? String(flat.prefix(36)) + "…" : flat
+    }
+
+    private func installKeyMonitor() {
+        removeKeyMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let panel = self.panel, panel.isVisible else { return event }
+
+            // Protect Chinese IME input composition from Esc / Return hijacking
+            if let textInput = panel.firstResponder as? NSTextInputClient, textInput.hasMarkedText() {
+                return event
+            }
+
+            let list = self.paletteState.filteredActions
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+
+            // ⌘1..⌘9 quick trigger
+            if mods.contains(.command),
+               let chars = event.charactersIgnoringModifiers,
+               let digit = Int(chars), digit >= 1 && digit <= 9 {
+                let idx = digit - 1
+                if idx < list.count {
+                    self.performPrimaryExecute(list[idx])
+                    return nil
+                }
+            }
+
+            // ⌘O opens in standalone window when available
+            if mods.contains(.command),
+               event.charactersIgnoringModifiers?.lowercased() == "o",
+               let selected = self.paletteState.selectedAction {
+                self.openInStandaloneWindow(selected)
+                return nil
+            }
+
+            // Tab cycles search scope
+            if event.keyCode == 48 && mods.isEmpty {
+                let allScopes = CommandPaletteState.SearchScope.allCases
+                if let idx = allScopes.firstIndex(of: self.paletteState.scope) {
+                    self.paletteState.scope = allScopes[(idx + 1) % allScopes.count]
+                    self.scheduleLocalFileSearch()
+                    self.updatePanelHeightIfNeeded()
+                }
+                return nil
+            }
+
+            // ⌘R reveals file/app in Finder when applicable
+            if mods.contains(.command),
+               event.charactersIgnoringModifiers?.lowercased() == "r",
+               let selected = self.paletteState.selectedAction,
+               let filePath = selected.filePath {
+                self.hide()
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: filePath)])
+                return nil
+            }
+
+            switch event.keyCode {
+            case 53: // Esc
+                self.hide()
+                return nil
+            case 125: // Down arrow
+                if !list.isEmpty {
+                    self.paletteState.selectedIndex = (self.paletteState.selectedIndex + 1) % list.count
+                    self.updatePanelHeightIfNeeded()
+                }
+                return nil
+            case 126: // Up arrow
+                if !list.isEmpty {
+                    self.paletteState.selectedIndex = (self.paletteState.selectedIndex - 1 + list.count) % list.count
+                    self.updatePanelHeightIfNeeded()
+                }
+                return nil
+            case 36: // Return
+                guard let chosen = self.paletteState.selectedAction else { return event }
+                if mods.contains(.option), let copyVal = chosen.instantCopyValue {
+                    if chosen.payload.hasPrefix("killport:") {
+                        self.hide()
+                        self.appState.clipboardService.copyPlainText(copyVal, toastMessage: "已复制端口 URL")
+                    } else if chosen.filePath != nil {
+                        self.hide()
+                        self.appState.clipboardService.copyPlainText(copyVal, toastMessage: "已复制完整路径")
+                    } else {
+                        let targetApp = self.appState.windowManager.lastExternalApplication
+                        self.hide()
+                        self.appState.clipboardService.copyAndAutoPastePlainText(copyVal, targetApp: targetApp)
+                    }
+                    return nil
+                }
+                if mods.contains(.command) {
+                    if let filePath = chosen.filePath {
+                        self.hide()
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: filePath)])
+                    } else {
+                        self.openInStandaloneWindow(chosen)
+                    }
+                    return nil
+                }
+                self.performPrimaryExecute(chosen)
+                return nil
+            default:
+                return event
+            }
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+    }
+
+    nonisolated private static func scanLaunchableAppActions() -> [CommandAction] {
+        LocalSearchEngine.scanInstalledApplications().map { app in
+            CommandAction(
+                id: "launch.\(app.path)",
+                title: "打开应用：\(app.displayName)",
+                subtitle: app.path,
+                category: "应用程序",
+                sfSymbol: "app.badge.checkmark",
+                shortcutLabel: "App",
+                keywords: app.keywords + ["app", "open"],
+                payload: "openapp:\(app.path)",
+                instantCopyValue: app.path,
+                previewTitle: "本机应用程序",
+                previewContent: "应用名称: \(app.displayName)\n安装路径: \(app.path)\nBundle ID: \(app.bundleIdentifier.isEmpty ? "—" : app.bundleIdentifier)",
+                previewLanguage: "app",
+                filePath: app.path
+            )
+        }
+    }
+
+    nonisolated private static func makeRecentFileActions() -> [CommandAction] {
+        convertFileResultsToActions(LocalSearchEngine.recentUserFiles(limit: 15))
+    }
+
+    nonisolated private static func convertFileResultsToActions(_ results: [LocalFileResult]) -> [CommandAction] {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd HH:mm"
+        return results.map { item in
+            let sizeStr = item.isDirectory ? "文件夹" : SystemMetricsFormatter.formatBytes(item.fileSizeBytes)
+            let modStr = item.modifiedAt.map { df.string(from: $0) } ?? "—"
+            return CommandAction(
+                id: "file.\(item.path)",
+                title: item.name,
+                subtitle: item.parentDisplayPath,
+                category: item.isDirectory ? "本地文件夹" : "本地文件",
+                sfSymbol: item.isDirectory ? "folder.fill" : "doc.fill",
+                shortcutLabel: sizeStr,
+                keywords: [item.name, item.parentDisplayPath],
+                payload: "openfile:\(item.path)",
+                instantCopyValue: item.path,
+                previewTitle: item.isDirectory ? "本地文件夹" : "本地文件",
+                previewContent: "名称: \(item.name)\n位置: \(item.parentDisplayPath)\n完整路径: \(item.path)\n大小: \(sizeStr)\n修改时间: \(modStr)",
+                previewLanguage: "file",
+                filePath: item.path
+            )
+        }
+    }
+}
+
+final class KeyablePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}

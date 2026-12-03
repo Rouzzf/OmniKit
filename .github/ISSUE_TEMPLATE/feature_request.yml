@@ -1,0 +1,28 @@
+name: Feature Request
+description: Suggest a new native tool, preset, or UX improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: audience
+    attributes:
+      label: Target Workflow
+      options:
+        - General Productivity / Office
+        - Software Development / DevOps
+        - Design / Screen Recording
+        - System Telemetry / Hardware
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem & Proposed Solution
+      description: What workflow problem are you trying to solve, and how should OmniKit behave?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Existing Tools or Reference Inspiration (optional)
+      placeholder: e.g. Stats, Ice, Shottr, DevToys, MeetingBar...

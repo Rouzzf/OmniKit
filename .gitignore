@@ -1,0 +1,27 @@
+# Swift Package Manager & Build Artifacts
+.build/
+.swiftpm/
+build/
+dist/
+*.dmg
+*.app/
+*.dSYM/
+*.ipa
+
+# Xcode & IDE
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+.vscode/
+.idea/
+.cursor/
+
+# macOS & OS files
+.DS_Store
+.AppleDouble
+.LSOverride
+*.swp
+*.swo
+*~
+Thumbs.db

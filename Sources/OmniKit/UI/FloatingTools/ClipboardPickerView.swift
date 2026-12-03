@@ -1,0 +1,317 @@
+import OmniKitCore
+import SwiftUI
+
+struct ClipboardPickerView: View {
+    let appState: AppState
+    @Bindable var state: ClipboardPickerState
+    let onPaste: (ClipboardItem) -> Void
+    let onClose: () -> Void
+
+    @FocusState private var searchFocused: Bool
+
+    private var filtered: [ClipboardItem] {
+        switch state.selectedFilter {
+        case .all:
+            return appState.clipboardService.filtered(query: state.query)
+        case .text:
+            return appState.clipboardService.filtered(query: state.query, kind: .text)
+        case .url:
+            return appState.clipboardService.filtered(query: state.query, kind: .url)
+        case .color:
+            return appState.clipboardService.filtered(query: state.query, kind: .color)
+        case .image:
+            return appState.clipboardService.filtered(query: state.query, kind: .image)
+        case .pinned:
+            return appState.clipboardService.filtered(query: state.query, pinnedOnly: true)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "clipboard")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.green)
+
+                TextField("搜索剪贴板历史…", text: $state.query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 15))
+                    .focused($searchFocused)
+                    .onChange(of: state.query) { _, _ in
+                        state.selectedIndex = 0
+                    }
+
+                ShortcutBadge(text: "ESC")
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 12)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(ClipboardPickerState.FilterOption.allCases) { option in
+                        let selected = state.selectedFilter == option
+                        Button {
+                            state.selectedFilter = option
+                            state.selectedIndex = 0
+                        } label: {
+                            Text(option.rawValue)
+                                .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(selected ? Color.accentColor : Color.primary.opacity(0.06))
+                                )
+                                .foregroundStyle(selected ? .white : .primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 9)
+            }
+
+            Divider().opacity(0.6)
+
+            if filtered.isEmpty {
+                OmniEmptyState(icon: "tray", title: "没有符合条件的剪贴记录", subtitle: "复制任意内容后将自动出现在这里")
+            } else {
+                HStack(spacing: 0) {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: 3) {
+                                ForEach(Array(filtered.enumerated()), id: \.element.id) { index, item in
+                                    ClipboardPickerRow(
+                                        appState: appState,
+                                        item: item,
+                                        index: index,
+                                        isSelected: index == state.selectedIndex,
+                                        onQuickPaste: { onPaste(item) }
+                                    )
+                                    .id(item.id)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count: 2) {
+                                        onPaste(item)
+                                    }
+                                    .onTapGesture {
+                                        state.selectedIndex = index
+                                    }
+                                }
+                            }
+                            .padding(8)
+                        }
+                        .onChange(of: state.selectedIndex) { _, newVal in
+                            if newVal < filtered.count {
+                                proxy.scrollTo(filtered[newVal].id, anchor: .center)
+                            }
+                        }
+                    }
+                    .frame(width: 295)
+
+                    Divider().opacity(0.5)
+
+                    previewPane(for: state.selectedIndex < filtered.count ? filtered[state.selectedIndex] : nil)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+
+            Divider().opacity(0.6)
+
+            HStack {
+                Text("⌘1~9 秒贴 · ↩ 粘贴 · ⇧↩ 纯文本粘贴 · 共 \(filtered.count) 条")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Spacer()
+                Button("完整历史") {
+                    onClose()
+                    appState.openWorkspace(destination: .module(.clipboard))
+                }
+                .font(.system(size: 11, weight: .medium))
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
+        .frame(width: 600, height: 440)
+        .background(VisualEffectView(material: .hudWindow, blendingMode: .behindWindow))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+        )
+        .preferredColorScheme(appState.appearanceMode.colorScheme)
+        .onAppear {
+            searchFocused = true
+        }
+        .onChange(of: state.focusToken) { _, _ in
+            searchFocused = true
+        }
+        .onChange(of: filtered.map(\.id)) { _, ids in
+            if state.selectedIndex >= ids.count {
+                state.selectedIndex = max(0, ids.count - 1)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func previewPane(for item: ClipboardItem?) -> some View {
+        if let item {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    OmniBadge(text: item.kind.title, color: .green)
+                    Spacer()
+                    Button {
+                        appState.clipboardService.togglePin(id: item.id)
+                    } label: {
+                        Image(systemName: item.isPinned ? "pin.fill" : "pin")
+                            .foregroundStyle(item.isPinned ? .orange : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("置顶/取消置顶")
+                }
+
+                if item.kind == .color, let hex = item.hexColor {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color(hex: hex))
+                        .frame(height: 84)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                        )
+                    Text(hex)
+                        .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    Spacer()
+                } else if item.kind == .image, let url = appState.clipboardService.imageURL(for: item) {
+                    CachedClipboardImageView(cacheKey: "\(item.id.uuidString)_preview", url: url, contentMode: .fit)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                } else {
+                    ScrollView {
+                        Text(item.text ?? "")
+                            .font(.system(size: 12, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                }
+
+                HStack {
+                    if let app = item.sourceApp {
+                        Text(app)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.tertiary)
+                    }
+                    Spacer()
+                    OmniActionButton(title: "粘贴", systemImage: "doc.on.clipboard", role: .primary, height: 26) {
+                        onPaste(item)
+                    }
+                }
+            }
+            .padding(12)
+        } else {
+            Spacer()
+        }
+    }
+}
+
+private struct ClipboardPickerRow: View {
+    let appState: AppState
+    let item: ClipboardItem
+    let index: Int
+    let isSelected: Bool
+    let onQuickPaste: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if item.kind == .color, let hex = item.hexColor {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color(hex: hex))
+                    .frame(width: 18, height: 18)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.primary.opacity(0.2), lineWidth: 0.5))
+            } else if item.kind == .image,
+                      let url = appState.clipboardService.imageURL(for: item) {
+                CachedClipboardImageView(cacheKey: "\(item.id.uuidString)_thumb", url: url, contentMode: .fill)
+                    .frame(width: 24, height: 24)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            } else {
+                Image(systemName: item.kind.sfSymbol)
+                    .font(.system(size: 12))
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .frame(width: 18)
+            }
+
+            Text(item.previewTitle)
+                .font(.system(size: 12.5))
+                .lineLimit(1)
+                .foregroundStyle(.primary)
+
+            Spacer()
+
+            if isHovered {
+                OmniActionButton(title: "粘贴", role: .secondary, height: 22, action: onQuickPaste)
+            } else if item.isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
+            } else if index < 9 {
+                Text("⌘\(index + 1)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5.5)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(isSelected ? Color.accentColor.opacity(0.18) : (isHovered ? Color.primary.opacity(0.05) : Color.clear))
+        )
+        .onHover { isHovered = $0 }
+    }
+}
+
+private enum ClipboardPreviewCache {
+    static let shared: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 80
+        return cache
+    }()
+}
+
+private struct CachedClipboardImageView: View {
+    let cacheKey: String
+    let url: URL
+    let contentMode: ContentMode
+
+    @State private var loadedImage: NSImage?
+
+    var body: some View {
+        Group {
+            if let img = loadedImage ?? ClipboardPreviewCache.shared.object(forKey: cacheKey as NSString) {
+                Image(nsImage: img)
+                    .resizable()
+                    .aspectRatio(contentMode: contentMode)
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: cacheKey) {
+            if let cached = ClipboardPreviewCache.shared.object(forKey: cacheKey as NSString) {
+                loadedImage = cached
+                return
+            }
+            let targetURL = url
+            let key = cacheKey
+            let img = await Task.detached(priority: .userInitiated) {
+                NSImage(contentsOf: targetURL)
+            }.value
+            if let img {
+                ClipboardPreviewCache.shared.setObject(img, forKey: key as NSString)
+                loadedImage = img
+            }
+        }
+    }
+}

@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-and-test:
+    name: Build, Test & Smoke Check (macOS 15)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Swift toolchain
+        run: swift --version
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build release app bundle
+        run: bash scripts/build_app.sh
+
+      - name: Verify code signature & run smoke test
+        run: |
+          codesign --verify --deep --strict build/OmniKit.app
+          build/OmniKit.app/Contents/MacOS/OmniKit --smoke-test

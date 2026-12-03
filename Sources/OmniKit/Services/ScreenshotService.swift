@@ -1,0 +1,262 @@
+import AppKit
+import CoreGraphics
+import Foundation
+@preconcurrency import ScreenCaptureKit
+import UniformTypeIdentifiers
+import Vision
+
+enum ScreenshotCaptureMode {
+    case interactive
+    case ocrOnly
+    case ocrTranslate
+}
+
+@MainActor
+final class ScreenshotService {
+    private var overlayWindow: ScreenshotOverlayWindow?
+    private var pinControllers: [PinWindowController] = []
+    private var ocrWindowController: OCRResultWindowController?
+    private var isCapturing = false
+    var onTranslateText: ((String, String) -> Void)?
+
+    func startCapture(mode: ScreenshotCaptureMode, permissionManager: PermissionManager) {
+        guard !isCapturing else { return }
+
+        guard CGPreflightScreenCaptureAccess() else {
+            ToastHUDController.shared.show(
+                message: "需要屏幕录制权限以进行截图",
+                symbol: "camera.viewfinder",
+                accent: .orange
+            )
+            permissionManager.request(.screenRecording)
+            return
+        }
+
+        let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+        guard let screen = targetScreen else { return }
+
+        overlayWindow?.closeOverlay()
+        overlayWindow = nil
+        ToastHUDController.shared.hideNow()
+
+        let windowRects = Self.collectOnScreenWindowRects(for: screen)
+
+        isCapturing = true
+        Task {
+            defer { self.isCapturing = false }
+            do {
+                let image = try await captureScreenImage(for: screen)
+                presentOverlay(image: image, screen: screen, mode: mode, windowRects: windowRects)
+            } catch {
+                ToastHUDController.shared.show(
+                    message: "截屏失败：\(error.localizedDescription)",
+                    symbol: "exclamationmark.triangle.fill",
+                    accent: .red
+                )
+            }
+        }
+    }
+
+    private static func collectOnScreenWindowRects(for screen: NSScreen) -> [CGRect] {
+        guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
+        let screenTopQuartz = primaryHeight - screen.frame.maxY
+        let screenBounds = CGRect(origin: .zero, size: screen.frame.size)
+        let currentPID = ProcessInfo.processInfo.processIdentifier
+
+        var results: [CGRect] = []
+        for info in infoList {
+            let layer = (info[kCGWindowLayer as String] as? Int) ?? -1
+            let ownerPID = (info[kCGWindowOwnerPID as String] as? Int32) ?? 0
+            let alpha = (info[kCGWindowAlpha as String] as? Double) ?? 1.0
+            guard layer == 0, ownerPID != currentPID, alpha > 0.05 else { continue }
+            guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let quartzRect = CGRect(dictionaryRepresentation: boundsDict) else {
+                continue
+            }
+
+            let localRect = CGRect(
+                x: quartzRect.minX - screen.frame.minX,
+                y: quartzRect.minY - screenTopQuartz,
+                width: quartzRect.width,
+                height: quartzRect.height
+            ).intersection(screenBounds)
+
+            if !localRect.isNull && localRect.width >= 44 && localRect.height >= 44 {
+                results.append(localRect)
+            }
+        }
+        return results
+    }
+
+    private func captureScreenImage(for screen: NSScreen) async throws -> CGImage {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let screenNumber = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+
+        guard let display = content.displays.first(where: { $0.displayID == screenNumber }) ?? content.displays.first else {
+            throw NSError(domain: "OmniKit.Screenshot", code: -1, userInfo: [NSLocalizedDescriptionKey: "未找到显示器"])
+        }
+
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
+        let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
+        let config = SCStreamConfiguration()
+        config.width = Int(screen.frame.width * screen.backingScaleFactor)
+        config.height = Int(screen.frame.height * screen.backingScaleFactor)
+        config.showsCursor = false
+
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
+    private func presentOverlay(image: CGImage, screen: NSScreen, mode: ScreenshotCaptureMode, windowRects: [CGRect]) {
+        overlayWindow?.closeOverlay()
+
+        let overlay = ScreenshotOverlayWindow(
+            capturedImage: image,
+            screen: screen,
+            mode: mode,
+            windowRects: windowRects,
+            onCopy: { [weak self] finalImage in
+                self?.copyImageToPasteboard(finalImage)
+                self?.overlayWindow = nil
+            },
+            onSave: { [weak self] finalImage in
+                self?.saveImagePanel(finalImage)
+                self?.overlayWindow = nil
+            },
+            onPin: { [weak self] finalImage, screenRect in
+                self?.pinImage(finalImage, at: screenRect)
+                self?.overlayWindow = nil
+            },
+            onOCR: { [weak self] finalImage in
+                self?.overlayWindow = nil
+                self?.performOCR(on: finalImage)
+            },
+            onTranslate: { [weak self] finalImage in
+                self?.overlayWindow = nil
+                self?.performOCRTranslate(on: finalImage)
+            },
+            onCopyColorHex: { [weak self] hex in
+                self?.overlayWindow = nil
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setString(hex, forType: .string)
+                ToastHUDController.shared.show(message: "已取色 \(hex)", symbol: "eyedropper.halffull", accent: .purple)
+            },
+            onCancel: { [weak self] in
+                self?.overlayWindow = nil
+            }
+        )
+        overlayWindow = overlay
+        overlay.showOverlay()
+    }
+
+    func copyImageToPasteboard(_ cgImage: CGImage) {
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        guard let pngData = rep.representation(using: .png, properties: [:]) else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setData(pngData, forType: .png)
+        ToastHUDController.shared.show(message: "截图已复制到剪贴板", symbol: "camera.viewfinder", accent: .pink)
+    }
+
+    func saveImagePanel(_ cgImage: CGImage) {
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        guard let pngData = rep.representation(using: .png, properties: [:]) else { return }
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        let defaultName = "OmniKit_\(formatter.string(from: Date())).png"
+
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = defaultName
+        panel.canCreateDirectories = true
+        NSApp.activate(ignoringOtherApps: true)
+
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try pngData.write(to: url, options: .atomic)
+                ToastHUDController.shared.show(message: "已保存至 \(url.lastPathComponent)", symbol: "square.and.arrow.down", accent: .green)
+            } catch {
+                ToastHUDController.shared.show(message: "保存失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", accent: .red)
+            }
+        }
+    }
+
+    func pinImage(_ cgImage: CGImage, at screenRect: NSRect) {
+        let controller = PinWindowController(cgImage: cgImage, initialScreenRect: screenRect) { [weak self] closed in
+            self?.pinControllers.removeAll { $0 === closed }
+        }
+        pinControllers.append(controller)
+        controller.showPin()
+    }
+
+    func performOCR(on cgImage: CGImage) {
+        ToastHUDController.shared.show(message: "正在识别文字…", symbol: "text.viewfinder", accent: .blue)
+
+        Task {
+            guard let recognized = await Self.recognizeText(from: cgImage), !recognized.isEmpty else {
+                ToastHUDController.shared.show(message: "未识别到文字", symbol: "text.magnifyingglass", accent: .secondary)
+                return
+            }
+            let lineCount = recognized.components(separatedBy: .newlines).count
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(recognized, forType: .string)
+            ToastHUDController.shared.show(message: "OCR 完成并已复制（\(lineCount) 行）", symbol: "doc.text.viewfinder", accent: .green)
+            showOCRWindow(text: recognized)
+        }
+    }
+
+    func performOCRTranslate(on cgImage: CGImage) {
+        ToastHUDController.shared.show(message: "正在识别并翻译…", symbol: "character.book.closed.fill", accent: .indigo)
+
+        Task {
+            guard let recognized = await Self.recognizeText(from: cgImage), !recognized.isEmpty else {
+                ToastHUDController.shared.show(message: "未识别到可翻译文字", symbol: "text.magnifyingglass", accent: .secondary)
+                return
+            }
+            onTranslateText?(recognized, "截图直译")
+        }
+    }
+
+    nonisolated static func recognizeText(from cgImage: CGImage) async -> String? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US", "ja-JP"]
+                request.usesLanguageCorrection = true
+
+                let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+                do {
+                    try handler.perform([request])
+                    let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                    let recognized = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                    continuation.resume(returning: recognized.isEmpty ? nil : recognized)
+                } catch {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    private func showOCRWindow(text: String) {
+        ocrWindowController?.close()
+        let ctrl = OCRResultWindowController(
+            text: text,
+            onTranslate: { [weak self] editedText in
+                self?.onTranslateText?(editedText, "OCR 识别")
+            },
+            onClosed: { [weak self] in
+                self?.ocrWindowController = nil
+            }
+        )
+        ocrWindowController = ctrl
+        ctrl.show()
+    }
+}

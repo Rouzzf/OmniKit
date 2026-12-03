@@ -1,0 +1,397 @@
+import OmniKitCore
+import SwiftUI
+
+struct CommandPaletteView: View {
+    @Bindable var state: CommandPaletteState
+    let onExecute: (CommandAction) -> Void
+    let onCopyValue: (String) -> Void
+    let onOpenTool: (CommandAction) -> Void
+    let onRevealFile: (String) -> Void
+    let onAddToDropShelf: (String) -> Void
+    let onQueryOrScopeChanged: () -> Void
+    let onSelectionChanged: () -> Void
+
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        let results = state.filteredActions
+        let selected = state.selectedAction
+        let hasPreview = selected?.previewContent != nil
+
+        VStack(spacing: 0) {
+            // Search Bar
+            HStack(spacing: 12) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                TextField(OmniL10n.tr("搜索应用、本地文件 (~ /)、工具/拼音、:端口、算式…", "Search apps, files (~ /), tools, :port, math…", lang: state.appLanguage), text: $state.query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 16))
+                    .focused($searchFocused)
+                    .onChange(of: state.query) { _, _ in
+                        onQueryOrScopeChanged()
+                    }
+                    .onChange(of: state.selectedIndex) { _, _ in
+                        onSelectionChanged()
+                    }
+
+                if state.isSearchingFiles {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+
+                if !state.query.isEmpty {
+                    Button {
+                        state.query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                ShortcutBadge(text: "ESC")
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+
+            // Scope Switcher Strip
+            HStack(spacing: 6) {
+                ForEach(CommandPaletteState.SearchScope.allCases) { item in
+                    let active = state.scope == item
+                    Button {
+                        state.scope = item
+                        onQueryOrScopeChanged()
+                    } label: {
+                        Text(item.localizedTitle(for: state.appLanguage))
+                            .font(.system(size: 11, weight: active ? .semibold : .medium))
+                            .padding(.horizontal, 10)
+                            .frame(height: 22)
+                            .background(Capsule().fill(active ? Color.accentColor : Color.primary.opacity(0.065)))
+                            .foregroundStyle(active ? .white : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer()
+
+                Text(OmniL10n.tr("Tab 切换范围 · ~ / 直达路径 · f 文件", "Tab scope · ~ / path · f files", lang: state.appLanguage))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 8)
+
+            // Smart Clipboard Strip
+            if state.query.isEmpty && (state.scope == .all || state.scope == .tools),
+               let clipPreview = state.clipboardPreviewText, !state.clipboardMatches.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.orange)
+                    Text("自动匹配剪贴板：")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(clipPreview)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .lineLimit(1)
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Button {
+                        state.clipboardMatches.removeAll()
+                        state.clipboardPreviewText = nil
+                        onSelectionChanged()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("忽略此次剪贴板识别")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6.5)
+                .background(Color.orange.opacity(0.10))
+            }
+
+            Divider().opacity(0.55)
+
+            // Results Area (1-column or 2-column with Inline Preview)
+            if results.isEmpty {
+                OmniEmptyState(
+                    icon: "sparkle.magnifyingglass",
+                    title: state.query.isEmpty ? "暂无可显示项" : "没有匹配「\(state.query)」的结果",
+                    subtitle: "可输入应用名（如 Chrome / Sublime）、文件名、~/Downloads 路径、工具拼音或 :3000"
+                )
+            } else if hasPreview, let selected {
+                HStack(spacing: 0) {
+                    resultsScrollList(results: results)
+                        .frame(width: 295)
+
+                    Divider().opacity(0.55)
+
+                    inlinePreviewPane(for: selected)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                resultsScrollList(results: results)
+            }
+
+            Divider().opacity(0.55)
+
+            // Dynamic Bottom Action Bar
+            bottomActionBar(for: selected, totalCount: results.count)
+        }
+        .frame(width: 700)
+        .frame(maxHeight: .infinity)
+        .background(VisualEffectView(material: .hudWindow, blendingMode: .behindWindow))
+        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.9)
+        )
+        .preferredColorScheme(state.appearanceMode.colorScheme)
+        .onAppear {
+            searchFocused = true
+        }
+        .onChange(of: state.focusToken) { _, _ in
+            searchFocused = true
+        }
+    }
+
+    private func resultsScrollList(results: [CommandAction]) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 2.5) {
+                    ForEach(Array(results.enumerated()), id: \.element.id) { index, action in
+                        CommandRow(action: action, index: index, isSelected: index == state.selectedIndex)
+                            .id(action.id)
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) {
+                                onExecute(action)
+                            }
+                            .onTapGesture {
+                                if state.selectedIndex == index {
+                                    onExecute(action)
+                                } else {
+                                    state.selectedIndex = index
+                                }
+                            }
+                    }
+                }
+                .padding(8)
+            }
+            .onChange(of: state.selectedIndex) { _, newIndex in
+                if newIndex < results.count {
+                    withAnimation(.easeOut(duration: 0.08)) {
+                        proxy.scrollTo(results[newIndex].id, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func inlinePreviewPane(for action: CommandAction) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let filePath = action.filePath, (action.previewLanguage == "file" || action.previewLanguage == "app") {
+                HStack(spacing: 12) {
+                    FileIconView(path: filePath, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(action.title.replacingOccurrences(of: "打开应用：", with: ""))
+                            .font(.system(size: 14, weight: .bold))
+                            .lineLimit(1)
+                        Text(action.subtitle)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer()
+                }
+
+                HStack(spacing: 6) {
+                    OmniActionButton(title: "打开 ↩", systemImage: "arrow.up.forward.app", role: .primary, height: 24) {
+                        onExecute(action)
+                    }
+                    OmniActionButton(title: "访达显示", systemImage: "folder", role: .secondary, height: 24) {
+                        onRevealFile(filePath)
+                    }
+                    OmniActionButton(title: "复制路径", systemImage: "doc.on.doc", role: .secondary, height: 24) {
+                        onCopyValue(filePath)
+                    }
+                    if action.previewLanguage == "file" {
+                        OmniActionButton(title: "中转站", systemImage: "tray.and.arrow.down", role: .secondary, height: 24) {
+                            onAddToDropShelf(filePath)
+                        }
+                    }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    OmniBadge(text: action.previewTitle ?? action.category, color: .orange, showDot: true)
+                    Spacer()
+                    if let copyVal = action.instantCopyValue {
+                        OmniActionButton(title: "复制结果", systemImage: "doc.on.doc", role: .primary, height: 22) {
+                            onCopyValue(copyVal)
+                        }
+                    }
+                    if action.secondaryToolPayload != nil || action.payload.hasPrefix("tool:") || action.payload.hasPrefix("module:") {
+                        OmniActionButton(title: "独立窗 ⌘O", systemImage: "macwindow", role: .secondary, height: 22) {
+                            onOpenTool(action)
+                        }
+                    }
+                }
+            }
+
+            if action.previewLanguage == "color", let hex = action.initialInput ?? action.instantCopyValue {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(hex: hex))
+                    .frame(height: 76)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.9)
+                    )
+                    .overlay(
+                        Text(hex)
+                            .font(.system(size: 14, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .shadow(radius: 3)
+                    )
+            }
+
+            if action.previewLanguage == "json" {
+                OmniCodeViewer(
+                    title: "格式化预览",
+                    text: action.previewContent ?? "",
+                    language: .json,
+                    showLineNumbers: true
+                )
+            } else {
+                ScrollView {
+                    Text(action.previewContent ?? "")
+                        .font(.system(size: 12.5, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(12)
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.045))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+                )
+            }
+        }
+        .padding(12)
+    }
+
+    private func bottomActionBar(for selected: CommandAction?, totalCount: Int) -> some View {
+        HStack(spacing: 14) {
+            if let selected, selected.filePath != nil {
+                Label("↩ 打开", systemImage: "return")
+                    .foregroundStyle(Color.accentColor)
+                Label("⌘↩ 访达显示", systemImage: "folder")
+                Label("⌥↩ 复制路径", systemImage: "doc.on.doc")
+                Label("Tab 切换范围", systemImage: "line.3.horizontal.decrease.circle")
+            } else if let selected, selected.instantCopyValue != nil && (selected.id.hasPrefix("smart.") || selected.id.hasPrefix("live.")) {
+                if selected.payload.hasPrefix("killport:") {
+                    Label("↩ 结束进程", systemImage: "xmark.circle")
+                        .foregroundStyle(.red)
+                    Label("⌥↩ 复制 URL", systemImage: "doc.on.doc")
+                } else {
+                    Label("↩ 复制结果", systemImage: "return")
+                        .foregroundStyle(Color.accentColor)
+                    Label("⌥↩ 粘贴到当前应用", systemImage: "doc.on.clipboard")
+                }
+                if selected.secondaryToolPayload != nil {
+                    Label("⌘O 打开工具窗", systemImage: "macwindow")
+                }
+            } else {
+                Label("↑↓ 选择", systemImage: "arrow.up.arrow.down")
+                Label("↩ 立即打开", systemImage: "return")
+                Label("⌘1~9 直达", systemImage: "command")
+                Label("Tab 范围", systemImage: "line.3.horizontal.decrease.circle")
+            }
+            Spacer()
+            Text("\(totalCount) " + OmniL10n.tr("项", "items", lang: state.appLanguage))
+                .monospacedDigit()
+        }
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+}
+
+private struct CommandRow: View {
+    let action: CommandAction
+    let index: Int
+    let isSelected: Bool
+
+    private var isPriority: Bool {
+        action.id.hasPrefix("smart.") || action.id.hasPrefix("live.")
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let filePath = action.filePath {
+                FileIconView(path: filePath, size: 28)
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                        .fill(isSelected ? Color.accentColor : (isPriority ? Color.orange.opacity(0.16) : Color.primary.opacity(0.065)))
+                        .frame(width: 28, height: 28)
+                    Image(systemName: action.sfSymbol)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isSelected ? .white : (isPriority ? .orange : .primary))
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(action.title)
+                    .font(.system(size: 13, weight: isPriority ? .semibold : .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(action.subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            if isSelected {
+                if action.payload.hasPrefix("killport:") {
+                    Text("↩ 结束")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.red))
+                } else {
+                    Text(action.instantCopyValue != nil && isPriority ? "↩ 复制" : "↩")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.accentColor))
+                }
+            } else if let shortcut = action.shortcutLabel {
+                ShortcutBadge(text: shortcut)
+            } else if index < 9 {
+                Text("⌘\(index + 1)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                .fill(isSelected ? Color.accentColor.opacity(0.15) : Color.clear)
+        )
+    }
+}

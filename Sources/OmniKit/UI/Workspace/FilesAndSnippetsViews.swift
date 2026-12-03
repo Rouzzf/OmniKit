@@ -1,0 +1,460 @@
+import AppKit
+import OmniKitCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct DropShelfWorkspaceView: View {
+    let appState: AppState
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    SectionTitleHeader(
+                        title: "文件拖拽中转站",
+                        subtitle: "随时按 \(appState.hotkeyManager.displayLabel(for: .dropShelf)) 呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径"
+                    )
+                    Spacer()
+                    OmniActionButton(title: "呼出悬浮中转窗 (\(appState.hotkeyManager.displayLabel(for: .dropShelf)))", systemImage: "tray.and.arrow.down.fill", role: .primary) {
+                        appState.onToggleDropShelf?()
+                    }
+                }
+
+                OmniCard {
+                    VStack(spacing: 12) {
+                        Image(systemName: "tray.and.arrow.down.fill")
+                            .font(.system(size: 32))
+                            .foregroundStyle(.pink)
+                        Text("当前暂存文件：\(appState.dropShelfURLs.count) 个")
+                            .font(.headline)
+
+                        HStack(spacing: 10) {
+                            OmniActionButton(title: "选择文件加入", systemImage: "plus", role: .secondary) {
+                                pickFiles()
+                            }
+
+                            if !appState.dropShelfURLs.isEmpty {
+                                OmniActionButton(title: "清空列表", systemImage: "trash", role: .destructive) {
+                                    appState.clearDropShelf()
+                                }
+                            }
+                        }
+
+                        if !appState.dropShelfURLs.isEmpty {
+                            Divider().opacity(0.5)
+                            ForEach(appState.dropShelfURLs, id: \.self) { url in
+                                HStack {
+                                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                                        .resizable()
+                                        .frame(width: 20, height: 20)
+                                    Text(url.lastPathComponent)
+                                        .font(.system(size: 13))
+                                    Spacer()
+                                    CopyActionButton(title: "复制路径", valueToCopy: url.path)
+                                    OmniActionButton(title: "移除", systemImage: "trash", role: .destructive, height: 26) {
+                                        appState.removeDropShelfURL(url)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    private func pickFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
+        if panel.runModal() == .OK {
+            appState.addDropShelfURLs(panel.urls)
+        }
+    }
+}
+
+struct ImageOptimizerView: View {
+    @Bindable var appState: AppState
+    @State private var inputURLs: [URL] = []
+    @State private var format: ImageOutputFormat = .jpeg
+    @State private var quality: Double = 0.82
+    @State private var limitResolution = false
+    @State private var maxDimension = 1920
+    @State private var results: [ImageOptimizationResult] = []
+    @State private var isDropTargeted = false
+    @State private var isOptimizing = false
+
+    private static let supportedImageExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "heic", "heif", "webp", "tiff", "tif", "bmp", "gif"
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                OmniCard {
+                    VStack(spacing: 14) {
+                        HStack(spacing: 12) {
+                            OmniSegmentedControl(
+                                options: ImageOutputFormat.allCases.map { ($0, $0.title) },
+                                selection: $format
+                            )
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("压缩质量：\(Int((quality * 100).rounded()))%")
+                                    .font(OmniFont.secondary)
+                                    .monospacedDigit()
+                                Slider(value: $quality, in: 0.2...1.0, step: 0.02)
+                            }
+                            .frame(width: 200)
+
+                            OmniPillToggle(title: "限制最大边长", isOn: $limitResolution)
+                            if limitResolution {
+                                TextField("px", value: $maxDimension, format: .number)
+                                    .textFieldStyle(.plain)
+                                    .font(OmniFont.mono)
+                                    .padding(.horizontal, 8)
+                                    .frame(width: 72, height: 30)
+                                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
+                            }
+                        }
+
+                        Divider().opacity(0.5)
+
+                        VStack(spacing: 10) {
+                            Image(systemName: "photo.on.rectangle.angled")
+                                .font(.system(size: 30))
+                                .foregroundStyle(isDropTargeted ? .blue : .secondary)
+                            Text("拖拽图片到此处，或点击选择图片文件")
+                                .font(.system(size: 13.5, weight: .medium))
+
+                            HStack(spacing: 10) {
+                                OmniActionButton(title: "选择图片…", systemImage: "photo", role: .secondary) { selectImages() }
+
+                                OmniActionButton(
+                                    title: isOptimizing ? "处理中…" : "开始批量优化 (\(inputURLs.count))",
+                                    systemImage: "sparkles",
+                                    role: .primary
+                                ) { runOptimization() }
+                                .disabled(inputURLs.isEmpty || isOptimizing)
+
+                                if !inputURLs.isEmpty {
+                                    OmniActionButton(title: "清空队列", role: .secondary) {
+                                        inputURLs.removeAll()
+                                        results.removeAll()
+                                    }
+                                    .disabled(isOptimizing)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 20)
+                        .background(
+                            RoundedRectangle(cornerRadius: 11)
+                                .strokeBorder(
+                                    isDropTargeted ? Color.accentColor : Color.primary.opacity(0.16),
+                                    style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])
+                                )
+                        )
+                        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                            for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                                    let rawURL: URL?
+                                    if let data = item as? Data {
+                                        rawURL = URL(dataRepresentation: data, relativeTo: nil)
+                                    } else if let direct = item as? URL {
+                                        rawURL = direct
+                                    } else {
+                                        rawURL = nil
+                                    }
+                                    if let rawURL {
+                                        let normalized = (rawURL as NSURL).filePathURL ?? rawURL.standardizedFileURL
+                                        if Self.supportedImageExtensions.contains(normalized.pathExtension.lowercased()) {
+                                            Task { @MainActor in
+                                                if !inputURLs.contains(normalized) {
+                                                    inputURLs.append(normalized)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            return true
+                        }
+
+                        if !inputURLs.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("待处理队列 (\(inputURLs.count))")
+                                    .font(OmniFont.secondaryMedium)
+                                    .foregroundStyle(.secondary)
+                                ForEach(inputURLs, id: \.self) { url in
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "photo")
+                                            .font(.system(size: 11.5))
+                                            .foregroundStyle(.secondary)
+                                        Text(url.lastPathComponent)
+                                            .font(.system(size: 12, weight: .medium))
+                                            .lineLimit(1)
+                                        Text(url.deletingLastPathComponent().path)
+                                            .font(.system(size: 10.5, design: .monospaced))
+                                            .foregroundStyle(.tertiary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Spacer()
+                                        Button {
+                                            inputURLs.removeAll { $0 == url }
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(isOptimizing)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.045)))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !results.isEmpty {
+                    OmniCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("处理完成 (\(results.count) 张)")
+                                .font(.headline)
+                            ForEach(results) { res in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(res.outputURL.lastPathComponent)
+                                            .font(.system(size: 13, weight: .semibold))
+                                        Text("\(res.width)×\(res.height) · \(SystemMetricsFormatter.formatBytes(UInt64(max(0, res.originalSize)))) → \(SystemMetricsFormatter.formatBytes(UInt64(max(0, res.optimizedSize))))")
+                                            .font(.system(size: 11.5))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    OmniBadge(
+                                        text: res.savedPercent >= 0
+                                            ? String(format: "节省 %.1f%%", res.savedPercent)
+                                            : String(format: "增大 %.1f%%", abs(res.savedPercent)),
+                                        color: res.savedPercent > 0 ? .green : (res.savedPercent < 0 ? .orange : .secondary)
+                                    )
+                                    OmniActionButton(title: "在访达显示", systemImage: "folder", role: .secondary, height: 26) {
+                                        NSWorkspace.shared.activateFileViewerSelecting([res.outputURL])
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .onAppear {
+            consumePendingURLs()
+        }
+        .onChange(of: appState.pendingImageOptimizerURLs) { _, _ in
+            consumePendingURLs()
+        }
+    }
+
+    private func consumePendingURLs() {
+        guard !appState.pendingImageOptimizerURLs.isEmpty else { return }
+        for url in appState.pendingImageOptimizerURLs {
+            let normalized = (url as NSURL).filePathURL ?? url.standardizedFileURL
+            if Self.supportedImageExtensions.contains(normalized.pathExtension.lowercased()),
+               !inputURLs.contains(normalized) {
+                inputURLs.append(normalized)
+            }
+        }
+        appState.pendingImageOptimizerURLs.removeAll()
+    }
+
+    private func selectImages() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.image]
+        if panel.runModal() == .OK {
+            for url in panel.urls where !inputURLs.contains(url) {
+                inputURLs.append(url)
+            }
+            results.removeAll()
+        }
+    }
+
+    private func runOptimization() {
+        guard !isOptimizing, !inputURLs.isEmpty else { return }
+        let urls = inputURLs
+        let targetFormat = format
+        let targetQuality = quality
+        let targetMaxDim: Int? = limitResolution ? max(16, maxDimension) : nil
+        isOptimizing = true
+
+        Task {
+            let outcome = await Task.detached(priority: .userInitiated) { () -> (results: [ImageOptimizationResult], failed: Int) in
+                var list: [ImageOptimizationResult] = []
+                var failCount = 0
+                for url in urls {
+                    if let res = try? ImageOptimizerEngine.optimize(
+                        inputURL: url,
+                        format: targetFormat,
+                        quality: targetQuality,
+                        maxDimension: targetMaxDim
+                    ) {
+                        list.append(res)
+                    } else {
+                        failCount += 1
+                    }
+                }
+                return (list, failCount)
+            }.value
+
+            isOptimizing = false
+            results = outcome.results
+            if outcome.failed == 0 {
+                ToastHUDController.shared.show(message: "已优化 \(outcome.results.count) 张图片", symbol: "photo.stack.fill", accent: .green)
+            } else {
+                ToastHUDController.shared.show(
+                    message: "成功 \(outcome.results.count) 张，\(outcome.failed) 张处理失败",
+                    symbol: "exclamationmark.triangle.fill",
+                    accent: outcome.results.isEmpty ? .red : .orange
+                )
+            }
+        }
+    }
+}
+
+struct SnippetsView: View {
+    let appState: AppState
+    @State private var query = ""
+    @State private var showAddSheet = false
+    @State private var newTitle = ""
+    @State private var newKeyword = ""
+    @State private var newCategory = "Shell"
+    @State private var newContent = ""
+    @State private var pendingDeleteSnippet: SnippetItem?
+
+    private var filtered: [SnippetItem] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return appState.snippets }
+        return appState.snippets.filter {
+            $0.title.localizedCaseInsensitiveContains(q)
+                || $0.keyword.localizedCaseInsensitiveContains(q)
+                || $0.category.localizedCaseInsensitiveContains(q)
+                || $0.content.localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    private var canSaveNewSnippet: Bool {
+        !newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !newContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                OmniSearchField(placeholder: "搜索标题、关键词或命令内容…", text: $query)
+                OmniBadge(text: "\(filtered.count) 条片段", color: .yellow)
+                OmniActionButton(title: "新建片段", systemImage: "plus", role: .primary) {
+                    newTitle = ""
+                    newKeyword = ""
+                    newCategory = "Shell"
+                    newContent = ""
+                    showAddSheet = true
+                }
+            }
+            .padding(16)
+
+            Divider().opacity(0.5)
+
+            if filtered.isEmpty {
+                OmniEmptyState(
+                    icon: "text.badge.star",
+                    title: "没有匹配的代码片段",
+                    subtitle: "点击右上角「新建片段」添加常用的 CLI 命令或脚本模板"
+                )
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(filtered) { item in
+                            OmniCard(padding: 14) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Text(item.title)
+                                            .font(.system(size: 14, weight: .semibold))
+                                        OmniBadge(text: item.category, color: .accentColor)
+                                        ShortcutBadge(text: item.keyword)
+                                        Spacer()
+                                        CopyActionButton(title: "复制", valueToCopy: item.content)
+                                        OmniActionButton(title: "删除", systemImage: "trash", role: .destructive, height: 26) {
+                                            pendingDeleteSnippet = item
+                                        }
+                                    }
+
+                                    Text(item.content)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .padding(10)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.045)))
+                                        .textSelection(.enabled)
+                                }
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+        }
+        .sheet(isPresented: $showAddSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("新建代码片段")
+                    .font(.system(size: 15, weight: .semibold))
+                OmniTextField(placeholder: "标题（如：查看占用端口）", text: $newTitle, monospaced: false)
+                HStack(spacing: 8) {
+                    OmniTextField(placeholder: "快捷关键词（如：lsof-port）", text: $newKeyword)
+                    OmniTextField(placeholder: "分类（如：Shell / Git）", text: $newCategory, monospaced: false)
+                }
+                OmniCodeEditor(title: "命令 / 代码内容", text: $newContent, showPasteClear: true, showLineNumbers: false)
+                    .frame(height: 160)
+
+                HStack {
+                    Spacer()
+                    OmniActionButton(title: "取消", role: .secondary) { showAddSheet = false }
+                    OmniActionButton(title: "保存", role: .primary) {
+                        let trimmedTitle = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let trimmedContent = newContent.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmedTitle.isEmpty, !trimmedContent.isEmpty else { return }
+                        let trimmedKeyword = newKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let trimmedCat = newCategory.trimmingCharacters(in: .whitespacesAndNewlines)
+                        appState.addSnippet(
+                            title: trimmedTitle,
+                            keyword: trimmedKeyword.isEmpty ? "snippet" : trimmedKeyword,
+                            category: trimmedCat.isEmpty ? "通用" : trimmedCat,
+                            content: trimmedContent
+                        )
+                        showAddSheet = false
+                    }
+                    .disabled(!canSaveNewSnippet)
+                }
+            }
+            .padding(20)
+            .frame(width: 480)
+        }
+        .alert("确认删除代码片段？", isPresented: Binding(
+            get: { pendingDeleteSnippet != nil },
+            set: { if !$0 { pendingDeleteSnippet = nil } }
+        ), presenting: pendingDeleteSnippet) { item in
+            Button("取消", role: .cancel) { pendingDeleteSnippet = nil }
+            Button("删除", role: .destructive) {
+                appState.deleteSnippet(id: item.id)
+                pendingDeleteSnippet = nil
+            }
+        } message: { item in
+            Text("将永久删除片段「\(item.title)」。")
+        }
+    }
+}

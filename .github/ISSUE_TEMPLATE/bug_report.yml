@@ -1,0 +1,44 @@
+name: Bug Report
+description: Report a bug, crash, or UI glitch in OmniKit
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Tip: Open **OmniKit Settings -> Permissions -> Copy Diagnostics Report** to paste system & hardware details automatically.
+  - type: input
+    id: version
+    attributes:
+      label: OmniKit Version & Install Method
+      placeholder: e.g. v1.0.0 (DMG / built from source)
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS Version & Mac Chip
+      placeholder: e.g. macOS 15.1, Apple M2 Pro
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See error ...
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics Report / Console Logs (optional)
+      description: Paste output from Settings -> Permissions -> Copy Diagnostics Report (redact anything sensitive).
+      render: markdown
