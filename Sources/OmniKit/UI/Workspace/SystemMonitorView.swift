@@ -235,13 +235,13 @@ struct SystemMonitorView: View {
             HStack(spacing: 12) {
                 OmniSegmentedControl(
                     options: [
-                        (0, "系统概览"),
-                        (1, "全维进程监控 (\(appState.processCatalog.count))")
+                        (0, appState.t("系统概览", "Overview")),
+                        (1, appState.t("全维进程监控 (\(appState.processCatalog.count))", "Processes (\(appState.processCatalog.count))"))
                     ],
                     selection: tabBinding
                 )
 
-                OmniBadge(text: "实时遥测 · 1.5s 采样", color: .blue, showDot: true)
+                OmniBadge(text: appState.t("实时遥测 · 1.5s 采样", "Live Telemetry · 1.5s"), color: .blue, showDot: true)
 
                 Spacer()
 

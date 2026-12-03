@@ -198,4 +198,85 @@ public enum OmniL10n {
         case .miniCalendar: return "Calendar"
         }
     }
+
+    public static func appearanceTitle(_ rawValue: String, lang: AppLanguage) -> String {
+        guard resolvedLanguage(for: lang) == .en else {
+            switch rawValue {
+            case "dark": return "深色"
+            case "light": return "浅色"
+            default: return "跟随系统"
+            }
+        }
+        switch rawValue {
+        case "dark": return "Dark"
+        case "light": return "Light"
+        default: return "System"
+        }
+    }
+
+    public static func recordingFormatTitle(_ format: ScreenRecordingFormat, lang: AppLanguage) -> String {
+        guard resolvedLanguage(for: lang) == .en else { return format.title }
+        switch format {
+        case .gif: return "GIF"
+        case .mp4: return "MP4 Video"
+        }
+    }
+
+    public static func standaloneTitle(key: String, fallbackZh: String, lang: AppLanguage) -> String {
+        guard resolvedLanguage(for: lang) == .en else { return fallbackZh }
+        switch key {
+        case "systemMonitor": return "System Monitor"
+        case "trafficMonitor": return "Traffic & Diagnostics"
+        case "systemCleaner": return "System Cleaner"
+        case "keepAwake": return "Keep Awake"
+        case "colorPicker": return "Color Picker"
+        case "clipboard": return "Clipboard History"
+        case "windowManager": return "Window Manager"
+        case "packetCapture": return "Packet Capture Proxy"
+        case "portManager": return "Port & Process Manager"
+        case "hostsManager": return "Hosts Switcher"
+        case "tunnelManager": return "SSH & Cloudflare Tunnels"
+        case "translator": return "Quick Translator"
+        case "appUninstaller": return "Deep Uninstaller"
+        case "rightClickHelper": return "Finder Action Menu"
+        case "imageOptimizer": return "Image Optimizer"
+        case "snippets": return "Code Snippets"
+        case "focusTimer": return "Focus Timer"
+        case "scratchpad": return "Scratchpad Notes"
+        case "appUpdater": return "App & Brew Updater"
+        case "apiClient": return "API Client"
+        case "pdfTools": return "PDF Toolkit"
+        case "batchRename": return "Batch Rename"
+        case "lanShare": return "LAN QR Share"
+        case "localServices": return "Local Services"
+        case "screenRecorder": return "Screen Recorder"
+        case "inputPeripherals": return "Input & Text Expander"
+        case "usbInspector": return "USB / Thunderbolt"
+        case "diskLens": return "Disk Lens"
+        case "privacyGuard": return "Privacy Guard"
+        case "miniCalendar": return "Mini Calendar & Meet"
+        case "settings": return "OmniKit Settings"
+        case "devJSON": return "JSON Formatter"
+        case "devEncoder": return "Encoders"
+        case "devJWT": return "JWT Decoder"
+        case "devTimestamp": return "Timestamp Converter"
+        case "devGenerator": return "UUID / NanoID / Passwords"
+        case "devHash": return "Hash & Checksum"
+        case "devRegex": return "Regex Tester"
+        case "devDiff": return "Text Diff"
+        case "devCron": return "Cron Parser"
+        case "devNumberBase": return "Base Converter"
+        case "devFormatConvert": return "Format Converter"
+        case "devQRCode": return "QR Code Studio"
+        case "devColorLab": return "Color Lab & WCAG"
+        case "devTextInspector": return "Text & Case Inspector"
+        case "devMockData": return "Mock Data Generator"
+        case "devSubnet": return "IPv4 CIDR Subnet"
+        case "devChmod": return "Unix chmod Calculator"
+        case "devSQL": return "SQL Formatter"
+        case "devJSONPath": return "JSONPath Query"
+        case "devCertInspector": return "SSL / PEM Inspector"
+        default: return fallbackZh
+        }
+    }
 }

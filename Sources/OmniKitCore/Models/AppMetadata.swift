@@ -8,11 +8,19 @@ public enum OmniKitMetadata {
     private static let repoSlugOverrideKey = "omnikit.githubRepoSlug"
 
     public static var version: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+        guard Bundle.main.bundleIdentifier == bundleIdentifier,
+              let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String else {
+            return "1.1.0"
+        }
+        return ver
     }
 
     public static var buildNumber: String {
-        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
+        guard Bundle.main.bundleIdentifier == bundleIdentifier,
+              let num = Bundle.main.infoDictionary?["CFBundleVersion"] as? String else {
+            return "1"
+        }
+        return num
     }
 
     public static var repoSlug: String {

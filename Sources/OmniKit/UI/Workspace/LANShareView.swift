@@ -17,7 +17,7 @@ struct LANShareView: View {
             // Top bar
             HStack(spacing: 10) {
                 OmniActionButton(
-                    title: share.isRunning ? "停止局域网服务" : "开启扫码快传服务",
+                    title: share.isRunning ? appState.t("停止局域网服务", "Stop LAN Server") : appState.t("开启扫码快传服务", "Start QR Share Server"),
                     systemImage: share.isRunning ? "stop.circle.fill" : "antenna.radiowaves.left.and.right",
                     role: share.isRunning ? .destructive : .primary
                 ) {
@@ -28,7 +28,7 @@ struct LANShareView: View {
                 }
 
                 HStack(spacing: 5) {
-                    Text("端口")
+                    Text(appState.t("端口", "Port"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                     TextField("18900", text: $portText)
@@ -38,10 +38,10 @@ struct LANShareView: View {
                         .disabled(share.isRunning)
                 }
 
-                Toggle("允许手机传回 Mac", isOn: $bindableShare.allowUpload)
+                Toggle(appState.t("允许手机传回 Mac", "Allow Mobile Upload"), isOn: $bindableShare.allowUpload)
                     .font(.system(size: 12))
 
-                Toggle("4 位 PIN 码保护", isOn: $bindableShare.requirePIN)
+                Toggle(appState.t("4 位 PIN 码保护", "4-Digit PIN"), isOn: $bindableShare.requirePIN)
                     .font(.system(size: 12))
 
                 if share.requirePIN {

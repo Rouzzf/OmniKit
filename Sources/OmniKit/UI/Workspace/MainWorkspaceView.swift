@@ -50,27 +50,28 @@ struct MainWorkspaceView: View {
             ))
         }
 
+        let winBadge = appState.t("独立窗", "Window")
         let devItems: [(tool: StandaloneToolID, title: String, sub: String, icon: String, accentHex: String)] = [
-            (.devJSON, "JSON 格式化", "格式化、压缩、转义与校验", "curlybraces", "#00C7BE"),
-            (.devFormatConvert, "格式互转", "JSON ↔ YAML ↔ Properties", "doc.text.magnifyingglass", "#00C7BE"),
-            (.devTextInspector, "文本统计与命名", "字数统计、camelCase/snake_case", "textformat.abc", "#00C7BE"),
-            (.devJWT, "JWT 解码器", "Header / Payload 与时间 Claim", "key.viewfinder", "#6366F1"),
-            (.devHash, "Hash & 文件校验", "MD5/SHA/HMAC 与文件 Checksum", "number.square", "#6366F1"),
-            (.devGenerator, "UUID / NanoID / 密码", "批量生成 ID 与强密码强度评估", "die.face.5", "#6366F1"),
-            (.devChmod, "Unix 权限计算", "chmod rwx 与八进制权限双向换算", "lock.doc", "#6366F1"),
-            (.devTimestamp, "时间戳转换", "实时时钟、秒/毫秒与相对时间", "clock.arrow.2.circlepath", "#F59E0B"),
-            (.devCron, "Cron 解析", "解析规则与未来执行时间", "calendar.badge.clock", "#F59E0B"),
-            (.devNumberBase, "进制转换", "2 / 8 / 10 / 16 进制与 ASCII", "number", "#F59E0B"),
-            (.devSubnet, "CIDR 子网计算", "IPv4 网段、掩码与主机范围计算", "network.badge.shield.half.filled", "#06B6D4"),
-            (.devSQL, "SQL 格式化", "SQL 智能缩进排版与单行压缩", "cylinder.split.1x2", "#06B6D4"),
-            (.devRegex, "正则测试与替换", "常用预设、捕获组与替换输出", "asterisk.circle", "#06B6D4"),
-            (.devDiff, "文本 Diff", "行级差异对比与空白忽略", "square.split.2x1", "#06B6D4"),
-            (.devEncoder, "编码转换", "Base64 / URL / HTML 实体 / Unicode", "arrow.left.arrow.right.square", "#EC4899"),
-            (.devQRCode, "二维码生成/识别", "高清二维码与拖图离线解码", "qrcode", "#EC4899"),
-            (.devColorLab, "色阶实验室", "HEX/RGB/HSL 与 Tailwind 色板", "swatchpalette", "#EC4899"),
-            (.devMockData, "测试假数据", "姓名/手机/GB身份证/Luhn银行卡批量导出", "person.text.rectangle", "#10B981"),
-            (.devJSONPath, "JSONPath 查询", "结构化筛选提取嵌套 JSON 字段与节点", "curlybraces.square", "#00C7BE"),
-            (.devCertInspector, "SSL / PEM 证书", "检测网站 HTTPS 证书有效期与 SAN 域名", "lock.shield", "#6366F1")
+            (.devJSON, appState.t("JSON 格式化", "JSON Formatter"), appState.t("格式化、压缩、转义与校验", "Pretty-print, minify, escape & validate JSON"), "curlybraces", "#00C7BE"),
+            (.devFormatConvert, appState.t("格式互转", "Format Converter"), "JSON ↔ YAML ↔ Properties", "doc.text.magnifyingglass", "#00C7BE"),
+            (.devTextInspector, appState.t("文本统计与命名", "Text & Case Inspector"), appState.t("字数统计、camelCase/snake_case", "Word stats & camelCase/snake_case conversion"), "textformat.abc", "#00C7BE"),
+            (.devJWT, appState.t("JWT 解码器", "JWT Decoder"), appState.t("Header / Payload 与时间 Claim", "Inspect JWT Header, Payload & expiration claims"), "key.viewfinder", "#6366F1"),
+            (.devHash, appState.t("Hash & 文件校验", "Hash & Checksum"), appState.t("MD5/SHA/HMAC 与文件 Checksum", "Compute MD5/SHA/HMAC digests & file checksums"), "number.square", "#6366F1"),
+            (.devGenerator, appState.t("UUID / NanoID / 密码", "UUID / NanoID / Passwords"), appState.t("批量生成 ID 与强密码强度评估", "Bulk UUID/NanoID & strong password generator"), "die.face.5", "#6366F1"),
+            (.devChmod, appState.t("Unix 权限计算", "chmod Calculator"), appState.t("chmod rwx 与八进制权限双向换算", "Interactive rwx & octal permission converter"), "lock.doc", "#6366F1"),
+            (.devTimestamp, appState.t("时间戳转换", "Timestamp Converter"), appState.t("实时时钟、秒/毫秒与相对时间", "Live Unix epoch, ISO-8601 & relative timestamps"), "clock.arrow.2.circlepath", "#F59E0B"),
+            (.devCron, appState.t("Cron 解析", "Cron Parser"), appState.t("解析规则与未来执行时间", "Human-readable Cron rules & next trigger times"), "calendar.badge.clock", "#F59E0B"),
+            (.devNumberBase, appState.t("进制转换", "Base Converter"), appState.t("2 / 8 / 10 / 16 进制与 ASCII", "Binary, Octal, Decimal, Hex & ASCII lookup"), "number", "#F59E0B"),
+            (.devSubnet, appState.t("CIDR 子网计算", "CIDR Subnet"), appState.t("IPv4 网段、掩码与主机范围计算", "Calculate IPv4 netmask, broadcast & host ranges"), "network.badge.shield.half.filled", "#06B6D4"),
+            (.devSQL, appState.t("SQL 格式化", "SQL Formatter"), appState.t("SQL 智能缩进排版与单行压缩", "Pretty-format or compact SQL queries cleanly"), "cylinder.split.1x2", "#06B6D4"),
+            (.devRegex, appState.t("正则测试与替换", "Regex Tester"), appState.t("常用预设、捕获组与替换输出", "Live regex match groups, presets & replace"), "asterisk.circle", "#06B6D4"),
+            (.devDiff, appState.t("文本 Diff", "Text Diff"), appState.t("行级差异对比与空白忽略", "Line-by-line text comparison & diff stats"), "square.split.2x1", "#06B6D4"),
+            (.devEncoder, appState.t("编码转换", "Encoders"), appState.t("Base64 / URL / HTML 实体 / Unicode", "Encode & decode Base64, URL, HTML & Unicode"), "arrow.left.arrow.right.square", "#EC4899"),
+            (.devQRCode, appState.t("二维码生成/识别", "QR Code Studio"), appState.t("高清二维码与拖图离线解码", "Generate crisp QR codes & decode offline images"), "qrcode", "#EC4899"),
+            (.devColorLab, appState.t("色阶实验室", "Color Lab & WCAG"), appState.t("HEX/RGB/HSL 与 Tailwind 色板", "HEX/RGB/HSL shades & WCAG contrast ratios"), "swatchpalette", "#EC4899"),
+            (.devMockData, appState.t("测试假数据", "Mock Data"), appState.t("姓名/手机/GB身份证/Luhn银行卡批量导出", "Generate test names, IDs, phones & Luhn cards"), "person.text.rectangle", "#10B981"),
+            (.devJSONPath, appState.t("JSONPath 查询", "JSONPath Query"), appState.t("结构化筛选提取嵌套 JSON 字段与节点", "Filter and extract nested fields with JSONPath"), "curlybraces.square", "#00C7BE"),
+            (.devCertInspector, appState.t("SSL / PEM 证书", "SSL / PEM Inspector"), appState.t("检测网站 HTTPS 证书有效期与 SAN 域名", "Inspect TLS certificate expiry dates & SAN domains"), "lock.shield", "#6366F1")
         ]
 
         let devEnabled = appState.isEnabled(.devTools)
@@ -81,7 +82,7 @@ struct MainWorkspaceView: View {
                 subtitle: item.sub,
                 icon: item.icon,
                 accent: Color(hex: item.accentHex),
-                shortcut: "独立窗",
+                shortcut: winBadge,
                 category: .developer,
                 enabled: devEnabled,
                 action: {
@@ -94,8 +95,8 @@ struct MainWorkspaceView: View {
 
         tiles.append(HubToolTile(
             id: "hub_screen_ruler",
-            title: "屏幕像素标尺",
-            subtitle: "全屏十字准线、W×H 像素尺寸与比例测量",
+            title: appState.t("屏幕像素标尺", "Pixel Screen Ruler"),
+            subtitle: appState.t("全屏十字准线、W×H 像素尺寸与比例测量", "Full-screen crosshair & W×H pixel ruler"),
             icon: "ruler",
             accent: Color(hex: "#06B6D4"),
             shortcut: appState.hotkeyManager.displayLabel(for: .screenRuler),
@@ -110,8 +111,8 @@ struct MainWorkspaceView: View {
 
         tiles.append(HubToolTile(
             id: "hub_window_switcher",
-            title: "窗口级切换器 (AltTab)",
-            subtitle: "模糊检索并秒切任意应用的多开独立窗口",
+            title: appState.t("窗口级切换器 (AltTab)", "Window Switcher (AltTab)"),
+            subtitle: appState.t("模糊检索并秒切任意应用的多开独立窗口", "Fuzzy-search and focus any open app window"),
             icon: "rectangle.stack",
             accent: Color(hex: "#5E5CE6"),
             shortcut: appState.hotkeyManager.displayLabel(for: .windowSwitcher),
@@ -126,8 +127,8 @@ struct MainWorkspaceView: View {
 
         tiles.append(HubToolTile(
             id: "hub_shortcut_cheatsheet",
-            title: "App 快捷键速查 (KeyClu)",
-            subtitle: "实时扫描当前前台软件的全部菜单栏快捷键",
+            title: appState.t("App 快捷键速查 (KeyClu)", "Shortcut Cheatsheet (KeyClu)"),
+            subtitle: appState.t("实时扫描当前前台软件的全部菜单栏快捷键", "Inspect live menu-bar shortcuts of the active app"),
             icon: "command",
             accent: Color(hex: "#3B82F6"),
             shortcut: appState.hotkeyManager.displayLabel(for: .shortcutCheatsheet),
@@ -142,8 +143,8 @@ struct MainWorkspaceView: View {
 
         tiles.append(HubToolTile(
             id: "hub_keystroke_hud",
-            title: "屏幕按键回显 (KeyCastr)",
-            subtitle: "录屏与投屏演示时在屏幕底部实时浮现按键",
+            title: appState.t("屏幕按键回显 (KeyCastr)", "Keystroke HUD (KeyCastr)"),
+            subtitle: appState.t("录屏与投屏演示时在屏幕底部实时浮现按键", "Display live pressed keys while presenting or recording"),
             icon: "keyboard.badge.eye",
             accent: Color(hex: "#06B6D4"),
             shortcut: appState.hotkeyManager.displayLabel(for: .toggleKeystrokeHUD),
@@ -173,7 +174,7 @@ struct MainWorkspaceView: View {
         case .scratchpad: return appState.hotkeyManager.displayLabel(for: .scratchpad)
         case .focusTimer: return appState.hotkeyManager.displayLabel(for: .focusTimer)
         case .windowManager: return appState.shortcutLabel(for: .leftHalf) ?? fallback ?? "独立窗"
-        default: return fallback ?? "独立窗"
+        default: return fallback ?? appState.t("独立窗", "Window")
         }
     }
 
@@ -298,7 +299,8 @@ struct MainWorkspaceView: View {
                             HStack(spacing: 8) {
                                 Image(systemName: "magnifyingglass.circle.fill")
                                     .foregroundStyle(Color.accentColor)
-                                Text("在全局搜索中查找「\(searchQuery)」（应用与本地文件）")
+                                Text(appState.t("在全局搜索中查找「\(searchQuery)」（应用与本地文件）",
+                                            "Search \"\(searchQuery)\" globally (apps & files)"))
                                     .font(.system(size: 12.5, weight: .medium))
                                 Spacer()
                                 Image(systemName: "arrow.right")
@@ -315,7 +317,7 @@ struct MainWorkspaceView: View {
 
                     if searchQuery.isEmpty && selectedCategory == nil && !pinnedOrRecentTiles.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("置顶与最近使用")
+                            Text(appState.t("置顶与最近使用", "Pinned & Recent"))
                                 .font(OmniFont.secondaryMedium)
                                 .foregroundStyle(.secondary)
                             ScrollView(.horizontal, showsIndicators: false) {

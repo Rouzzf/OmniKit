@@ -26,12 +26,16 @@ struct InputPeripheralsView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 OmniSegmentedControl(
-                    options: [(0, "按应用切输入法"), (1, "外接鼠标滚轮"), (2, "文本缩写展开")],
+                    options: [
+                        (0, appState.t("按应用切输入法", "Per-App Input")),
+                        (1, appState.t("外接鼠标滚轮", "Mouse Scroll")),
+                        (2, appState.t("文本缩写展开", "Text Expander"))
+                    ],
                     selection: $selectedTab
                 )
                 Spacer()
                 if !appState.permissionManager.isGranted(.accessibility) {
-                    OmniActionButton(title: "前往授予辅助功能权限", systemImage: "hand.raised.fill", role: .secondary, height: 26) {
+                    OmniActionButton(title: appState.t("前往授予辅助功能权限", "Grant Accessibility"), systemImage: "hand.raised.fill", role: .secondary, height: 26) {
                         appState.permissionManager.request(.accessibility)
                     }
                 }
@@ -67,16 +71,16 @@ struct InputPeripheralsView: View {
         VStack(alignment: .leading, spacing: 12) {
             OmniCard(padding: 14) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle("切换应用时自动切换指定键盘输入法 (Input Source Pro)", isOn: svc.autoSwitchInputEnabled)
+                    Toggle(appState.t("切换应用时自动切换指定键盘输入法 (Input Source Pro)", "Auto-switch input source per active app"), isOn: svc.autoSwitchInputEnabled)
                         .font(.system(size: 13.5, weight: .semibold))
-                    Toggle("切换时在屏幕顶部轻量气泡提示当前输入法", isOn: svc.showSwitchToast)
+                    Toggle(appState.t("切换时在屏幕顶部轻量气泡提示当前输入法", "Show HUD banner on input switch"), isOn: svc.showSwitchToast)
                         .font(.system(size: 12))
                 }
             }
 
             OmniCard(padding: 14) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("新增应用输入法规则")
+                    Text(appState.t("新增应用输入法规则", "Add Per-App Input Rule"))
                         .font(.system(size: 13, weight: .semibold))
 
                     HStack(spacing: 10) {

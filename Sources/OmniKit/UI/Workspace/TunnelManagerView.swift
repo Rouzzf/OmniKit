@@ -41,25 +41,29 @@ struct TunnelManagerView: View {
             // Top Action Bar
             HStack(spacing: 10) {
                 OmniBadge(
-                    text: service.activeTunnelCount > 0 ? "\(service.activeTunnelCount) 条隧道运行中" : "全部未连接",
+                    text: service.activeTunnelCount > 0
+                        ? appState.t("\(service.activeTunnelCount) 条隧道运行中", "\(service.activeTunnelCount) Active")
+                        : appState.t("全部未连接", "All Disconnected"),
                     color: service.activeTunnelCount > 0 ? .green : .secondary,
                     showDot: service.activeTunnelCount > 0
                 )
 
                 Spacer()
 
-                OmniActionButton(title: "从 ~/.ssh/config 导入", systemImage: "square.and.arrow.down", role: .secondary) {
+                OmniActionButton(title: appState.t("从 ~/.ssh/config 导入", "Import ~/.ssh/config"), systemImage: "square.and.arrow.down", role: .secondary) {
                     let count = service.importFromSSHConfig()
                     ToastHUDController.shared.show(
-                        message: count > 0 ? "已导入 \(count) 个 SSH 主机配置" : "未发现新的 ~/.ssh/config 主机",
+                        message: count > 0
+                            ? appState.t("已导入 \(count) 个 SSH 主机配置", "Imported \(count) SSH hosts")
+                            : appState.t("未发现新的 ~/.ssh/config 主机", "No new hosts in ~/.ssh/config"),
                         symbol: "terminal",
                         accent: count > 0 ? .green : .secondary
                     )
                 }
 
-                OmniActionButton(title: "新建隧道", systemImage: "plus", role: .primary) {
+                OmniActionButton(title: appState.t("新建隧道", "New Tunnel"), systemImage: "plus", role: .primary) {
                     let newProfile = TunnelProfile(
-                        name: "新穿透方案 \(service.profiles.count + 1)",
+                        name: appState.t("新穿透方案 \(service.profiles.count + 1)", "Tunnel \(service.profiles.count + 1)"),
                         mode: .remoteForward,
                         localPort: appState.listeningPorts.first?.port ?? 3000,
                         remotePort: 8080
@@ -69,7 +73,7 @@ struct TunnelManagerView: View {
                 }
 
                 if service.activeTunnelCount > 0 {
-                    OmniActionButton(title: "全部停止", systemImage: "stop.fill", role: .destructive) {
+                    OmniActionButton(title: appState.t("全部停止", "Stop All"), systemImage: "stop.fill", role: .destructive) {
                         service.stopAll()
                     }
                 }
@@ -81,7 +85,7 @@ struct TunnelManagerView: View {
             HStack(spacing: 0) {
                 // Left Sidebar
                 VStack(spacing: 8) {
-                    OmniSearchField(placeholder: "搜索隧道名、主机或端口…", text: $query)
+                    OmniSearchField(placeholder: appState.t("搜索隧道名、主机或端口…", "Search tunnels, hosts, or ports…"), text: $query)
                         .padding(.horizontal, 12)
                         .padding(.top, 12)
 

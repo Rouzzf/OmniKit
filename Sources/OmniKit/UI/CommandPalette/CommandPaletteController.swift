@@ -50,6 +50,7 @@ final class CommandPaletteState {
     var clipboardPreviewText: String? = nil
     var appearanceMode: AppAppearanceMode = .system
     var appLanguage: AppLanguage = .system
+    var installedExtensions: [InstalledOmniExtension] = []
     var topRecentIDs: [String] = []
     var frecencyBoostProvider: ((String) -> Int)?
     var focusToken: Int = 0
@@ -296,6 +297,29 @@ final class CommandPaletteState {
             ))
         }
 
+        // Community Extensions trigger matching ("trigger argument")
+        if !trimmed.isEmpty {
+            let tokens = trimmed.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true).map(String.init)
+            let cmdToken = (tokens.first ?? "").lowercased()
+            let argValue = tokens.count > 1 ? tokens[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            for ext in installedExtensions where ext.isEnabled {
+                guard let trigger = ext.manifest.trigger?.lowercased(), !trigger.isEmpty else { continue }
+                if cmdToken == trigger || (!argValue.isEmpty && trigger.hasPrefix(cmdToken) && cmdToken.count >= 2) {
+                    let displayArg = argValue.isEmpty ? "" : " → \(argValue)"
+                    result.append(CommandAction(
+                        id: "live.ext.\(ext.id)",
+                        title: "\(ext.manifest.name)\(displayArg)",
+                        subtitle: ext.manifest.description,
+                        category: OmniL10n.tr("社区扩展", "Extensions", lang: appLanguage),
+                        sfSymbol: ext.manifest.sfSymbol ?? "puzzlepiece.extension.fill",
+                        shortcutLabel: trigger,
+                        keywords: ext.manifest.keywords + [trigger],
+                        payload: "ext:\(ext.id)::\(argValue)"
+                    ))
+                }
+            }
+        }
+
         // "pomo" / "focus" / "timer 15" quick Focus Timer trigger
         if lower == "pomo" || lower == "focus" || lower == "timer" || lower.hasPrefix("timer ") {
             let rest = lower.hasPrefix("timer ") ? String(lower.dropFirst(6)).trimmingCharacters(in: .whitespaces) : ""
@@ -349,6 +373,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         paletteState.selectedIndex = 0
         paletteState.appearanceMode = appState.appearanceMode
         paletteState.appLanguage = appState.appLanguage
+        paletteState.installedExtensions = appState.installedExtensions
         paletteState.topRecentIDs = appState.commandFrecencyStore.topIDs(limit: 5)
         paletteState.frecencyBoostProvider = { [weak store = appState.commandFrecencyStore] id in
             store?.frecencyBoost(for: id) ?? 0

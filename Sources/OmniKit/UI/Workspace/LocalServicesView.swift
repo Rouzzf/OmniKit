@@ -29,20 +29,24 @@ struct LocalServicesView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 OmniSegmentedControl(
-                    options: [(0, "全部 (\(services.count))"), (1, "Homebrew"), (2, "Docker 容器")],
+                    options: [
+                        (0, appState.t("全部 (\(services.count))", "All (\(services.count))")),
+                        (1, "Homebrew"),
+                        (2, appState.t("Docker 容器", "Docker"))
+                    ],
                     selection: $providerFilter
                 )
 
-                OmniSearchField(placeholder: "筛选服务名、镜像或端口…", text: $query)
+                OmniSearchField(placeholder: appState.t("筛选服务名、镜像或端口…", "Filter services, images, or ports…"), text: $query)
                     .frame(maxWidth: 260)
 
                 Spacer()
 
-                OmniBadge(text: hasBrew ? "Brew 就绪" : "未装 Brew", color: hasBrew ? .green : .secondary)
-                OmniBadge(text: hasDocker ? "Docker 就绪" : "未装 Docker", color: hasDocker ? .cyan : .secondary)
+                OmniBadge(text: hasBrew ? appState.t("Brew 就绪", "Brew Ready") : appState.t("未装 Brew", "No Brew"), color: hasBrew ? .green : .secondary)
+                OmniBadge(text: hasDocker ? appState.t("Docker 就绪", "Docker Ready") : appState.t("未装 Docker", "No Docker"), color: hasDocker ? .cyan : .secondary)
 
                 OmniActionButton(
-                    title: isLoading ? "扫描中…" : "刷新状态",
+                    title: isLoading ? appState.t("扫描中…", "Scanning…") : appState.t("刷新状态", "Refresh"),
                     systemImage: "arrow.clockwise",
                     role: .primary
                 ) {

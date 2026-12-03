@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var recordingWindow: NSWindow?
     @State private var recorderMonitor: Any?
     @State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
+    @State private var inspectedExtension: InstalledOmniExtension?
 
     private enum SettingsSection: Int, CaseIterable, Identifiable {
         case modules = 0
@@ -131,6 +132,36 @@ struct SettingsView: View {
         .onDisappear {
             stopRecording()
         }
+        .sheet(item: $inspectedExtension) { ext in
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: ext.manifest.sfSymbol ?? "puzzlepiece.extension.fill")
+                        .font(.title3)
+                        .foregroundStyle(.cyan)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ext.manifest.name)
+                            .font(.system(size: 15, weight: .bold))
+                        Text("v\(ext.manifest.version) · \(ext.manifest.author) · \(ext.manifest.entryScript)")
+                            .font(OmniFont.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    OmniActionButton(title: appState.t("关闭", "Close"), role: .secondary, height: 26) {
+                        inspectedExtension = nil
+                    }
+                }
+                ScrollView {
+                    Text(ext.scriptSourcePreview.isEmpty ? appState.t("(脚本为空)", "(Empty script)") : ext.scriptSourcePreview)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
+                }
+            }
+            .padding(16)
+            .frame(width: 560, height: 380)
+        }
     }
 
     private var modulesTab: some View {
@@ -139,15 +170,20 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("场景角色一键预设")
+                            Text(appState.t("场景角色一键预设", "Role-Based Presets"))
                                 .font(.system(size: 13.5, weight: .semibold))
-                            Text("按你的使用习惯一键配置模块开关、托盘 8 宫格快捷入口与菜单栏遥测指标")
+                            Text(appState.t("按你的使用习惯一键配置模块开关、托盘 8 宫格快捷入口与菜单栏遥测指标",
+                                            "Configure modules, popover bento grid, and menu bar sensors in one click"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                         if let active = appState.activeRolePreset {
-                            OmniBadge(text: "当前：\(active.title)", color: Color(hex: active.accentHex), showDot: true)
+                            OmniBadge(
+                                text: appState.t("当前：", "Active: ") + OmniL10n.presetTitle(active, lang: appState.appLanguage),
+                                color: Color(hex: active.accentHex),
+                                showDot: true
+                            )
                         }
                     }
 
@@ -187,7 +223,8 @@ struct SettingsView: View {
                 }
             }
 
-            Text("按需精细微调模块开关（停用模块的后台采样与快捷键立即释放；息屏睡眠时自动暂停轮询省电）")
+            Text(appState.t("按需精细微调模块开关（停用模块的后台采样与快捷键立即释放；息屏睡眠时自动暂停轮询省电）",
+                            "Fine-tune individual modules (disabled modules release pollers & hotkeys immediately; display sleep pauses polling)"))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
 
@@ -235,9 +272,10 @@ struct SettingsView: View {
             OmniCard(padding: 14) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("顶部菜单栏实时双行预览")
+                        Text(appState.t("顶部菜单栏实时双行预览", "Live Menu Bar Preview"))
                             .font(.system(size: 13.5, weight: .semibold))
-                        Text("下方开关改动将实时同步到顶部状态栏，固定槽位宽度避免数值跳动")
+                        Text(appState.t("下方开关改动将实时同步到顶部状态栏，固定槽位宽度避免数值跳动",
+                                        "Fixed-width dual-row slots prevent jitter as metrics update"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                     }
@@ -253,37 +291,38 @@ struct SettingsView: View {
 
             OmniCard {
                 VStack(alignment: .leading, spacing: 11) {
-                    Text("菜单栏遥测读数开关（固定槽位宽度防抖动）")
+                    Text(appState.t("菜单栏遥测读数开关（固定槽位宽度防抖动）", "Menu Bar Sensors"))
                         .font(.system(size: 13.5, weight: .semibold))
-                    Toggle("显示 CPU 使用率 (双行微排版)", isOn: $appState.showCPUInMenuBar)
-                    Toggle("显示 GPU 使用率", isOn: $appState.showGPUInMenuBar)
-                    Toggle("显示内存占用百分比", isOn: $appState.showMemoryInMenuBar)
-                    Toggle("显示实时网速 (↑上行 / ↓下行双行)", isOn: $appState.showNetInMenuBar)
-                    Toggle("显示磁盘 I/O 速率 (R / W 双行)", isOn: $appState.showDiskIOInMenuBar)
-                    Toggle("显示电池电量与充电状态", isOn: $appState.showBatteryInMenuBar)
-                    Toggle("在菜单栏显示下一场会议倒计时（60 分钟内）", isOn: $appState.showNextMeetingInMenuBar)
+                    Toggle(appState.t("显示 CPU 使用率 (双行微排版)", "Show CPU Usage"), isOn: $appState.showCPUInMenuBar)
+                    Toggle(appState.t("显示 GPU 使用率", "Show GPU Usage"), isOn: $appState.showGPUInMenuBar)
+                    Toggle(appState.t("显示内存占用百分比", "Show Memory Pressure"), isOn: $appState.showMemoryInMenuBar)
+                    Toggle(appState.t("显示实时网速 (↑上行 / ↓下行双行)", "Show Network Rate (↑/↓)"), isOn: $appState.showNetInMenuBar)
+                    Toggle(appState.t("显示磁盘 I/O 速率 (R / W 双行)", "Show Disk I/O (R/W)"), isOn: $appState.showDiskIOInMenuBar)
+                    Toggle(appState.t("显示电池电量与充电状态", "Show Battery & Charging"), isOn: $appState.showBatteryInMenuBar)
+                    Toggle(appState.t("在菜单栏显示下一场会议倒计时（60 分钟内）", "Show Next Meeting Countdown (Within 60m)"), isOn: $appState.showNextMeetingInMenuBar)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             OmniCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("菜单栏图标折叠收纳 (Ice / Hidden Bar)")
+                    Text(appState.t("菜单栏图标折叠收纳 (Ice / Hidden Bar)", "Menu Bar Icon Collapse (Ice / Hidden Bar)"))
                         .font(.system(size: 13.5, weight: .semibold))
-                    Toggle("在顶部菜单栏启用图标折叠收纳栏 (< |)", isOn: $appState.enableMenuBarCollapse)
-                    Text("开启后，按住 ⌘ 键拖动不常用的第三方菜单栏图标到「|」左侧，即可点击「<」一键折叠隐藏，拯救刘海屏空间。")
+                    Toggle(appState.t("在顶部菜单栏启用图标折叠收纳栏 (< |)", "Enable Collapsible Menu Bar Section (< |)"), isOn: $appState.enableMenuBarCollapse)
+                    Text(appState.t("开启后，按住 ⌘ 键拖动不常用的第三方菜单栏图标到「|」左侧，即可点击「<」一键折叠隐藏，拯救刘海屏空间。",
+                                    "Hold ⌘ and drag third-party status icons to the left of '|', then click '<' to fold them away."))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                     if appState.enableMenuBarCollapse {
                         HStack(spacing: 10) {
-                            OmniActionButton(title: "切换折叠/展开", systemImage: "menubar.rectangle", role: .secondary, height: 26) {
+                            OmniActionButton(title: appState.t("切换折叠/展开", "Toggle Collapse"), systemImage: "menubar.rectangle", role: .secondary, height: 26) {
                                 appState.onToggleMenuBarCollapse?()
                             }
-                            Text("自动重新隐藏:")
+                            Text(appState.t("自动重新隐藏:", "Auto-Rehide:"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                             OmniSegmentedControl(
-                                options: [(0, "关闭"), (8, "8 秒"), (15, "15 秒")],
+                                options: [(0, appState.t("关闭", "Off")), (8, appState.t("8 秒", "8s")), (15, appState.t("15 秒", "15s"))],
                                 selection: $appState.menuBarAutoRehideSeconds
                             )
                         }
@@ -296,14 +335,15 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("托盘弹窗 8 宫格快捷入口定制（当前已选 \(appState.popoverTileIDs.count)/8）")
+                            Text(appState.t("托盘弹窗 8 宫格快捷入口定制（当前已选 \(appState.popoverTileIDs.count)/8）",
+                                            "Popover Bento Grid (\(appState.popoverTileIDs.count)/8 selected)"))
                                 .font(.system(size: 13.5, weight: .semibold))
-                            Text("勾选最常用的工具固定在托盘弹窗主面板上")
+                            Text(appState.t("勾选最常用的工具固定在托盘弹窗主面板上", "Pin your favorite quick actions to the menu bar popover"))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        OmniActionButton(title: "恢复默认", role: .secondary, height: 24) {
+                        OmniActionButton(title: appState.t("恢复默认", "Reset"), role: .secondary, height: 24) {
                             appState.popoverTileIDs = PopoverTileID.defaultEight
                         }
                     }
@@ -318,7 +358,7 @@ struct SettingsView: View {
                                     Image(systemName: tile.sfSymbol)
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(Color(hex: tile.accentHex))
-                                    Text(tile.title)
+                                    Text(OmniL10n.tileTitle(tile, lang: appState.appLanguage))
                                         .font(.system(size: 12, weight: selected ? .semibold : .regular))
                                     Spacer(minLength: 0)
                                     if selected {
@@ -353,7 +393,7 @@ struct SettingsView: View {
                     Text(OmniL10n.tr("外观主题与界面语言", "Appearance & Language", lang: appState.appLanguage))
                         .font(OmniFont.cardTitle)
                     OmniSegmentedControl(
-                        options: AppAppearanceMode.allCases.map { ($0, $0.title) },
+                        options: AppAppearanceMode.allCases.map { ($0, OmniL10n.appearanceTitle($0.rawValue, lang: appState.appLanguage)) },
                         selection: $appState.appearanceMode
                     )
                     OmniSegmentedControl(
@@ -366,53 +406,54 @@ struct SettingsView: View {
 
             OmniCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("系统集成与交互习惯")
+                    Text(appState.t("系统集成与交互习惯", "System & Behavior"))
                         .font(.system(size: 13.5, weight: .semibold))
 
-                    Toggle("登录 macOS 时自动启动 OmniKit", isOn: Binding(
+                    Toggle(appState.t("登录 macOS 时自动启动 OmniKit", "Launch OmniKit at login"), isOn: Binding(
                         get: { launchAtLogin },
                         set: { newVal in setLaunchAtLogin(enabled: newVal) }
                     ))
 
-                    Toggle("拖拽文件左右晃动鼠标时自动呼出文件中转站", isOn: $appState.enableDropShelfShake)
+                    Toggle(appState.t("拖拽文件左右晃动鼠标时自动呼出文件中转站", "Shake mouse while dragging files to reveal Drop Shelf"), isOn: $appState.enableDropShelfShake)
 
-                    Toggle("小型转换面板（时间戳/进制/Cron/Hash）失去焦点时自动关闭", isOn: $appState.autoCloseQuickPanelsOnBlur)
+                    Toggle(appState.t("小型转换面板（时间戳/进制/Cron/Hash）失去焦点时自动关闭", "Auto-close quick converter panels on blur"), isOn: $appState.autoCloseQuickPanelsOnBlur)
 
-                    Toggle("所有独立工具窗默认置顶浮窗显示", isOn: $appState.defaultPanelsPinned)
+                    Toggle(appState.t("所有独立工具窗默认置顶浮窗显示", "Pin standalone tool windows by default"), isOn: $appState.defaultPanelsPinned)
 
-                    Toggle("选中文本后自动显示快捷「译」气泡", isOn: Binding(
+                    Toggle(appState.t("选中文本后自动显示快捷「译」气泡", "Show quick Translate badge on text selection"), isOn: Binding(
                         get: { appState.translationService.enableSelectionBadge },
                         set: { appState.translationService.enableSelectionBadge = $0 }
                     ))
 
-                    Toggle("按住 Option 悬停取词即时翻译", isOn: Binding(
+                    Toggle(appState.t("按住 Option 悬停取词即时翻译", "Option-hover instant translation"), isOn: Binding(
                         get: { appState.translationService.enableHoverTranslate },
                         set: { appState.translationService.enableHoverTranslate = $0 }
                     ))
 
-                    Toggle("不可划词 App 启用视觉 OCR 悬停兜底（需屏幕录制权限）", isOn: Binding(
+                    Toggle(appState.t("不可划词 App 启用视觉 OCR 悬停兜底（需屏幕录制权限）", "Visual OCR fallback on non-selectable text (requires Screen Recording)"), isOn: Binding(
                         get: { appState.translationService.enableVisualOCRHover },
                         set: { appState.translationService.enableVisualOCRHover = $0 }
                     ))
 
-                    Toggle("在程序坞 (Dock) 中显示应用图标", isOn: $appState.showDockIcon)
+                    Toggle(appState.t("在程序坞 (Dock) 中显示应用图标", "Show OmniKit icon in Dock"), isOn: $appState.showDockIcon)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             OmniCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("配置备份、云盘同步与换机迁移 (Schema v2)")
+                    Text(appState.t("配置备份、云盘同步与换机迁移 (Schema v2)", "Backup, Folder Sync & Migration (Schema v2)"))
                         .font(.system(size: 13.5, weight: .semibold))
-                    Text("完整包含模块开关、菜单栏指标、自定义快捷键、文本缩写规则、Hosts 方案、代码片段、便签与右键菜单")
+                    Text(appState.t("完整包含模块开关、菜单栏指标、自定义快捷键、文本缩写规则、Hosts 方案、代码片段、便签与右键菜单",
+                                    "Includes modules, menu bar items, shortcuts, text snippets, Hosts profiles, notes & Finder actions"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
 
                     HStack(spacing: 10) {
-                        OmniActionButton(title: "导出配置备份…", systemImage: "square.and.arrow.up", role: .primary, height: 28) {
+                        OmniActionButton(title: appState.t("导出配置备份…", "Export JSON…"), systemImage: "square.and.arrow.up", role: .primary, height: 28) {
                             exportConfigBackup()
                         }
-                        OmniActionButton(title: "导入配置恢复…", systemImage: "square.and.arrow.down", role: .secondary, height: 28) {
+                        OmniActionButton(title: appState.t("导入配置恢复…", "Import JSON…"), systemImage: "square.and.arrow.down", role: .secondary, height: 28) {
                             importConfigBackup()
                         }
                     }
@@ -423,27 +464,27 @@ struct SettingsView: View {
                         Image(systemName: "icloud.fill")
                             .foregroundStyle(.cyan)
                         Text(appState.syncDirectoryPath.isEmpty
-                             ? "未绑定 iCloud / 本地同步目录"
+                             ? appState.t("未绑定 iCloud / 本地同步目录", "No iCloud / local sync folder bound")
                              : appState.syncDirectoryPath)
                             .font(.system(size: 11.5, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer()
-                        OmniActionButton(title: "选择目录", role: .secondary, height: 24) {
+                        OmniActionButton(title: appState.t("选择目录", "Choose Folder"), role: .secondary, height: 24) {
                             chooseSyncFolder()
                         }
-                        OmniActionButton(title: "使用 iCloud", role: .secondary, height: 24) {
+                        OmniActionButton(title: appState.t("使用 iCloud", "Use iCloud"), role: .secondary, height: 24) {
                             appState.syncDirectoryPath = appState.resolvedDefaultICloudSyncURL().path
                         }
                     }
 
                     if !appState.syncDirectoryPath.isEmpty {
                         HStack(spacing: 8) {
-                            OmniActionButton(title: "保存到同步目录", systemImage: "icloud.and.arrow.up", role: .secondary, height: 26) {
+                            OmniActionButton(title: appState.t("保存到同步目录", "Save to Sync Folder"), systemImage: "icloud.and.arrow.up", role: .secondary, height: 26) {
                                 _ = appState.syncConfigToFolder()
                             }
-                            OmniActionButton(title: "从同步目录恢复", systemImage: "icloud.and.arrow.down", role: .secondary, height: 26) {
+                            OmniActionButton(title: appState.t("从同步目录恢复", "Restore from Sync Folder"), systemImage: "icloud.and.arrow.down", role: .secondary, height: 26) {
                                 _ = appState.pullConfigFromFolder()
                             }
                         }
@@ -455,14 +496,14 @@ struct SettingsView: View {
             OmniCard {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("版本与开源更新检查")
+                        Text(appState.t("版本与开源更新检查", "Version & GitHub Updates"))
                             .font(.system(size: 13.5, weight: .semibold))
                         Spacer()
                         OmniBadge(text: "v\(OmniKitMetadata.version) · MIT", color: .blue)
                     }
                     HStack(spacing: 10) {
                         OmniActionButton(
-                            title: appState.isCheckingUpdates ? "检查中…" : "检查 GitHub 新版本",
+                            title: appState.isCheckingUpdates ? appState.t("检查中…", "Checking…") : appState.t("检查 GitHub 新版本", "Check for Updates"),
                             systemImage: "arrow.triangle.2.circlepath",
                             role: .secondary,
                             height: 28
@@ -476,11 +517,11 @@ struct SettingsView: View {
                         }
                         if let info = appState.latestUpdateInfo {
                             if info.isUpdateAvailable {
-                                OmniActionButton(title: "下载 v\(info.latestVersion)", systemImage: "arrow.down.circle.fill", role: .primary, height: 28) {
+                                OmniActionButton(title: appState.t("下载 v\(info.latestVersion)", "Download v\(info.latestVersion)"), systemImage: "arrow.down.circle.fill", role: .primary, height: 28) {
                                     NSWorkspace.shared.open(info.dmgDownloadURL ?? info.htmlURL)
                                 }
                             } else {
-                                OmniBadge(text: "已是最新 v\(info.currentVersion)", color: .green, showDot: true)
+                                OmniBadge(text: appState.t("已是最新 v\(info.currentVersion)", "Up to date v\(info.currentVersion)"), color: .green, showDot: true)
                             }
                         } else if let err = appState.updateCheckError {
                             Text(err)
@@ -496,36 +537,119 @@ struct SettingsView: View {
             OmniCard {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("自定义脚本指令扩展 (⌥Space)")
+                        Text(appState.t("社区扩展插件 (omnikit-extension.json)", "Community Extensions (omnikit-extension.json)"))
                             .font(.system(size: 13.5, weight: .semibold))
                         Spacer()
-                        OmniBadge(text: "已加载 \(appState.customScripts.count) 个脚本", color: .cyan, showDot: true)
+                        OmniBadge(
+                            text: appState.t("已安装 \(appState.installedExtensions.count) 个扩展", "\(appState.installedExtensions.count) installed"),
+                            color: .purple,
+                            showDot: true
+                        )
                     }
-                    Text("将 .sh / .zsh / .py / .rb 脚本放入 Scripts 目录，支持通过 # @title: 注解自动注册到命令面板")
+                    Text(appState.t("每个扩展均为独立文件夹，执行前可随时查看源码；可在 ⌥Space 中直接输入触发词 + 参数运行。",
+                                    "Each extension lives in an inspectable folder; run with `trigger arg` inside ⌥Space."))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
 
+                    ForEach(appState.installedExtensions) { ext in
+                        HStack(spacing: 8) {
+                            Image(systemName: ext.manifest.sfSymbol ?? "puzzlepiece.extension.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.cyan)
+                                .frame(width: 20)
+                            VStack(alignment: .leading, spacing: 1.5) {
+                                HStack(spacing: 6) {
+                                    Text(ext.manifest.name)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    if let trig = ext.manifest.trigger, !trig.isEmpty {
+                                        ShortcutBadge(text: trig)
+                                    }
+                                    Text("v\(ext.manifest.version)")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                Text(ext.manifest.description)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            OmniActionButton(title: appState.t("源码", "Source"), role: .secondary, height: 22) {
+                                inspectedExtension = ext
+                            }
+                            OmniActionButton(title: appState.t("运行", "Run"), role: .secondary, height: 22) {
+                                appState.runExtension(id: ext.id)
+                            }
+                            Toggle("", isOn: Binding(
+                                get: { ext.isEnabled },
+                                set: { _ in appState.toggleExtension(id: ext.id) }
+                            ))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            Button {
+                                appState.uninstallExtension(id: ext.id)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help(appState.t("卸载此扩展", "Uninstall extension"))
+                        }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
+                    }
+
+                    HStack(spacing: 8) {
+                        OmniActionButton(title: appState.t("安装扩展目录…", "Install Extension Folder…"), systemImage: "plus.circle", role: .primary, height: 26) {
+                            installExtensionFolder()
+                        }
+                        OmniActionButton(title: appState.t("扩展目录", "Extensions Folder"), systemImage: "folder", role: .secondary, height: 26) {
+                            try? FileManager.default.createDirectory(at: appState.extensionsDirectory, withIntermediateDirectories: true)
+                            NSWorkspace.shared.activateFileViewerSelecting([appState.extensionsDirectory])
+                        }
+                        OmniActionButton(title: appState.t("重新扫描", "Rescan"), systemImage: "arrow.clockwise", role: .secondary, height: 26) {
+                            appState.reloadExtensions()
+                            ToastHUDController.shared.show(
+                                message: appState.t("已加载 \(appState.installedExtensions.count) 个扩展", "Loaded \(appState.installedExtensions.count) extensions"),
+                                symbol: "puzzlepiece.extension.fill",
+                                accent: .purple
+                            )
+                        }
+                    }
+
+                    Divider().opacity(0.45)
+
                     HStack(spacing: 10) {
-                        OmniActionButton(title: "打开脚本目录", systemImage: "folder", role: .secondary, height: 28) {
+                        Text(appState.t("自定义单文件脚本 (\(appState.customScripts.count))", "Scripts (\(appState.customScripts.count))"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        OmniActionButton(title: appState.t("脚本目录", "Scripts Folder"), systemImage: "terminal", role: .secondary, height: 26) {
                             try? FileManager.default.createDirectory(at: appState.scriptsDirectory, withIntermediateDirectories: true)
                             NSWorkspace.shared.activateFileViewerSelecting([appState.scriptsDirectory])
                         }
-                        OmniActionButton(title: "重新扫描脚本", systemImage: "arrow.clockwise", role: .secondary, height: 28) {
+                        OmniActionButton(title: appState.t("重扫脚本", "Rescan Scripts"), systemImage: "arrow.clockwise", role: .secondary, height: 26) {
                             appState.reloadCustomScripts()
-                            ToastHUDController.shared.show(
-                                message: "已扫描加载 \(appState.customScripts.count) 个自定义脚本",
-                                symbol: "terminal",
-                                accent: .green
-                            )
                         }
                         Spacer()
-                        OmniActionButton(title: "重新打开欢迎引导", systemImage: "sparkles", role: .secondary, height: 28) {
+                        OmniActionButton(title: appState.t("重新打开欢迎引导", "Reopen Welcome Guide"), systemImage: "sparkles", role: .secondary, height: 26) {
                             appState.onShowOnboarding?()
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+    }
+
+    private func installExtensionFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.prompt = appState.t("安装扩展", "Install Extension")
+        if panel.runModal() == .OK, let url = panel.url {
+            _ = appState.installExtension(from: url)
         }
     }
 
@@ -574,11 +698,12 @@ struct SettingsView: View {
     private var shortcutsTab: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("点击快捷键徽章后按下新组合键（必须包含 ⌘ / ⌥ / ⌃），按 Esc 取消录制")
+                Text(appState.t("点击快捷键徽章后按下新组合键（必须包含 ⌘ / ⌥ / ⌃），按 Esc 取消录制",
+                                "Click any shortcut badge and press a new combo (⌘/⌥/⌃ required), or Esc to cancel"))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                 Spacer()
-                OmniActionButton(title: "恢复默认快捷键", systemImage: "arrow.counterclockwise", role: .secondary, height: 26) {
+                OmniActionButton(title: appState.t("恢复默认快捷键", "Reset All Shortcuts"), systemImage: "arrow.counterclockwise", role: .secondary, height: 26) {
                     stopRecording()
                     appState.hotkeyManager.resetAllToDefaults { appState.isEnabled($0) }
                     ToastHUDController.shared.show(message: "已恢复全部默认快捷键", symbol: "keyboard", accent: .blue)
@@ -595,7 +720,7 @@ struct SettingsView: View {
                             .foregroundStyle(isHotkeyDisabled ? .secondary : .primary)
                         Spacer()
                         if let mod = action.requiredModule, !appState.isEnabled(mod) {
-                            OmniBadge(text: "模块已停用", color: .secondary)
+                            OmniBadge(text: appState.t("模块已停用", "Module Off"), color: .secondary)
                         }
                         Button {
                             if isRecording {
@@ -632,11 +757,11 @@ struct SettingsView: View {
     private var permissionsTab: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("仅在使用截图/窗口分屏/自动粘贴时才需要以下 macOS 系统授权：")
+                Text(appState.t("仅在使用截图/窗口分屏/日历等能力时才需对应系统权限：", "Permissions are only requested when using matching features:"))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                 Spacer()
-                OmniActionButton(title: "刷新权限状态", systemImage: "arrow.clockwise", role: .secondary, height: 26) {
+                OmniActionButton(title: appState.t("刷新权限状态", "Refresh"), systemImage: "arrow.clockwise", role: .secondary, height: 26) {
                     appState.permissionManager.refresh()
                 }
             }
@@ -667,7 +792,7 @@ struct SettingsView: View {
                         Spacer()
 
                         OmniActionButton(
-                            title: granted ? "打开系统设置" : "请求授权",
+                            title: granted ? appState.t("打开系统设置", "Open Settings") : appState.t("请求授权", "Request Access"),
                             role: granted ? .secondary : .primary,
                             height: 28
                         ) {
@@ -684,16 +809,17 @@ struct SettingsView: View {
                         .foregroundStyle(Color.accentColor)
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("系统诊断与问题反馈")
+                        Text(appState.t("系统诊断与问题反馈", "Diagnostics & Bug Reports"))
                             .font(.system(size: 14, weight: .semibold))
-                        Text("一键复制当前系统版本、硬件遥测、权限状态与活跃模块清单，方便测试排查或提交 Issue")
+                        Text(appState.t("一键复制当前系统版本、硬件遥测、权限状态与活跃模块清单，方便测试排查或提交 Issue",
+                                        "Copy OS, hardware, permission status, and active modules as Markdown for GitHub Issues"))
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                     }
 
                     Spacer()
 
-                    OmniActionButton(title: "复制诊断报告", systemImage: "doc.on.clipboard", role: .secondary, height: 28) {
+                    OmniActionButton(title: appState.t("复制诊断报告", "Copy Diagnostics"), systemImage: "doc.on.clipboard", role: .secondary, height: 28) {
                         copyDiagnosticsReport()
                     }
                 }

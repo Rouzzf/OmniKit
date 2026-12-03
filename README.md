@@ -138,18 +138,25 @@ On first launch (or anytime in **Settings -> Modules & Presets**), choose a pres
 
 ## Installation
 
-### Option 1: Download DMG (macOS 14.0+ Sonoma / Sequoia)
+### Option 1: Homebrew Cask or DMG (macOS 14.0+ Sonoma / Sequoia, $0 Open-Source Builds)
 
-1. Download the latest `OmniKit-v*-universal.dmg` from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases).
-2. Open the `.dmg` and drag **OmniKit.app** into **Applications**.
-3. **Important (First Launch Gatekeeper Note)**: Because OmniKit is currently signed with an ad-hoc signature rather than a paid Apple Developer ID certificate, macOS Gatekeeper may warn that the app cannot be verified. Run once in Terminal after copying to Applications:
+Install from the bundled Cask or download `OmniKit-v*-universal.dmg` from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases):
+
+```bash
+# Install directly from the Cask in this repository / release assets
+brew install --cask --no-quarantine ./Casks/omnikit.rb
+```
+
+Or install manually from the universal DMG:
+1. Open `OmniKit-v*-universal.dmg` and drag **OmniKit.app** into **Applications**.
+2. **Important (First Launch Gatekeeper Note — No Paid Apple Developer ID Required)**: Because open-source release builds are ad-hoc signed ($0 cost), macOS Gatekeeper may warn on first launch. Use `--no-quarantine` with Homebrew or run once in Terminal:
 
 ```bash
 xattr -cr /Applications/OmniKit.app
 open /Applications/OmniKit.app
 ```
 
-> **Tip**: Because ad-hoc builds use a local signature, if you rebuild from source and replace the `.app`, macOS may ask you to re-grant Screen Recording or Accessibility permissions.
+> **Preserve Permissions Across Local Source Rebuilds ($0 Cost)**: Run `bash scripts/setup_local_codesign.sh` once to create a self-signed `"OmniKit Local Dev"` certificate in your login keychain. Future runs of `bash scripts/build_app.sh` automatically sign with it so macOS keeps Screen Recording and Accessibility grants intact without a paid Apple Developer account.
 
 ### Option 2: Build from Source
 
@@ -158,6 +165,9 @@ Requires **macOS 14.0+** and **Xcode / Swift 5.10+ Command Line Tools**:
 ```bash
 git clone https://github.com/Rouzzf/OmniKit.git
 cd OmniKit
+
+# Optional once: create a free local self-signed Code Signing cert to preserve TCC permissions
+bash scripts/setup_local_codesign.sh
 
 # Run unit tests
 swift test
@@ -174,21 +184,36 @@ open build/OmniKit.app
 
 ---
 
+## Community Command Palette Extensions (`omnikit-extension.json`)
+
+Extend `⌥ Space` with lightweight Bash or Python scripts placed in `~/Library/Application Support/OmniKit/Extensions/<id>/` — zero Xcode rebuilds required. Three starter examples are included in [`examples/extensions/`](examples/extensions/):
+
+- `git-repo-pulse` (`gpulse`) — inspect branch, dirty file count, and recent commits
+- `port-health-check` (`probe`) — probe `127.0.0.1:<port>` & inspect owning `lsof` process
+- `url-slugify` (`slug`) — convert text to a clean kebab-case URL slug and copy to clipboard
+
+See [**docs/EXTENSIONS.md**](docs/EXTENSIONS.md) for the full manifest schema and security rules.
+
+---
+
 ## Architecture
 
 ```text
 OmniKit/
 ├── Package.swift                 # Zero third-party SwiftPM dependencies
+├── Casks/omnikit.rb              # Homebrew Cask formula (auto-updated in Releases)
 ├── Sources/
 │   ├── OmniKitCore/              # Pure headless engines, parsers & models (100% unit-testable)
-│   │   ├── Engines/              # Telemetry, Calendar/Lunar, L10n, Frecency, Proxy, Backup v2, Updater...
+│   │   ├── Engines/              # Telemetry, Calendar/Lunar, L10n, Extensions, Proxy, Backup v2...
 │   │   └── Models/               # AppMetadata, ModuleID, RolePresets, Config schemas
 │   └── OmniKit/                  # macOS SwiftUI + AppKit application layer
 │       ├── App/                  # AppDelegate (single-instance), AppState (sleep/wake), Hotkeys, MenuBar
 │       ├── Services/             # ScreenRecorder, MeetingReminder, Clipboard, Proxy, Tunnels, Privacy...
 │       └── UI/                   # Popover, Command Palette, Onboarding, Mini Calendar, 56 Tool Views
 ├── Tests/OmniKitTests/           # XCTest unit suite covering OmniKitCore engines
-└── scripts/                      # build_app.sh (--universal), build_dmg.sh, generate_icon.swift
+├── examples/extensions/          # Community omnikit-extension.json starter extensions
+├── docs/EXTENSIONS.md            # Community extension manifest specification
+└── scripts/                      # build_app.sh (--universal), build_dmg.sh, setup_local_codesign.sh, update_cask.sh
 ```
 
 ---
@@ -196,11 +221,11 @@ OmniKit/
 ## Roadmap
 
 - [x] **v1.0.0**: 56 pure-native tools, 4 role presets, runtime ZH/EN UI, Frecency command palette, streaming MP4/GIF recorder, Lunar + 1-click meeting calendar, sleep low-power guards, Schema v2 backup/sync, GitHub CI & Universal DMG releases.
-- [ ] **v1.1.0**:
-  - [ ] Homebrew Cask distribution (`brew install --cask omnikit`)
-  - [ ] Optional Apple Developer ID signing & notarization (preserve permissions seamlessly across updates)
-  - [ ] Complete localization coverage inside every developer sub-tool body
-  - [ ] Plugin/extension manifest format for community Command Palette workflows
+- [x] **v1.1.0**:
+  - [x] Homebrew Cask distribution (`Casks/omnikit.rb` & auto-updated SHA-256 on Release)
+  - [x] Zero-cost (`$0`) persistent local self-signed signing helper (`scripts/setup_local_codesign.sh`) — optional paid Apple Developer ID remains supported via `OMNIKIT_CODESIGN_IDENTITY`
+  - [x] Expanded runtime English / Chinese bilingual UI coverage across Hub, Popover, Settings, Calendar, Recorder & main workspace toolbars
+  - [x] Community Command Palette extension manifest spec (`omnikit-extension.json`), 3 examples, inline `trigger arg`, and floating result HUD (`docs/EXTENSIONS.md`)
 
 ---
 

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release version tag (e.g. v1.0.0)"
+        description: "Release version tag (e.g. v1.1.0)"
         required: true
-        default: "v1.0.0"
+        default: "v1.1.0"
 
 permissions:
   contents: write
@@ -43,16 +43,18 @@ jobs:
           codesign --verify --deep --strict build/OmniKit.app
           build/OmniKit.app/Contents/MacOS/OmniKit --smoke-test
 
-      - name: Package DMG & compute SHA-256
+      - name: Package DMG, compute SHA-256 & update Homebrew Cask
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           DMG_NAME: OmniKit-${{ steps.meta.outputs.tag }}-universal.dmg
           SKIP_DMG_STYLING: "1"
         run: |
           bash scripts/build_dmg.sh --skip-build
-          cd build
-          shasum -a 256 "OmniKit-${{ steps.meta.outputs.tag }}-universal.dmg" > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          DMG_SHA256="$(shasum -a 256 "build/${DMG_NAME}" | awk '{print $1}')"
+          (cd build && shasum -a 256 "${DMG_NAME}" > SHA256SUMS.txt)
+          cat build/SHA256SUMS.txt
+          bash scripts/update_cask.sh "${{ steps.meta.outputs.version }}" "$DMG_SHA256"
+          cp Casks/omnikit.rb build/omnikit.rb
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -63,3 +65,4 @@ jobs:
           files: |
             build/OmniKit-${{ steps.meta.outputs.tag }}-universal.dmg
             build/SHA256SUMS.txt
+            build/omnikit.rb

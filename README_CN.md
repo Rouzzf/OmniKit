@@ -129,18 +129,25 @@
 
 ## 安装指南
 
-### 方式一：直接下载 DMG 安装（推荐，macOS 14.0+）
+### 方式一：Homebrew Cask 或下载 DMG（零付费开发者账号 · macOS 14.0+）
 
-1. 前往 [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases) 下载最新 `OmniKit-v*-universal.dmg`（同时支持 Apple Silicon 与 Intel 芯片）。
-2. 双击打开 DMG，将 **OmniKit.app** 拖入 **Applications（应用程序）** 文件夹。
-3. **首次打开重要提示（Gatekeeper）**：开源构建当前采用本地 Ad-hoc 签名（暂未购买付费 Apple Developer 公证证书），首次打开如提示“无法验证开发者 / 已损坏”，请将应用拖入「应用程序」后在终端执行一次：
+可通过仓库 / Release 自带的 Cask 一键安装，或从 [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases) 下载 `OmniKit-v*-universal.dmg`（同时支持 Apple Silicon 与 Intel 芯片）：
+
+```bash
+# 通过仓库内 Cask 安装（建议带上 --no-quarantine 跳过 Gatekeeper 隔离标记）
+brew install --cask --no-quarantine ./Casks/omnikit.rb
+```
+
+或手动下载 DMG 安装：
+1. 双击打开 `OmniKit-v*-universal.dmg`，将 **OmniKit.app** 拖入 **Applications（应用程序）** 文件夹。
+2. **首次打开重要提示（$0 开源签名说明）**：因为本项目开源构建未强制依赖每年 \$99 美元的付费 Apple Developer 证书，Release 包默认使用免费 Ad-hoc 签名；首次打开若提示“无法验证开发者 / 已损坏”，只需执行一次清除隔离标记即可正常使用：
 
 ```bash
 xattr -cr /Applications/OmniKit.app
 open /Applications/OmniKit.app
 ```
 
-> **提示**：由于开源本地编译为临时签名，更新重装后若系统提示重新授予屏幕录制或辅助功能权限属于 macOS 正常安全机制。
+> **源码重编免重授权限秘籍（$0 成本）**：在本地开发或源码重编前，只需运行一次 `bash scripts/setup_local_codesign.sh` 在登录钥匙串创建本地自签名代码签名证书（`"OmniKit Local Dev"`）；之后每次 `bash scripts/build_app.sh` 会自动复用该证书签名，覆盖安装也不会丢失“屏幕录制 / 辅助功能”系统授权。
 
 ### 方式二：源码本地编译
 
@@ -149,6 +156,9 @@ open /Applications/OmniKit.app
 ```bash
 git clone https://github.com/Rouzzf/OmniKit.git
 cd OmniKit
+
+# （可选，首次运行）创建免费本地代码签名证书，避免重编丢失权限
+bash scripts/setup_local_codesign.sh
 
 # 运行全量单元测试
 swift test
@@ -165,21 +175,36 @@ open build/OmniKit.app
 
 ---
 
+## 社区命令面板扩展（`omnikit-extension.json`）
+
+无需重编 Xcode，即可使用 Shell / Python 脚本扩展 `⌥ Space` 命令面板（目录位于 `~/Library/Application Support/OmniKit/Extensions/<id>/`）。仓库 [`examples/extensions/`](examples/extensions/) 已内置 3 个开箱示例：
+
+- `git-repo-pulse`（触发词 `gpulse`）— 一键查看本地 Git 仓库分支、变更与最近提交
+- `port-health-check`（触发词 `probe`）— 探测本机 TCP 端口与 `lsof` 占用进程
+- `url-slugify`（触发词 `slug`）— 将任意文本转成小写短横线 URL Slug 并自动复制
+
+完整清单规范与安全说明请参阅 [**docs/EXTENSIONS.md**](docs/EXTENSIONS.md)。
+
+---
+
 ## 项目架构
 
 ```text
 OmniKit/
 ├── Package.swift                 # 零第三方 SwiftPM 依赖
+├── Casks/omnikit.rb              # Homebrew Cask 安装配方（Release CI 自动更新）
 ├── Sources/
 │   ├── OmniKitCore/              # 纯无头核心引擎、解析器与模型（100% 可单元测试）
-│   │   ├── Engines/              # 遥测、农历/日历、双语 L10n、Frecency、抓包、备份 v2、更新检查…
+│   │   ├── Engines/              # 遥测、农历/日历、双语 L10n、扩展引擎、抓包、备份 v2…
 │   │   └── Models/               # AppMetadata、ModuleID、RolePresets、配置结构
 │   └── OmniKit/                  # macOS SwiftUI + AppKit 交互应用层
 │       ├── App/                  # AppDelegate（单实例）、AppState（休眠管理）、快捷键、菜单栏
 │       ├── Services/             # 流式录屏、会前提醒、剪贴板、抓包、隧道、隐私守卫…
 │       └── UI/                   # 托盘弹窗、命令面板、引导向导、极简日历及 56 项工具视图
 ├── Tests/OmniKitTests/           # OmniKitCore 单元测试套件
-└── scripts/                      # build_app.sh (--universal)、build_dmg.sh、图标生成脚本
+├── examples/extensions/          # 社区 omnikit-extension.json 示例扩展
+├── docs/EXTENSIONS.md            # 社区扩展开发与清单规范文档
+└── scripts/                      # build_app.sh、build_dmg.sh、setup_local_codesign.sh、update_cask.sh
 ```
 
 ---
@@ -187,11 +212,11 @@ OmniKit/
 ## Roadmap
 
 - [x] **v1.0.0**：56 项纯原生能力、4 套角色预设、实时中英双语切换、Frecency 命令记忆、流式内录 MP4/GIF 录屏、农历与一键入会日历、休眠低功耗防护、Schema v2 备份与 iCloud 目录同步、GitHub CI 与 Universal `.dmg` 自动发版。
-- [ ] **v1.1.0**：
-  - [ ] Homebrew Cask 一键安装（`brew install --cask omnikit`）
-  - [ ] 引入签名证书与 Apple 公证流程（版本升级免重授系统权限）
-  - [ ] 开发者子工具内部文案全量英文精细化覆盖
-  - [ ] 命令面板自定义扩展插件清单规范
+- [x] **v1.1.0**：
+  - [x] Homebrew Cask 配方支持（`Casks/omnikit.rb` + Release 工作流自动写入 SHA-256）
+  - [x] **零成本（$0）** 本地持久自签名助手（`scripts/setup_local_codesign.sh`），兼顾通过 `OMNIKIT_CODESIGN_IDENTITY` 接入可选 Developer ID
+  - [x] 深度中英双语覆盖（Hub、托盘弹窗、设置页 5 大标签、日历倒计时、录屏、主要工具顶部栏）
+  - [x] 社区命令面板扩展清单规范（`omnikit-extension.json` + 3 个可运行示例 + `trigger arg` 触发 + 悬浮预览卡片 + 源码查看器）
 
 ---
 

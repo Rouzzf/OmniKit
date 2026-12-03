@@ -171,15 +171,15 @@ struct TrafficMonitorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    OmniBadge(text: "实时网速监控 · 1.5s 刷新", color: .green, showDot: true)
+                    OmniBadge(text: appState.t("实时网速监控 · 1.5s 刷新", "Live Traffic · 1.5s"), color: .green, showDot: true)
                     Spacer()
 
-                    OmniActionButton(title: "刷新进程与端口", systemImage: "arrow.clockwise", role: .secondary, height: 28) {
+                    OmniActionButton(title: appState.t("刷新进程与端口", "Refresh"), systemImage: "arrow.clockwise", role: .secondary, height: 28) {
                         appState.refreshProcessTopLists()
                         Task { await traffic.refreshProcessesAndConnections() }
                     }
 
-                    OmniActionButton(title: "重置统计", systemImage: "gobackward", role: .secondary, height: 28) {
+                    OmniActionButton(title: appState.t("重置统计", "Reset Stats"), systemImage: "gobackward", role: .secondary, height: 28) {
                         traffic.resetSession()
                     }
                 }

@@ -18,7 +18,7 @@ for arg in "$@"; do
   esac
 done
 
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-1.1.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 
 echo "==> Building OmniKit ($CONFIG, universal=$UNIVERSAL, version=$VERSION ($BUILD_NUMBER))..."
@@ -95,7 +95,41 @@ cat > "$CONTENTS_DIR/Info.plist" << EOF
 </plist>
 EOF
 
-echo "==> Ad-hoc code signing..."
-codesign --force --deep --sign - "$APP_DIR"
+LOCAL_CERT_NAME="${OMNIKIT_LOCAL_CERT_NAME:-OmniKit Local Dev}"
+SIGN_IDENTITY="${OMNIKIT_CODESIGN_IDENTITY:-}"
+
+if [[ -z "$SIGN_IDENTITY" ]] && [[ "${CI:-}" != "true" ]] && command -v security >/dev/null 2>&1; then
+  SIGN_IDENTITY="$(
+    security find-identity -v -p codesigning 2>/dev/null \
+      | awk -F'"' '/Developer ID Application:/ { print $2; exit }'
+  )"
+  if [[ -z "$SIGN_IDENTITY" ]]; then
+    SIGN_IDENTITY="$(
+      security find-identity -v -p codesigning 2>/dev/null \
+        | awk -F'"' '/Apple Development:/ { print $2; exit }'
+    )"
+  fi
+  if [[ -z "$SIGN_IDENTITY" ]]; then
+    SIGN_IDENTITY="$(
+      security find-identity -v -p codesigning 2>/dev/null \
+        | grep -F "\"$LOCAL_CERT_NAME\"" \
+        | awk -F'"' '{ print $2; exit }' \
+        || true
+    )"
+  fi
+fi
+
+if [[ -n "$SIGN_IDENTITY" ]] && [[ "$SIGN_IDENTITY" != "-" ]]; then
+  if [[ "$SIGN_IDENTITY" == *"Developer ID Application"* ]]; then
+    echo "==> Code signing with Developer ID ($SIGN_IDENTITY, hardened runtime)..."
+    codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_DIR"
+  else
+    echo "==> Code signing with local certificate ($SIGN_IDENTITY)..."
+    codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_DIR"
+  fi
+else
+  echo "==> Ad-hoc code signing (tip: run bash scripts/setup_local_codesign.sh once to keep macOS TCC permissions across local rebuilds)..."
+  codesign --force --deep --sign - "$APP_DIR"
+fi
 
 echo "==> Done: $APP_DIR"

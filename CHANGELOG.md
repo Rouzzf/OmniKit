@@ -5,6 +5,14 @@ All notable changes to **OmniKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-04
+
+### Added
+- **Homebrew Cask Distribution (`Casks/omnikit.rb`)**: Added local & release-ready Cask formula alongside `scripts/update_cask.sh`; GitHub Releases workflow now auto-computes universal DMG SHA-256 and attaches `omnikit.rb` cleanly.
+- **Zero-Cost (`$0`) Persistent Local Code Signing (`scripts/setup_local_codesign.sh`)**: Generates a 10-year self-signed `"OmniKit Local Dev"` Code Signing certificate in the login keychain; `scripts/build_app.sh` automatically signs local builds with it (while CI cleanly uses ad-hoc signing with zero paid Apple Developer secrets) so macOS preserves Screen Recording and Accessibility permissions across local rebuilds.
+- **Community Command Palette Extensions (`omnikit-extension.json`)**: Added `ExtensionManifestEngine`, 3 runnable example extensions (`git-repo-pulse` / `gpulse`, `port-health-check` / `probe`, `url-slugify` / `slug`) under `examples/extensions/`, developer guide [`docs/EXTENSIONS.md`](docs/EXTENSIONS.md), inline `trigger <arg>` execution in `⌥ Space`, floating result HUD (`ExtensionResultPanelController`), and a Settings Extension Manager with raw script inspection before enabling.
+- **Expanded Bilingual UI Coverage (ZH / EN)**: Extended runtime Chinese/English switching across Hub, Menu Bar Popover, Settings (`Modules`, `Menu Bar`, `Shortcuts`, `General`, `Permissions`), Standalone Window Chrome, Mini Calendar countdowns, Screen Recorder, and primary workspace toolbars/tabs/empty states.
+
 ## [1.0.0] - 2026-12-03
 
 ### Added

@@ -748,15 +748,17 @@ struct StandaloneToolChromeView<BodyContent: View>: View {
                         .foregroundStyle(tool.accentColor)
                 }
 
-                Text(tool.title)
+                Text(OmniL10n.standaloneTitle(key: tool.autosaveKey, fallbackZh: tool.title, lang: appState.appLanguage))
                     .font(.system(size: 13.5, weight: .semibold))
 
                 Spacer()
 
                 if chromeState.isPinned {
-                    OmniBadge(text: "已置顶", color: .orange, showDot: true)
+                    OmniBadge(text: appState.t("已置顶", "Pinned"), color: .orange, showDot: true)
                 } else {
-                    Text(tool.shouldAutoCloseOnBlur(appState: appState) ? "Esc / 失焦关闭" : "Esc / ⌘W 关闭")
+                    Text(tool.shouldAutoCloseOnBlur(appState: appState)
+                         ? appState.t("Esc / 失焦关闭", "Esc / Blur Close")
+                         : appState.t("Esc / ⌘W 关闭", "Esc / ⌘W Close"))
                         .font(OmniFont.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -765,7 +767,7 @@ struct StandaloneToolChromeView<BodyContent: View>: View {
                     HStack(spacing: 4.5) {
                         Image(systemName: chromeState.isPinned ? "pin.fill" : "pin")
                             .font(.system(size: 11, weight: .semibold))
-                        Text(chromeState.isPinned ? "取消置顶" : "置顶")
+                        Text(chromeState.isPinned ? appState.t("取消置顶", "Unpin") : appState.t("置顶", "Pin"))
                             .font(.system(size: 11.5, weight: .medium))
                     }
                     .padding(.horizontal, 10)
@@ -781,7 +783,7 @@ struct StandaloneToolChromeView<BodyContent: View>: View {
                     .foregroundStyle(chromeState.isPinned ? .orange : .secondary)
                 }
                 .buttonStyle(.plain)
-                .help("将此窗口置顶显示，切换应用时不消失")
+                .help(appState.t("将此窗口置顶显示，切换应用时不消失", "Keep this window floating on top of other apps"))
             }
             .padding(.horizontal, 14)
             .frame(height: 52)

@@ -260,21 +260,30 @@ public enum CalendarMeetingEngine {
         return (dayNames[dayIdx], false)
     }
 
-    public static func relativeCountdownLabel(to eventStart: Date, endDate: Date? = nil, now: Date = Date()) -> String {
+    public static func relativeCountdownLabel(
+        to eventStart: Date,
+        endDate: Date? = nil,
+        now: Date = Date(),
+        lang: AppLanguage = .zhHans
+    ) -> String {
+        let isEn = OmniL10n.resolvedLanguage(for: lang) == .en
         if let endDate, now >= eventStart && now <= endDate {
-            return "正在进行"
+            return isEn ? "In progress" : "正在进行"
         }
         let diff = eventStart.timeIntervalSince(now)
         if diff <= 0 {
-            return "即将开始"
+            return isEn ? "Starting now" : "即将开始"
         }
         let mins = Int(ceil(diff / 60.0))
         if mins < 60 {
-            return "\(mins) 分钟后"
+            return isEn ? "in \(mins)m" : "\(mins) 分钟后"
         }
         let hours = mins / 60
         let remMins = mins % 60
         if hours < 24 {
+            if isEn {
+                return remMins == 0 ? "in \(hours)h" : "in \(hours)h \(remMins)m"
+            }
             return remMins == 0 ? "\(hours) 小时后" : "\(hours) 小时 \(remMins) 分后"
         }
         let df = DateFormatter()

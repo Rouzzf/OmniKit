@@ -74,7 +74,7 @@ struct MenuBarPopoverView: View {
                         Circle()
                             .fill(Color.red)
                             .frame(width: 6.5, height: 6.5)
-                        Text("停止录屏")
+                        Text(appState.t("停止录屏", "Stop Rec"))
                             .font(.system(size: 11, weight: .semibold))
                     }
                     .padding(.horizontal, 8)
@@ -211,7 +211,7 @@ struct MenuBarPopoverView: View {
             VStack(alignment: .leading, spacing: 5.5) {
                 // Row 1: Intranet / Tunnel / Gateway
                 HStack(spacing: 6) {
-                    OmniBadge(text: "内网", color: .cyan)
+                    OmniBadge(text: appState.t("内网", "LAN"), color: .cyan)
 
                     Button {
                         appState.clipboardService.copyPlainText(
@@ -252,7 +252,7 @@ struct MenuBarPopoverView: View {
                         Button {
                             appState.clipboardService.copyPlainText(gw, toastMessage: "已复制默认网关 \(gw)")
                         } label: {
-                            Text("网关 \(gw)")
+                            Text(appState.t("网关 \(gw)", "GW \(gw)"))
                                 .font(.system(size: 10.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -267,7 +267,7 @@ struct MenuBarPopoverView: View {
 
                 // Row 2: Public Exit IP + Full Chinese Geo + Refresh
                 HStack(spacing: 6) {
-                    OmniBadge(text: "出口", color: .green)
+                    OmniBadge(text: appState.t("出口", "Exit"), color: .green)
 
                     if let ip = appState.trafficService.publicIPInfo {
                         Button {
@@ -325,7 +325,7 @@ struct MenuBarPopoverView: View {
                     Divider().opacity(0.35)
 
                     HStack(spacing: 6) {
-                        OmniBadge(text: "直连", color: .blue)
+                        OmniBadge(text: appState.t("直连", "Direct"), color: .blue)
 
                         Button {
                             appState.clipboardService.copyPlainText(dom.ip, toastMessage: "已复制直连 IP \(dom.ip)")
@@ -402,7 +402,7 @@ struct MenuBarPopoverView: View {
                         Divider().frame(height: 32)
 
                         miniRingMetric(
-                            title: "内存",
+                            title: appState.t("内存", "RAM"),
                             progress: appState.metrics.memoryPressureRatio,
                             value: SystemMetricsFormatter.formatPercent(appState.metrics.memoryPressureRatio),
                             sub: SystemMetricsFormatter.formatBytes(appState.metrics.memoryUsedBytes),
@@ -416,7 +416,7 @@ struct MenuBarPopoverView: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(.green)
                                 .monospacedDigit()
-                            Text("磁盘 R \(SystemMetricsFormatter.formatCompactRate(appState.metrics.diskReadBps)) · W \(SystemMetricsFormatter.formatCompactRate(appState.metrics.diskWriteBps))")
+                            Text("\(appState.t("磁盘", "Disk")) R \(SystemMetricsFormatter.formatCompactRate(appState.metrics.diskReadBps)) · W \(SystemMetricsFormatter.formatCompactRate(appState.metrics.diskWriteBps))")
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
@@ -510,10 +510,10 @@ struct MenuBarPopoverView: View {
             VStack(spacing: 8) {
                 HStack(spacing: 3) {
                     drawerTabPill("CPU", index: 0)
-                    drawerTabPill("内存", index: 1)
-                    drawerTabPill("流量", index: 2)
-                    drawerTabPill("端口", index: 3)
-                    drawerTabPill("剪贴板", index: 4)
+                    drawerTabPill(appState.t("内存", "RAM"), index: 1)
+                    drawerTabPill(appState.t("流量", "Traffic"), index: 2)
+                    drawerTabPill(appState.t("端口", "Ports"), index: 3)
+                    drawerTabPill(appState.t("剪贴板", "Clips"), index: 4)
                     Spacer()
                     Button {
                         switch drawerTab {
@@ -524,7 +524,7 @@ struct MenuBarPopoverView: View {
                         }
                     } label: {
                         HStack(spacing: 3) {
-                            Text("详情")
+                            Text(appState.t("详情", "Details"))
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 9, weight: .bold))
                         }
@@ -593,9 +593,9 @@ struct MenuBarPopoverView: View {
                         if let t = trafficInfo, (t.downloadBps + t.uploadBps) > 10 {
                             return "PID \(proc.pid) · ↓\(SystemMetricsFormatter.formatCompactRate(t.downloadBps))"
                         } else if let t = trafficInfo, t.connectionCount > 0 {
-                            return "PID \(proc.pid) · \(t.connectionCount)连接"
+                            return "PID \(proc.pid) · \(appState.t("\(t.connectionCount)连接", "\(t.connectionCount) conns"))"
                         }
-                        return "PID \(proc.pid) · \(proc.threadCount)线程"
+                        return "PID \(proc.pid) · \(appState.t("\(proc.threadCount)线程", "\(proc.threadCount) thr"))"
                     }()
                     PopoverProcessRow(
                         pid: proc.pid,
@@ -615,7 +615,7 @@ struct MenuBarPopoverView: View {
     @ViewBuilder
     private var topMemoryList: some View {
         if appState.topMemoryProcesses.isEmpty {
-            Text("正在采样进程内存…")
+            Text(appState.t("正在采样进程内存…", "Sampling process memory…"))
                 .font(.system(size: 12))
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -625,7 +625,7 @@ struct MenuBarPopoverView: View {
                     PopoverProcessRow(
                         pid: proc.pid,
                         name: proc.name,
-                        subInfo: "PID \(proc.pid) · \(proc.threadCount)线程 · \(proc.architecture == "Rosetta 2" ? "Rosetta" : "物理内存")",
+                        subInfo: "PID \(proc.pid) · \(appState.t("\(proc.threadCount)线程", "\(proc.threadCount) thr")) · \(proc.architecture == "Rosetta 2" ? "Rosetta" : appState.t("物理内存", "RAM"))",
                         metric: SystemMetricsFormatter.formatBytes(proc.memoryBytes),
                         metricColor: .purple,
                         onInspect: { appState.openProcessInspector(pid: proc.pid) },
@@ -740,7 +740,7 @@ struct MenuBarPopoverView: View {
             Button {
                 appState.onToggleDropShelf?()
             } label: {
-                Label("文件中转", systemImage: "tray.and.arrow.down")
+                Label(appState.t("文件中转", "Drop Shelf"), systemImage: "tray.and.arrow.down")
                     .font(.system(size: 11.5, weight: .medium))
                     .padding(.horizontal, 10)
                     .frame(height: 28)
@@ -759,53 +759,53 @@ struct MenuBarPopoverView: View {
                 Button {
                     appState.openStandaloneTool(.appUninstaller)
                 } label: {
-                    Label("软件彻底卸载", systemImage: "trash.square.fill")
+                    Label(appState.t("软件彻底卸载", "Deep Uninstaller"), systemImage: "trash.square.fill")
                 }
                 Button {
                     appState.openStandaloneTool(.systemCleaner)
                 } label: {
-                    Label("系统缓存清理", systemImage: "sparkles.rectangle.stack.fill")
+                    Label(appState.t("系统缓存清理", "System Cleaner"), systemImage: "sparkles.rectangle.stack.fill")
                 }
                 Divider()
                 Button {
                     appState.openStandaloneTool(.tunnelManager)
                 } label: {
-                    Label("内网穿透与 SSH 隧道", systemImage: "arrow.triangle.branch")
+                    Label(appState.t("内网穿透与 SSH 隧道", "SSH & Tunnels"), systemImage: "arrow.triangle.branch")
                 }
                 Button {
                     appState.openStandaloneTool(.translator)
                 } label: {
-                    Label("划词与截图翻译", systemImage: "character.book.closed.fill")
+                    Label(appState.t("划词与截图翻译", "Quick Translator"), systemImage: "character.book.closed.fill")
                 }
                 Button {
                     appState.openStandaloneTool(.rightClickHelper)
                 } label: {
-                    Label("访达右键助手", systemImage: "cursorarrow.click.2")
+                    Label(appState.t("访达右键助手", "Finder Action Menu"), systemImage: "cursorarrow.click.2")
                 }
                 Divider()
                 Button {
                     appState.openStandaloneTool(.focusTimer)
                 } label: {
-                    Label("番茄专注 & 计时器", systemImage: "timer")
+                    Label(appState.t("番茄专注 & 计时器", "Focus Timer"), systemImage: "timer")
                 }
                 Button {
                     appState.openStandaloneTool(.scratchpad)
                 } label: {
-                    Label("悬浮灵感便签", systemImage: "note.text")
+                    Label(appState.t("悬浮灵感便签", "Scratchpad"), systemImage: "note.text")
                 }
                 Button {
                     appState.openStandaloneTool(.appUpdater)
                 } label: {
-                    Label("应用与 Brew 更新", systemImage: "arrow.down.app.fill")
+                    Label(appState.t("应用与 Brew 更新", "App & Brew Updater"), systemImage: "arrow.down.app.fill")
                 }
                 Divider()
                 Button {
                     appState.openStandaloneTool(.trafficMonitor)
                 } label: {
-                    Label("流量监控与公网诊断", systemImage: "waveform.path.ecg.rectangle")
+                    Label(appState.t("流量监控与公网诊断", "Traffic & Diagnostics"), systemImage: "waveform.path.ecg.rectangle")
                 }
             } label: {
-                Label("工具 / 清理", systemImage: "sparkles")
+                Label(appState.t("工具 / 清理", "Tools / Clean"), systemImage: "sparkles")
                     .font(.system(size: 11.5, weight: .medium))
                     .padding(.horizontal, 10)
                     .frame(height: 28)

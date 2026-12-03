@@ -45,7 +45,7 @@ struct FocusTimerView: View {
                     Spacer()
 
                     OmniBadge(
-                        text: "今日已完成 \(timer.todayCompletedCount) 轮 · \(Int(timer.todayTotalSeconds / 60)) 分钟",
+                        text: appState.t("今日已完成 \(timer.todayCompletedCount) 轮 · \(Int(timer.todayTotalSeconds / 60)) 分钟", "Today: \(timer.todayCompletedCount) rounds · \(Int(timer.todayTotalSeconds / 60)) min"),
                         color: accentColor,
                         showDot: timer.isRunning
                     )
@@ -69,7 +69,9 @@ struct FocusTimerView: View {
                                     : SystemMetricsFormatter.formatCountdown(timer.remainingSeconds))
                                     .font(.system(size: 32, weight: .bold, design: .rounded))
                                     .monospacedDigit()
-                                Text(timer.isRunning ? (timer.preset.isBreak ? "休息中" : "专注中") : (timer.isPaused ? "已暂停" : timer.preset.title))
+                                Text(timer.isRunning
+                                    ? (timer.preset.isBreak ? appState.t("休息中", "Break") : appState.t("专注中", "Focusing"))
+                                    : (timer.isPaused ? appState.t("已暂停", "Paused") : timer.preset.title))
                                     .font(.system(size: 11.5, weight: .medium))
                                     .foregroundStyle(.secondary)
                             }

@@ -37,7 +37,7 @@ struct TranslatorView: View {
                     .labelsHidden()
                     .frame(width: 94)
 
-                    OmniActionButton(title: "互换", systemImage: "arrow.left.arrow.right", role: .secondary, height: 28) {
+                    OmniActionButton(title: appState.t("互换", "Swap"), systemImage: "arrow.left.arrow.right", role: .secondary, height: 28) {
                         if let currentOut = result?.translatedText, !currentOut.isEmpty {
                             inputText = currentOut
                         }
@@ -73,17 +73,17 @@ struct TranslatorView: View {
 
                     Spacer(minLength: 4)
 
-                    OmniActionButton(title: "截图直译", systemImage: "text.viewfinder", role: .secondary, height: 28) {
+                    OmniActionButton(title: appState.t("截图直译", "OCR Translate"), systemImage: "text.viewfinder", role: .secondary, height: 28) {
                         appState.triggerScreenshot(mode: .ocrTranslate)
                     }
 
                     OmniPillToggle(
-                        title: "自定义 AI",
+                        title: appState.t("自定义 AI", "Custom AI"),
                         isOn: $showAPISettings,
                         systemImage: "sparkles"
                     )
 
-                    OmniActionButton(title: isTranslating ? "翻译中…" : "立即翻译", systemImage: "character.book.closed.fill", role: .primary, height: 28) {
+                    OmniActionButton(title: isTranslating ? appState.t("翻译中…", "Translating…") : appState.t("立即翻译", "Translate"), systemImage: "character.book.closed.fill", role: .primary, height: 28) {
                         runTranslate()
                     }
                     .disabled(isTranslating || inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

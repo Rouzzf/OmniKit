@@ -1,0 +1,19 @@
+{
+  "id": "port-health-check",
+  "name": "Port Health Check",
+  "version": "1.1.0",
+  "author": "OmniKit Community",
+  "description": "Probe whether a local TCP port (e.g. 3000, 8080, 5432) is bound and list the owning process.",
+  "entryScript": "run.sh",
+  "interpreter": "/bin/bash",
+  "trigger": "probe",
+  "keywords": ["port", "tcp", "lsof", "localhost", "health"],
+  "sfSymbol": "network",
+  "outputMode": "preview",
+  "argument": {
+    "name": "port",
+    "placeholder": "TCP port number (default 3000)",
+    "required": false
+  },
+  "homepage": "https://github.com/Rouzzf/OmniKit"
+}

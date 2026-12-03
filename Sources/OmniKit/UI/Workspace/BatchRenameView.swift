@@ -105,7 +105,7 @@ struct BatchRenameView: View {
             // Right Preview & Action Table
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
-                    OmniActionButton(title: "添加文件…", systemImage: "plus", role: .secondary) {
+                    OmniActionButton(title: appState.t("添加文件…", "Add Files…"), systemImage: "plus", role: .secondary) {
                         let panel = NSOpenPanel()
                         panel.canChooseFiles = true
                         panel.canChooseDirectories = false
@@ -118,41 +118,41 @@ struct BatchRenameView: View {
                     }
 
                     if !fileURLs.isEmpty {
-                        OmniActionButton(title: "清空列表", role: .secondary) {
+                        OmniActionButton(title: appState.t("清空列表", "Clear"), role: .secondary) {
                             fileURLs.removeAll()
                         }
                     }
 
                     if !undoJournal.isEmpty {
-                        OmniActionButton(title: "撤销上次重命名", systemImage: "arrow.uturn.backward", role: .secondary) {
+                        OmniActionButton(title: appState.t("撤销上次重命名", "Undo Rename"), systemImage: "arrow.uturn.backward", role: .secondary) {
                             let reverted = BatchRenameEngine.undo(journal: undoJournal)
                             fileURLs = undoJournal.map(\.to)
                             undoJournal.removeAll()
-                            ToastHUDController.shared.show(message: "已还原 \(reverted) 个文件名", symbol: "arrow.uturn.backward", accent: .green)
+                            ToastHUDController.shared.show(message: appState.t("已还原 \(reverted) 个文件名", "Restored \(reverted) filenames"), symbol: "arrow.uturn.backward", accent: .green)
                         }
                     }
 
                     Spacer()
 
                     if hasCollisions {
-                        OmniBadge(text: "存在重名冲突", color: .red, showDot: true)
+                        OmniBadge(text: appState.t("存在重名冲突", "Name Conflict"), color: .red, showDot: true)
                     } else {
-                        OmniBadge(text: "待修改 \(changedCount) / \(previewItems.count)", color: changedCount > 0 ? .green : .secondary)
+                        OmniBadge(text: appState.t("待修改 \(changedCount) / \(previewItems.count)", "Pending \(changedCount) / \(previewItems.count)"), color: changedCount > 0 ? .green : .secondary)
                     }
 
-                    OmniActionButton(title: "执行重命名", systemImage: "checkmark.circle.fill", role: .primary) {
+                    OmniActionButton(title: appState.t("执行重命名", "Apply Rename"), systemImage: "checkmark.circle.fill", role: .primary) {
                         let result = BatchRenameEngine.apply(items: previewItems)
                         if result.renamedCount > 0 {
                             fileURLs = result.undoJournal.map(\.from)
                             undoJournal = result.undoJournal
                             ToastHUDController.shared.show(
-                                message: "已完成 \(result.renamedCount) 个文件重命名",
+                                message: appState.t("已完成 \(result.renamedCount) 个文件重命名", "Renamed \(result.renamedCount) files"),
                                 symbol: "checkmark.circle.fill",
                                 accent: .green
                             )
                         } else if !result.errors.isEmpty {
                             ToastHUDController.shared.show(
-                                message: result.errors.first ?? "重命名失败",
+                                message: result.errors.first ?? appState.t("重命名失败", "Rename failed"),
                                 symbol: "exclamationmark.triangle",
                                 accent: .red
                             )
@@ -167,8 +167,8 @@ struct BatchRenameView: View {
                 if previewItems.isEmpty {
                     OmniEmptyState(
                         icon: "pencil.and.list.clipboard",
-                        title: "拖入文件到此开始批量重命名",
-                        subtitle: "支持正则查找替换、递增序号、前缀后缀、命名风格转换，以及安全的防冲突执行与一键撤销"
+                        title: appState.t("拖入文件到此开始批量重命名", "Drop Files Here to Batch Rename"),
+                        subtitle: appState.t("支持正则查找替换、递增序号、前缀后缀、命名风格转换，以及安全的防冲突执行与一键撤销", "Regex find & replace, counters, case conversion, conflict checks, and one-click undo")
                     )
                 } else {
                     ScrollView {

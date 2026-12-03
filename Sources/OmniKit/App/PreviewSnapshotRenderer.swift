@@ -10,7 +10,12 @@ enum PreviewSnapshotRenderer {
 
         let appState = AppState(smokeTestMode: true)
         let savedAppearance = appState.appearanceMode
-        defer { appState.appearanceMode = savedAppearance }
+        let savedLanguage = appState.appLanguage
+        defer {
+            appState.appearanceMode = savedAppearance
+            appState.appLanguage = savedLanguage
+        }
+        appState.appLanguage = .zhHans
         appState.sampleOnce()
         appState.sampleOnce()
         appState.sampleOnce()
@@ -412,6 +417,43 @@ enum PreviewSnapshotRenderer {
         hubWindow.setFrame(NSRect(x: 0, y: 0, width: 920, height: 620), display: true)
         captureWindowFrame(hubWindow, to: outDir.appendingPathComponent("08_hub_window_dark.png"))
         hubWindow.close()
+
+        // 5. Bilingual (English) Previews
+        appState.appLanguage = .en
+        captureRealPopover(
+            appState: appState,
+            appearanceMode: .dark,
+            to: outDir.appendingPathComponent("32_popover_en_dark.png")
+        )
+
+        renderStandaloneWindow(
+            tool: .settings(3),
+            initialInput: nil,
+            appState: appState,
+            size: NSSize(width: 880, height: 600),
+            appearance: .dark,
+            pinned: false,
+            to: outDir.appendingPathComponent("33_settings_general_en_dark.png")
+        )
+
+        let hubWindowEN = StandaloneToolWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 920, height: 620),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        hubWindowEN.isReleasedWhenClosed = false
+        let hubToolbarEN = NSToolbar(identifier: "OmniKit.Preview.HubEN")
+        hubToolbarEN.showsBaselineSeparator = false
+        hubWindowEN.toolbar = hubToolbarEN
+        hubWindowEN.toolbarStyle = .unified
+        hubWindowEN.titlebarAppearsTransparent = true
+        hubWindowEN.titleVisibility = .hidden
+        hubWindowEN.appearance = NSAppearance(named: .darkAqua)
+        hubWindowEN.contentViewController = NSHostingController(rootView: MainWorkspaceView(appState: appState))
+        hubWindowEN.setFrame(NSRect(x: 0, y: 0, width: 920, height: 620), display: true)
+        captureWindowFrame(hubWindowEN, to: outDir.appendingPathComponent("31_hub_window_en_dark.png"))
+        hubWindowEN.close()
     }
 
     private static func renderStandaloneWindow(

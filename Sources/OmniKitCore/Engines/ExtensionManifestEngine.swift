@@ -1,0 +1,481 @@
+import Foundation
+
+public enum ExtensionOutputMode: String, Codable, Sendable, CaseIterable {
+    case clipboard
+    case toast
+    case preview
+    case openURL
+}
+
+public struct ExtensionArgumentSpec: Codable, Sendable, Equatable {
+    public let name: String
+    public let placeholder: String
+    public let required: Bool
+
+    public init(name: String, placeholder: String = "", required: Bool = false) {
+        self.name = name
+        self.placeholder = placeholder
+        self.required = required
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, placeholder, required
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.placeholder = try c.decodeIfPresent(String.self, forKey: .placeholder) ?? ""
+        self.required = try c.decodeIfPresent(Bool.self, forKey: .required) ?? false
+    }
+}
+
+public struct OmniExtensionManifest: Codable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let version: String
+    public let author: String
+    public let description: String
+    public let entryScript: String
+    public let interpreter: String?
+    public let trigger: String?
+    public let keywords: [String]
+    public let sfSymbol: String?
+    public let outputMode: ExtensionOutputMode
+    public let argument: ExtensionArgumentSpec?
+    public let homepage: String?
+
+    public init(
+        id: String,
+        name: String,
+        version: String = "1.0.0",
+        author: String = "OmniKit Community",
+        description: String,
+        entryScript: String,
+        interpreter: String? = nil,
+        trigger: String? = nil,
+        keywords: [String] = [],
+        sfSymbol: String? = nil,
+        outputMode: ExtensionOutputMode = .preview,
+        argument: ExtensionArgumentSpec? = nil,
+        homepage: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.version = version
+        self.author = author
+        self.description = description
+        self.entryScript = entryScript
+        self.interpreter = interpreter
+        self.trigger = trigger
+        self.keywords = keywords
+        self.sfSymbol = sfSymbol
+        self.outputMode = outputMode
+        self.argument = argument
+        self.homepage = homepage
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, version, author, description, entryScript, interpreter, trigger, keywords, sfSymbol, outputMode, argument, homepage
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.version = try c.decodeIfPresent(String.self, forKey: .version) ?? "1.0.0"
+        self.author = try c.decodeIfPresent(String.self, forKey: .author) ?? "OmniKit Community"
+        self.description = try c.decode(String.self, forKey: .description)
+        self.entryScript = try c.decode(String.self, forKey: .entryScript)
+        self.interpreter = try c.decodeIfPresent(String.self, forKey: .interpreter)
+        self.trigger = try c.decodeIfPresent(String.self, forKey: .trigger)
+        self.keywords = try c.decodeIfPresent([String].self, forKey: .keywords) ?? []
+        self.sfSymbol = try c.decodeIfPresent(String.self, forKey: .sfSymbol)
+        self.outputMode = try c.decodeIfPresent(ExtensionOutputMode.self, forKey: .outputMode) ?? .preview
+        self.argument = try c.decodeIfPresent(ExtensionArgumentSpec.self, forKey: .argument)
+        self.homepage = try c.decodeIfPresent(String.self, forKey: .homepage)
+    }
+}
+
+public struct InstalledOmniExtension: Identifiable, Sendable, Equatable {
+    public var id: String { manifest.id }
+    public let manifest: OmniExtensionManifest
+    public let directoryPath: String
+    public let scriptPath: String
+    public let isEnabled: Bool
+    public let scriptSourcePreview: String
+
+    public init(
+        manifest: OmniExtensionManifest,
+        directoryPath: String,
+        scriptPath: String,
+        isEnabled: Bool,
+        scriptSourcePreview: String
+    ) {
+        self.manifest = manifest
+        self.directoryPath = directoryPath
+        self.scriptPath = scriptPath
+        self.isEnabled = isEnabled
+        self.scriptSourcePreview = scriptSourcePreview
+    }
+}
+
+public struct ExtensionRunResult: Sendable, Equatable {
+    public let exitCode: Int32
+    public let stdout: String
+    public let stderr: String
+    public let outputMode: ExtensionOutputMode
+
+    public init(exitCode: Int32, stdout: String, stderr: String, outputMode: ExtensionOutputMode) {
+        self.exitCode = exitCode
+        self.stdout = stdout
+        self.stderr = stderr
+        self.outputMode = outputMode
+    }
+}
+
+public enum ExtensionManifestError: LocalizedError, Equatable {
+    case invalidManifest(String)
+    case unsafeEntryScript(String)
+    case missingEntryScript(String)
+    case extensionNotFound(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidManifest(let msg): return "扩展清单无效：\(msg)"
+        case .unsafeEntryScript(let path): return "不安全的入口脚本路径：\(path)"
+        case .missingEntryScript(let path): return "找不到入口脚本文件：\(path)"
+        case .extensionNotFound(let id): return "未找到扩展：\(id)"
+        }
+    }
+}
+
+/// Discovers, validates, installs, and executes community extensions (`omnikit-extension.json`).
+public enum ExtensionManifestEngine {
+    public static let manifestFileName = "omnikit-extension.json"
+
+    public static func parseManifest(from data: Data) throws -> OmniExtensionManifest {
+        let decoded: OmniExtensionManifest
+        do {
+            decoded = try JSONDecoder().decode(OmniExtensionManifest.self, from: data)
+        } catch {
+            throw ExtensionManifestError.invalidManifest(error.localizedDescription)
+        }
+
+        let cleanID = decoded.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanName = decoded.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanEntry = decoded.entryScript.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !cleanID.isEmpty,
+              !cleanID.contains("/"),
+              !cleanID.contains("..") else {
+            throw ExtensionManifestError.invalidManifest("id 不能为空且不能包含路径分隔符")
+        }
+        guard !cleanName.isEmpty else {
+            throw ExtensionManifestError.invalidManifest("name 不能为空")
+        }
+        guard isSafeRelativeEntryScript(cleanEntry) else {
+            throw ExtensionManifestError.unsafeEntryScript(cleanEntry)
+        }
+
+        return decoded
+    }
+
+    public static func isSafeRelativeEntryScript(_ entryScript: String) -> Bool {
+        let trimmed = entryScript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if trimmed.hasPrefix("/") || trimmed.hasPrefix("~") || trimmed.contains("\\") {
+            return false
+        }
+        let parts = trimmed.split(separator: "/", omittingEmptySubsequences: false)
+        if parts.contains(where: { $0 == ".." || $0.isEmpty }) {
+            return false
+        }
+        return true
+    }
+
+    public static func discoverExtensions(
+        in rootDirectory: URL,
+        disabledIDs: Set<String> = [],
+        seedExamplesIfEmpty: Bool = true
+    ) -> [InstalledOmniExtension] {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+
+        if seedExamplesIfEmpty {
+            let entries = (try? fm.contentsOfDirectory(at: rootDirectory, includingPropertiesForKeys: nil)) ?? []
+            if entries.isEmpty {
+                seedBuiltInExamples(in: rootDirectory)
+            }
+        }
+
+        guard let subdirs = try? fm.contentsOfDirectory(
+            at: rootDirectory,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        var loaded: [InstalledOmniExtension] = []
+        for dirURL in subdirs.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            let manifestURL = dirURL.appendingPathComponent(manifestFileName)
+            guard fm.fileExists(atPath: manifestURL.path),
+                  let data = try? Data(contentsOf: manifestURL),
+                  let manifest = try? parseManifest(from: data) else {
+                continue
+            }
+            let scriptURL = dirURL.appendingPathComponent(manifest.entryScript)
+            guard fm.fileExists(atPath: scriptURL.path) else {
+                continue
+            }
+            let sourcePreview = (try? String(contentsOf: scriptURL, encoding: .utf8)) ?? ""
+            loaded.append(InstalledOmniExtension(
+                manifest: manifest,
+                directoryPath: dirURL.path,
+                scriptPath: scriptURL.path,
+                isEnabled: !disabledIDs.contains(manifest.id),
+                scriptSourcePreview: sourcePreview
+            ))
+        }
+        return loaded
+    }
+
+    @discardableResult
+    public static func installExtension(from sourceDirectory: URL, into rootDirectory: URL) throws -> InstalledOmniExtension {
+        let fm = FileManager.default
+        let manifestURL = sourceDirectory.appendingPathComponent(manifestFileName)
+        guard fm.fileExists(atPath: manifestURL.path) else {
+            throw ExtensionManifestError.invalidManifest("目录中缺少 \(manifestFileName)")
+        }
+        let data = try Data(contentsOf: manifestURL)
+        let manifest = try parseManifest(from: data)
+
+        let sourceScriptURL = sourceDirectory.appendingPathComponent(manifest.entryScript)
+        guard fm.fileExists(atPath: sourceScriptURL.path) else {
+            throw ExtensionManifestError.missingEntryScript(manifest.entryScript)
+        }
+
+        try fm.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        let destDir = rootDirectory.appendingPathComponent(manifest.id, isDirectory: true)
+        if fm.fileExists(atPath: destDir.path) {
+            try fm.removeItem(at: destDir)
+        }
+        try fm.copyItem(at: sourceDirectory, to: destDir)
+
+        let destScriptURL = destDir.appendingPathComponent(manifest.entryScript)
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destScriptURL.path)
+        let preview = (try? String(contentsOf: destScriptURL, encoding: .utf8)) ?? ""
+
+        return InstalledOmniExtension(
+            manifest: manifest,
+            directoryPath: destDir.path,
+            scriptPath: destScriptURL.path,
+            isEnabled: true,
+            scriptSourcePreview: preview
+        )
+    }
+
+    public static func uninstallExtension(id: String, in rootDirectory: URL) throws {
+        let fm = FileManager.default
+        guard !id.isEmpty, !id.contains("/"), !id.contains("..") else {
+            throw ExtensionManifestError.extensionNotFound(id)
+        }
+        let directURL = rootDirectory.appendingPathComponent(id, isDirectory: true)
+        if fm.fileExists(atPath: directURL.path) {
+            try fm.removeItem(at: directURL)
+            return
+        }
+        let discovered = discoverExtensions(in: rootDirectory, seedExamplesIfEmpty: false)
+        if let match = discovered.first(where: { $0.id == id }) {
+            try fm.removeItem(atPath: match.directoryPath)
+            return
+        }
+        throw ExtensionManifestError.extensionNotFound(id)
+    }
+
+    public static func runExtension(_ ext: InstalledOmniExtension, argument: String = "", timeoutSeconds: TimeInterval = 10.0) -> ExtensionRunResult {
+        let interpreterPath = resolvedInterpreter(for: ext.manifest)
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: interpreterPath)
+        proc.currentDirectoryURL = URL(fileURLWithPath: ext.directoryPath, isDirectory: true)
+
+        var args = [ext.scriptPath]
+        let cleanArg = argument.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanArg.isEmpty {
+            args.append(cleanArg)
+        }
+        proc.arguments = args
+
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:\(env["PATH"] ?? "")"
+        env["OMNIKIT_ARG"] = cleanArg
+        env["OMNIKIT_EXT_ID"] = ext.manifest.id
+        proc.environment = env
+
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+
+        do {
+            try proc.run()
+            let doneSem = DispatchSemaphore(value: 0)
+            proc.terminationHandler = { _ in
+                doneSem.signal()
+            }
+            if doneSem.wait(timeout: .now() + timeoutSeconds) == .timedOut {
+                proc.terminate()
+                return ExtensionRunResult(
+                    exitCode: -1,
+                    stdout: "",
+                    stderr: "Execution timed out after \(Int(timeoutSeconds))s",
+                    outputMode: ext.manifest.outputMode
+                )
+            }
+            let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            let stdout = String(data: outData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let stderr = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return ExtensionRunResult(
+                exitCode: proc.terminationStatus,
+                stdout: stdout,
+                stderr: stderr,
+                outputMode: ext.manifest.outputMode
+            )
+        } catch {
+            return ExtensionRunResult(
+                exitCode: -1,
+                stdout: "",
+                stderr: error.localizedDescription,
+                outputMode: ext.manifest.outputMode
+            )
+        }
+    }
+
+    private static func resolvedInterpreter(for manifest: OmniExtensionManifest) -> String {
+        if let custom = manifest.interpreter?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            return custom
+        }
+        let ext = URL(fileURLWithPath: manifest.entryScript).pathExtension.lowercased()
+        switch ext {
+        case "py": return "/usr/bin/python3"
+        case "rb": return "/usr/bin/ruby"
+        case "sh": return "/bin/sh"
+        default: return "/bin/zsh"
+        }
+    }
+
+    public static func seedBuiltInExamples(in rootDirectory: URL) {
+        let fm = FileManager.default
+        let examples: [(manifest: OmniExtensionManifest, script: String)] = [
+            (
+                OmniExtensionManifest(
+                    id: "git-repo-pulse",
+                    name: "Git Repo Pulse",
+                    version: "1.0.0",
+                    author: "OmniKit",
+                    description: "Inspect git branch, status & recent commits for a repository path",
+                    entryScript: "run.sh",
+                    trigger: "gpulse",
+                    keywords: ["git", "branch", "commit", "status", "仓库"],
+                    sfSymbol: "arrow.triangle.branch",
+                    outputMode: .preview,
+                    argument: ExtensionArgumentSpec(name: "repo_path", placeholder: "~/Projects/MyApp", required: false)
+                ),
+                """
+                #!/usr/bin/env zsh
+                TARGET="${OMNIKIT_ARG:-$HOME}"
+                TARGET="${TARGET/#\\~/$HOME}"
+                if [[ ! -d "$TARGET" ]]; then
+                  echo "Directory not found: $TARGET"
+                  exit 1
+                fi
+                cd "$TARGET" || exit 1
+                if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+                  echo "Not a git repository: $TARGET"
+                  echo "Files inside:"
+                  ls -la | head -n 15
+                  exit 0
+                fi
+                echo "Repository: $(basename "$(git rev-parse --show-toplevel)")"
+                echo "Branch:     $(git branch --show-current)"
+                echo ""
+                echo "--- Working Tree ---"
+                git status -sb
+                echo ""
+                echo "--- Recent Commits ---"
+                git log -n 5 --oneline --decorate
+                """
+            ),
+            (
+                OmniExtensionManifest(
+                    id: "port-health-check",
+                    name: "TCP Port Probe",
+                    version: "1.0.0",
+                    author: "OmniKit",
+                    description: "Test TCP reachability & latency for host:port targets",
+                    entryScript: "run.py",
+                    trigger: "probe",
+                    keywords: ["tcp", "port", "ping", "health", "端口探测"],
+                    sfSymbol: "bolt.horizontal.circle",
+                    outputMode: .preview,
+                    argument: ExtensionArgumentSpec(name: "host:port", placeholder: "127.0.0.1:8080", required: false)
+                ),
+                """
+                #!/usr/bin/env python3
+                import os, socket, time
+
+                raw = os.environ.get("OMNIKIT_ARG", "").strip() or "github.com:443"
+                host, _, port_str = raw.partition(":")
+                port = int(port_str) if port_str.isdigit() else 443
+
+                start = time.perf_counter()
+                try:
+                    with socket.create_connection((host, port), timeout=3.0):
+                        elapsed = (time.perf_counter() - start) * 1000
+                        print(f"REACHABLE  {host}:{port}  ({elapsed:.1f} ms)")
+                except Exception as exc:
+                    print(f"UNREACHABLE {host}:{port}  ({exc})")
+                """
+            ),
+            (
+                OmniExtensionManifest(
+                    id: "url-slugify",
+                    name: "Text to URL Slug",
+                    version: "1.0.0",
+                    author: "OmniKit",
+                    description: "Convert any title or phrase into a clean lowercase kebab-case slug",
+                    entryScript: "run.py",
+                    trigger: "slug",
+                    keywords: ["slug", "kebab", "url", "format", "短链格式"],
+                    sfSymbol: "link",
+                    outputMode: .clipboard,
+                    argument: ExtensionArgumentSpec(name: "text", placeholder: "OmniKit Release Notes", required: false)
+                ),
+                """
+                #!/usr/bin/env python3
+                import os, re, unicodedata
+
+                text = os.environ.get("OMNIKIT_ARG", "").strip() or "omnikit-sample-title"
+                norm = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+                slug = re.sub(r"[^a-zA-Z0-9]+", "-", norm).strip("-").lower() or "item"
+                print(slug)
+                """
+            )
+        ]
+
+        for item in examples {
+            let dir = rootDirectory.appendingPathComponent(item.manifest.id, isDirectory: true)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            if let data = try? encoder.encode(item.manifest) {
+                try? data.write(to: dir.appendingPathComponent(manifestFileName), options: .atomic)
+            }
+            let scriptURL = dir.appendingPathComponent(item.manifest.entryScript)
+            try? item.script.write(to: scriptURL, atomically: true, encoding: .utf8)
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+        }
+    }
+}

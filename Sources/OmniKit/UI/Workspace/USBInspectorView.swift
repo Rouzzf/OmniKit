@@ -24,7 +24,7 @@ struct USBInspectorView: View {
                 Spacer()
 
                 OmniActionButton(
-                    title: isScanning ? "探测总线中…" : "重新扫描硬件链路",
+                    title: isScanning ? appState.t("探测总线中…", "Probing Bus…") : appState.t("重新扫描硬件链路", "Rescan Devices"),
                     systemImage: "cable.connector",
                     role: .primary
                 ) {

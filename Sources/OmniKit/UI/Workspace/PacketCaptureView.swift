@@ -119,9 +119,9 @@ struct PacketCaptureView: View {
                 if filteredExchanges.isEmpty {
                     OmniEmptyState(
                         icon: "dot.radiowaves.left.and.right",
-                        title: capture.isRunning ? "等待网络请求通过代理…" : "抓包代理尚未启动",
-                        subtitle: "点击「测试」或「发包」立即体验，也可开启系统代理捕获流量",
-                        actionTitle: capture.isRunning ? "发送测试请求" : "立即启动抓包"
+                        title: capture.isRunning ? appState.t("等待网络请求通过代理…", "Waiting for traffic…") : appState.t("抓包代理尚未启动", "Proxy Not Started"),
+                        subtitle: appState.t("点击「测试」或「发包」立即体验，也可开启系统代理捕获流量", "Click Test or Compose to try immediately, or enable system proxy capture"),
+                        actionTitle: capture.isRunning ? appState.t("发送测试请求", "Send Test Request") : appState.t("立即启动抓包", "Start Capture")
                     ) {
                         if capture.isRunning {
                             capture.sendDemoRequest()
@@ -156,8 +156,8 @@ struct PacketCaptureView: View {
                 } else {
                     OmniEmptyState(
                         icon: "doc.text.magnifyingglass",
-                        title: "未选中请求",
-                        subtitle: "在左侧列表选择一条记录查看 Headers、Query 参数、JSON 响应与 cURL"
+                        title: appState.t("未选中请求", "No Request Selected"),
+                        subtitle: appState.t("在左侧列表选择一条记录查看 Headers、Query 参数、JSON 响应与 cURL", "Select an exchange on the left to inspect headers, query params, JSON body, and cURL")
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -179,9 +179,9 @@ struct PacketCaptureView: View {
     @ViewBuilder
     private var statusAndPortControls: some View {
         if capture.isRunning {
-            OmniBadge(text: "监听中 127.0.0.1:\(capture.port)", color: .green, showDot: true)
+            OmniBadge(text: appState.t("监听中 127.0.0.1:\(capture.port)", "Listening 127.0.0.1:\(capture.port)"), color: .green, showDot: true)
         } else {
-            OmniBadge(text: "未启动 · 127.0.0.1:\(capture.port)", color: .secondary)
+            OmniBadge(text: appState.t("未启动 · 127.0.0.1:\(capture.port)", "Stopped · 127.0.0.1:\(capture.port)"), color: .secondary)
         }
 
         HStack(spacing: 6) {

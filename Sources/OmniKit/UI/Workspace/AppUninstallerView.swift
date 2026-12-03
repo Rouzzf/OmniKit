@@ -83,7 +83,7 @@ struct AppUninstallerView: View {
                 } else {
                     OmniBadge(text: "发现 \(orphanedLeftovers.count) 项孤立残留", color: .orange, showDot: !orphanedLeftovers.isEmpty)
                     Spacer()
-                    OmniActionButton(title: isScanningOrphans ? "扫描中…" : "扫描孤立残留", systemImage: "magnifyingglass", role: .secondary) {
+                    OmniActionButton(title: isScanningOrphans ? appState.t("扫描中…", "Scanning…") : appState.t("扫描孤立残留", "Scan Orphans"), systemImage: "magnifyingglass", role: .secondary) {
                         scanOrphans()
                     }
                     .disabled(isScanningOrphans)
@@ -117,44 +117,46 @@ struct AppUninstallerView: View {
                 associatedFiles = []
             }
         }
-        .alert("确认移至废纸篓？", isPresented: $showConfirmAlert, presenting: selectedApp) { app in
-            Button("取消", role: .cancel) {}
-            Button("移至废纸篓", role: .destructive) {
+        .alert(appState.t("确认移至废纸篓？", "Move to Trash?"), isPresented: $showConfirmAlert, presenting: selectedApp) { app in
+            Button(appState.t("取消", "Cancel"), role: .cancel) {}
+            Button(appState.t("移至废纸篓", "Move to Trash"), role: .destructive) {
                 performUninstall(app)
             }
         } message: { app in
             let selectedCount = associatedFiles.filter(\.isSelected).count
-            Text("将先退出关联 LaunchAgent，再把「\(app.name)」及勾选的 \(selectedCount) 项关联文件移至废纸篓，共释放 \(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))。")
+            Text(appState.t("将先退出关联 LaunchAgent，再把「\(app.name)」及勾选的 \(selectedCount) 项关联文件移至废纸篓，共释放 \(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))。", "Quit linked LaunchAgents, then move \"\(app.name)\" and \(selectedCount) checked files to Trash (\(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes)))."))
         }
-        .alert("仅重置应用配置与缓存？", isPresented: $showResetConfirmAlert, presenting: selectedApp) { app in
-            Button("取消", role: .cancel) {}
-            Button("仅清理残留保留本体", role: .destructive) {
+        .alert(appState.t("仅重置应用配置与缓存？", "Reset App Data Only?"), isPresented: $showResetConfirmAlert, presenting: selectedApp) { app in
+            Button(appState.t("取消", "Cancel"), role: .cancel) {}
+            Button(appState.t("仅清理残留保留本体", "Clean Data Only"), role: .destructive) {
                 performResetAppData(app)
             }
         } message: { app in
             let selectedCount = associatedFiles.filter(\.isSelected).count
-            Text("保留「\(app.name).app」本体，仅将勾选的 \(selectedCount) 项偏好、缓存与沙盒数据移入废纸篓（释放 \(SystemMetricsFormatter.formatBytes(totalSelectedLeftoversBytes))）。")
+            Text(appState.t("保留「\(app.name).app」本体，仅将勾选的 \(selectedCount) 项偏好、缓存与沙盒数据移入废纸篓（释放 \(SystemMetricsFormatter.formatBytes(totalSelectedLeftoversBytes))）。", "Keep \"\(app.name).app\" and move \(selectedCount) selected preferences/caches to Trash (\(SystemMetricsFormatter.formatBytes(totalSelectedLeftoversBytes)))."))
         }
-        .alert("确认清理已卸载软件残留？", isPresented: $showOrphanConfirmAlert) {
-            Button("取消", role: .cancel) {}
-            Button("移至废纸篓", role: .destructive) {
+        .alert(appState.t("确认清理已卸载软件残留？", "Clean Orphaned Leftovers?"), isPresented: $showOrphanConfirmAlert) {
+            Button(appState.t("取消", "Cancel"), role: .cancel) {}
+            Button(appState.t("移至废纸篓", "Move to Trash"), role: .destructive) {
                 performCleanOrphans()
             }
         } message: {
             let count = orphanedLeftovers.filter(\.isSelected).count
-            Text("将把勾选的 \(count) 项孤立残留文件移至废纸篓，共释放 \(SystemMetricsFormatter.formatBytes(totalSelectedOrphanBytes))。")
+            Text(appState.t("将把勾选的 \(count) 项孤立残留文件移至废纸篓，共释放 \(SystemMetricsFormatter.formatBytes(totalSelectedOrphanBytes))。", "Move \(count) orphaned files to Trash (\(SystemMetricsFormatter.formatBytes(totalSelectedOrphanBytes)))."))
         }
-        .alert("需要管理员权限移除系统级文件", isPresented: $showAdminPrompt) {
-            Button("跳过系统目录", role: .cancel) {
+        .alert(appState.t("需要管理员权限移除系统级文件", "Admin Required for /Library Files"), isPresented: $showAdminPrompt) {
+            Button(appState.t("跳过系统目录", "Skip"), role: .cancel) {
                 pendingPrivilegedPaths = []
             }
-            Button("授权并彻底清除", role: .destructive) {
+            Button(appState.t("授权并彻底清除", "Authorize & Delete"), role: .destructive) {
                 let paths = pendingPrivilegedPaths
                 pendingPrivilegedPaths = []
                 Task {
                     let ok = await AppUninstallerEngine.removePrivilegedPaths(paths)
                     ToastHUDController.shared.show(
-                        message: ok ? "已彻底移除 \(paths.count) 项系统级残留" : "未获取管理员授权，已跳过系统级目录",
+                        message: ok
+                            ? appState.t("已彻底移除 \(paths.count) 项系统级残留", "Removed \(paths.count) system leftovers")
+                            : appState.t("未获取管理员授权，已跳过系统级目录", "Authorization denied; skipped system paths"),
                         symbol: ok ? "checkmark.shield.fill" : "exclamationmark.triangle",
                         accent: ok ? .green : .orange
                     )
@@ -164,7 +166,7 @@ struct AppUninstallerView: View {
                 }
             }
         } message: {
-            Text("有 \(pendingPrivilegedPaths.count) 项位于 /Library 系统目录下，需要 macOS 管理员授权才能删除。")
+            Text(appState.t("有 \(pendingPrivilegedPaths.count) 项位于 /Library 系统目录下，需要 macOS 管理员授权才能删除。", "\(pendingPrivilegedPaths.count) items reside under /Library and require administrator authorization."))
         }
     }
 
@@ -172,7 +174,7 @@ struct AppUninstallerView: View {
         HStack(spacing: 0) {
             // Left: Installed Apps
             VStack(spacing: 8) {
-                OmniSearchField(placeholder: "搜索应用名称或 Bundle ID…", text: $query)
+                OmniSearchField(placeholder: appState.t("搜索应用名称或 Bundle ID…", "Search app name or Bundle ID…"), text: $query)
                     .padding(.horizontal, 12)
                     .padding(.top, 12)
 

@@ -24,20 +24,20 @@ struct ClipboardHistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                OmniSearchField(placeholder: "搜索剪贴记录、来源应用或色值…", text: $query)
+                OmniSearchField(placeholder: appState.t("搜索剪贴记录、来源应用或色值…", "Search history, app, or hex color…"), text: $query)
 
                 OmniSegmentedControl(
-                    options: [(ClipboardKind?.none, "全部")] + ClipboardKind.allCases.map { (ClipboardKind?.some($0), $0.title) },
+                    options: [(ClipboardKind?.none, appState.t("全部", "All"))] + ClipboardKind.allCases.map { (ClipboardKind?.some($0), $0.title) },
                     selection: $selectedKind
                 )
 
-                OmniPillToggle(title: "仅看置顶", isOn: $pinnedOnly, systemImage: "pin")
+                OmniPillToggle(title: appState.t("仅看置顶", "Pinned"), isOn: $pinnedOnly, systemImage: "pin")
 
-                OmniActionButton(title: "悬浮拾取器", systemImage: "rectangle.stack", role: .secondary) {
+                OmniActionButton(title: appState.t("悬浮拾取器", "Floating Picker"), systemImage: "rectangle.stack", role: .secondary) {
                     appState.onToggleClipboardPicker?()
                 }
 
-                OmniActionButton(title: "清空未置顶", systemImage: "trash", role: .destructive) {
+                OmniActionButton(title: appState.t("清空未置顶", "Clear Unpinned"), systemImage: "trash", role: .destructive) {
                     showClearUnpinnedConfirm = true
                 }
                 .disabled(!appState.clipboardService.items.contains(where: { !$0.isPinned }))
@@ -50,8 +50,8 @@ struct ClipboardHistoryView: View {
                 if filteredItems.isEmpty {
                     OmniEmptyState(
                         icon: "clipboard",
-                        title: "没有匹配的剪贴板记录",
-                        subtitle: "在任意应用中复制文本、链接、颜色代码或图片后将自动记录到这里"
+                        title: appState.t("没有匹配的剪贴板记录", "No Matching Clipboard Items"),
+                        subtitle: appState.t("在任意应用中复制文本、链接、颜色代码或图片后将自动记录到这里", "Copy text, URLs, colors, or images anywhere to see them here")
                     )
                     .frame(width: 340)
                 } else {

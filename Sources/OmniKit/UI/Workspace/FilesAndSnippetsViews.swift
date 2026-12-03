@@ -11,11 +11,11 @@ struct DropShelfWorkspaceView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     SectionTitleHeader(
-                        title: "文件拖拽中转站",
-                        subtitle: "随时按 \(appState.hotkeyManager.displayLabel(for: .dropShelf)) 呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径"
+                        title: appState.t("文件拖拽中转站", "Drop Shelf"),
+                        subtitle: appState.t("随时按 \(appState.hotkeyManager.displayLabel(for: .dropShelf)) 呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径", "Press \(appState.hotkeyManager.displayLabel(for: .dropShelf)) to toggle the floating shelf for cross-app drag & path export")
                     )
                     Spacer()
-                    OmniActionButton(title: "呼出悬浮中转窗 (\(appState.hotkeyManager.displayLabel(for: .dropShelf)))", systemImage: "tray.and.arrow.down.fill", role: .primary) {
+                    OmniActionButton(title: appState.t("呼出悬浮中转窗 (\(appState.hotkeyManager.displayLabel(for: .dropShelf)))", "Show Floating Shelf (\(appState.hotkeyManager.displayLabel(for: .dropShelf)))"), systemImage: "tray.and.arrow.down.fill", role: .primary) {
                         appState.onToggleDropShelf?()
                     }
                 }
@@ -25,16 +25,16 @@ struct DropShelfWorkspaceView: View {
                         Image(systemName: "tray.and.arrow.down.fill")
                             .font(.system(size: 32))
                             .foregroundStyle(.pink)
-                        Text("当前暂存文件：\(appState.dropShelfURLs.count) 个")
+                        Text(appState.t("当前暂存文件：\(appState.dropShelfURLs.count) 个", "Staged Files: \(appState.dropShelfURLs.count)"))
                             .font(.headline)
 
                         HStack(spacing: 10) {
-                            OmniActionButton(title: "选择文件加入", systemImage: "plus", role: .secondary) {
+                            OmniActionButton(title: appState.t("选择文件加入", "Add Files"), systemImage: "plus", role: .secondary) {
                                 pickFiles()
                             }
 
                             if !appState.dropShelfURLs.isEmpty {
-                                OmniActionButton(title: "清空列表", systemImage: "trash", role: .destructive) {
+                                OmniActionButton(title: appState.t("清空列表", "Clear All"), systemImage: "trash", role: .destructive) {
                                     appState.clearDropShelf()
                                 }
                             }

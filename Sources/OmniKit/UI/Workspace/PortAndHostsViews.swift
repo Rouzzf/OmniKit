@@ -96,10 +96,10 @@ struct PortManagerView: View {
 
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                OmniSearchField(placeholder: "按端口号 (如 3000)、进程名 (node/python) 或 PID 过滤…", text: $query)
+                OmniSearchField(placeholder: appState.t("按端口号 (如 3000)、进程名 (node/python) 或 PID 过滤…", "Filter by port (3000), process, or PID…"), text: $query)
 
                 OmniSegmentedControl(
-                    options: ProtocolFilter.allCases.map { ($0, $0.rawValue) },
+                    options: ProtocolFilter.allCases.map { ($0, $0 == .all ? appState.t("全部", "All") : $0.rawValue) },
                     selection: $protocolFilter
                 )
 
@@ -125,7 +125,7 @@ struct PortManagerView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.up.arrow.down")
                             .font(.system(size: 10.5))
-                        Text("按\(sortMode.rawValue)")
+                        Text(appState.t("按\(sortMode.rawValue)", "Sort: \(sortMode.rawValue)"))
                         Image(systemName: sortAscending ? "chevron.up" : "chevron.down")
                             .font(.system(size: 8.5, weight: .bold))
                     }
@@ -137,8 +137,8 @@ struct PortManagerView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
 
-                OmniBadge(text: "\(filteredPorts.count) 个监听端口", color: .cyan)
-                OmniActionButton(title: appState.isScanningPorts ? "扫描中…" : "刷新", systemImage: "arrow.clockwise", role: .secondary) {
+                OmniBadge(text: appState.t("\(filteredPorts.count) 个监听端口", "\(filteredPorts.count) Listening"), color: .cyan)
+                OmniActionButton(title: appState.isScanningPorts ? appState.t("扫描中…", "Scanning…") : appState.t("刷新", "Refresh"), systemImage: "arrow.clockwise", role: .secondary) {
                     appState.refreshProcessTopLists()
                     Task { await appState.refreshPorts() }
                 }
@@ -151,9 +151,9 @@ struct PortManagerView: View {
             if filteredPorts.isEmpty {
                 OmniEmptyState(
                     icon: "network.slash",
-                    title: "没有匹配的监听端口",
-                    subtitle: "启动本地开发服务器后点击右上角「刷新扫描」即可发现占用进程",
-                    actionTitle: "刷新扫描"
+                    title: appState.t("没有匹配的监听端口", "No Listening Ports Match"),
+                    subtitle: appState.t("启动本地开发服务器后点击右上角「刷新扫描」即可发现占用进程", "Start a local server and click Refresh to inspect bound processes"),
+                    actionTitle: appState.t("刷新扫描", "Refresh")
                 ) {
                     Task { await appState.refreshPorts() }
                 }

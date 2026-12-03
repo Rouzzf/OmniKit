@@ -49,13 +49,13 @@ struct APIClientView: View {
 
                     OmniTextField(placeholder: "https://api.example.com/v1/users", text: $draft.url)
 
-                    OmniActionButton(title: "导入 cURL", systemImage: "terminal", role: .secondary) {
+                    OmniActionButton(title: appState.t("导入 cURL", "Import cURL"), systemImage: "terminal", role: .secondary) {
                         curlImportText = NSPasteboard.general.string(forType: .string) ?? ""
                         showCurlSheet = true
                     }
 
                     OmniActionButton(
-                        title: isLoading ? "发送中…" : "发送请求",
+                        title: isLoading ? appState.t("发送中…", "Sending…") : appState.t("发送请求", "Send"),
                         systemImage: isLoading ? "hourglass" : "paperplane.fill",
                         role: .primary
                     ) {

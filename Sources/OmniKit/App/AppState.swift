@@ -88,12 +88,27 @@ final class AppState {
     private(set) var rightClickConfig: RightClickHelperConfig = RightClickHelperConfig()
     private(set) var scratchpadNotes: [ScratchpadNote] = []
     private(set) var customScripts: [CustomScriptCommand] = []
+    private(set) var installedExtensions: [InstalledOmniExtension] = []
     private(set) var windowWorkspaces: [WindowWorkspacePreset] = []
     private(set) var isPowerPaused: Bool = false
     @ObservationIgnored private var sleepObservers: [NSObjectProtocol] = []
 
     var scriptsDirectory: URL {
         appSupportDirectory.appendingPathComponent("Scripts", isDirectory: true)
+    }
+
+    var extensionsDirectory: URL {
+        appSupportDirectory.appendingPathComponent("Extensions", isDirectory: true)
+    }
+
+    var disabledExtensionIDs: Set<String> {
+        didSet {
+            UserDefaults.standard.set(Array(disabledExtensionIDs).sorted(), forKey: Keys.disabledExtensions)
+        }
+    }
+
+    func t(_ zh: String, _ en: String) -> String {
+        OmniL10n.tr(zh, en, lang: appLanguage)
     }
 
     // MARK: - Drop Shelf & Handoffs
@@ -265,6 +280,7 @@ final class AppState {
         static let appLanguage = "omnikit.appLanguage"
         static let showNextMeetingInMenuBar = "omnikit.menuBar.showNextMeeting"
         static let syncDirectoryPath = "omnikit.syncDirectoryPath"
+        static let disabledExtensions = "omnikit.disabledExtensions"
     }
 
     init(smokeTestMode: Bool = false) {
@@ -382,6 +398,7 @@ final class AppState {
         self.appLanguage = defaults.string(forKey: Keys.appLanguage).flatMap(AppLanguage.init(rawValue:)) ?? .system
         self.showNextMeetingInMenuBar = defaults.object(forKey: Keys.showNextMeetingInMenuBar) as? Bool ?? true
         self.syncDirectoryPath = defaults.string(forKey: Keys.syncDirectoryPath) ?? ""
+        self.disabledExtensionIDs = Set(defaults.stringArray(forKey: Keys.disabledExtensions) ?? [])
 
         if let savedTiles = defaults.stringArray(forKey: Keys.popoverTiles) {
             let decoded = savedTiles.compactMap(PopoverTileID.init(rawValue:))
@@ -416,6 +433,7 @@ final class AppState {
                 Task { await trafficService.refreshPublicIP() }
             }
             reloadCustomScripts()
+            reloadExtensions()
             installSleepWakeObservers()
         } else {
             sampleOnce()
@@ -748,8 +766,8 @@ final class AppState {
         case .screenRecorder: return hotkeyManager.displayLabel(for: .screenRecorder)
         case .windowSwitcher: return hotkeyManager.displayLabel(for: .windowSwitcher)
         case .shortcutCheatsheet: return hotkeyManager.displayLabel(for: .shortcutCheatsheet)
-        case .portManager: return "快查"
-        default: return "独立窗"
+        case .portManager: return t("快查", "Quick")
+        default: return t("独立窗", "Window")
         }
     }
 
@@ -1289,6 +1307,20 @@ final class AppState {
             payload: "sys:emptyTrash"
         ))
 
+        for ext in installedExtensions where ext.isEnabled {
+            let argSuffix = ext.manifest.argument.map { " [\($0.placeholder.isEmpty ? $0.name : $0.placeholder)]" } ?? ""
+            actions.append(CommandAction(
+                id: "ext.\(ext.id)",
+                title: "\(t("扩展", "Ext")): \(ext.manifest.name)\(argSuffix)",
+                subtitle: ext.manifest.description,
+                category: t("社区扩展", "Extensions"),
+                sfSymbol: ext.manifest.sfSymbol ?? "puzzlepiece.extension.fill",
+                shortcutLabel: ext.manifest.trigger,
+                keywords: ext.manifest.keywords + [ext.manifest.name, ext.manifest.trigger ?? ""],
+                payload: "ext:\(ext.id)::"
+            ))
+        }
+
         for script in customScripts {
             actions.append(CommandAction(
                 id: script.id,
@@ -1529,6 +1561,12 @@ final class AppState {
             if let uuid = UUID(uuidString: raw), let item = snippets.first(where: { $0.id == uuid }) {
                 clipboardService.copyPlainText(item.content, toastMessage: "已复制片段「\(item.title)」")
             }
+        } else if payload.hasPrefix("ext:") {
+            let rest = String(payload.dropFirst("ext:".count))
+            let parts = rest.components(separatedBy: "::")
+            let extID = parts.first ?? rest
+            let arg = parts.count > 1 ? parts.dropFirst().joined(separator: "::") : ""
+            runExtension(id: extID, argument: arg)
         } else if payload.hasPrefix("script:") {
             let path = String(payload.dropFirst("script:".count))
             runCustomScript(path: path)
@@ -1559,6 +1597,102 @@ final class AppState {
 
     func reloadCustomScripts() {
         customScripts = ScriptCommandEngine.discoverScripts(in: scriptsDirectory, seedSamplesIfEmpty: true)
+    }
+
+    func reloadExtensions() {
+        installedExtensions = ExtensionManifestEngine.discoverExtensions(
+            in: extensionsDirectory,
+            disabledIDs: disabledExtensionIDs,
+            seedExamplesIfEmpty: true
+        )
+    }
+
+    func toggleExtension(id: String) {
+        if disabledExtensionIDs.contains(id) {
+            disabledExtensionIDs.remove(id)
+        } else {
+            disabledExtensionIDs.insert(id)
+        }
+        reloadExtensions()
+    }
+
+    @discardableResult
+    func installExtension(from folderURL: URL) -> Result<InstalledOmniExtension, Error> {
+        do {
+            let installed = try ExtensionManifestEngine.installExtension(from: folderURL, into: extensionsDirectory)
+            disabledExtensionIDs.remove(installed.id)
+            reloadExtensions()
+            ToastHUDController.shared.show(
+                message: t("已安装扩展「\(installed.manifest.name)」", "Installed extension \"\(installed.manifest.name)\""),
+                symbol: "puzzlepiece.extension.fill",
+                accent: .green
+            )
+            return .success(installed)
+        } catch {
+            ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+            return .failure(error)
+        }
+    }
+
+    func uninstallExtension(id: String) {
+        try? ExtensionManifestEngine.uninstallExtension(id: id, in: extensionsDirectory)
+        disabledExtensionIDs.remove(id)
+        reloadExtensions()
+    }
+
+    func runExtension(id: String, argument: String = "") {
+        guard let ext = installedExtensions.first(where: { $0.id == id && $0.isEnabled }) else { return }
+        let extSnapshot = ext
+        let argCopy = argument
+        Task { @MainActor [weak self] in
+            let res: ExtensionRunResult = await Task.detached(priority: .userInitiated) {
+                ExtensionManifestEngine.runExtension(extSnapshot, argument: argCopy)
+            }.value
+            guard let self else { return }
+            let combined = res.stdout.isEmpty ? res.stderr : res.stdout
+            switch res.outputMode {
+            case .clipboard:
+                if !combined.isEmpty {
+                    self.clipboardService.copyPlainText(
+                        combined,
+                        toastMessage: self.t("扩展已复制结果：\(combined.replacingOccurrences(of: "\n", with: " "))",
+                                             "Extension copied: \(combined.replacingOccurrences(of: "\n", with: " "))")
+                    )
+                } else {
+                    ToastHUDController.shared.show(
+                        message: self.t("扩展「\(extSnapshot.manifest.name)」执行完成", "Finished \"\(extSnapshot.manifest.name)\""),
+                        symbol: "puzzlepiece.extension.fill",
+                        accent: .green
+                    )
+                }
+            case .toast:
+                ToastHUDController.shared.show(
+                    message: combined.isEmpty ? self.t("扩展执行完成 (Exit \(res.exitCode))", "Done (Exit \(res.exitCode))") : combined,
+                    symbol: res.exitCode == 0 ? "puzzlepiece.extension.fill" : "exclamationmark.triangle",
+                    accent: res.exitCode == 0 ? .cyan : .orange
+                )
+            case .openURL:
+                if let url = URL(string: combined),
+                   let scheme = url.scheme?.lowercased(),
+                   scheme == "http" || scheme == "https" {
+                    NSWorkspace.shared.open(url)
+                } else {
+                    ExtensionResultPanelController.shared.show(
+                        title: extSnapshot.manifest.name,
+                        output: combined,
+                        exitCode: res.exitCode,
+                        lang: self.appLanguage
+                    )
+                }
+            case .preview:
+                ExtensionResultPanelController.shared.show(
+                    title: extSnapshot.manifest.name,
+                    output: combined,
+                    exitCode: res.exitCode,
+                    lang: self.appLanguage
+                )
+            }
+        }
     }
 
     func runCustomScript(path: String) {

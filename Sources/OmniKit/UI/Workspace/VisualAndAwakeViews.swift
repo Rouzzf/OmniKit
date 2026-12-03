@@ -14,14 +14,14 @@ struct ScreenshotHubView: View {
                                 .font(.title2)
                                 .foregroundStyle(.orange)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("需要「屏幕录制」权限")
+                                Text(appState.t("需要「屏幕录制」权限", "Screen Recording Permission Required"))
                                     .font(.system(size: 13, weight: .semibold))
-                                Text("用于通过 ScreenCaptureKit 捕获高分辨率桌面图像")
+                                Text(appState.t("用于通过 ScreenCaptureKit 捕获高分辨率桌面图像", "Needed for ScreenCaptureKit high-DPI capture"))
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            OmniActionButton(title: "前往授权", systemImage: "shield", role: .primary) {
+                            OmniActionButton(title: appState.t("前往授权", "Grant"), systemImage: "shield", role: .primary) {
                                 appState.permissionManager.request(.screenRecording)
                             }
                         }
@@ -38,21 +38,21 @@ struct ScreenshotHubView: View {
                                 Spacer()
                                 ShortcutBadge(text: appState.hotkeyManager.displayLabel(for: .screenshotInteractive))
                             }
-                            Text("区域截图与标注")
+                            Text(appState.t("区域截图与标注", "Area Capture & Annotate"))
                                 .font(.headline)
-                            Text("框选屏幕区域后，支持 8 种标注工具与粗细调节、直接复制 (↩)、保存为 PNG (⌘S)、桌面贴图置顶 (P) 或触发 OCR (O)。")
+                            Text(appState.t("框选屏幕区域后，支持 8 种标注工具与粗细调节、直接复制 (↩)、保存为 PNG (⌘S)、桌面贴图置顶 (P) 或触发 OCR (O)。", "Capture a region with 8 annotation tools, Copy (↩), Save PNG (⌘S), Pin (P), or OCR (O)."))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 8) {
-                                OmniActionButton(title: "立即截图", systemImage: "camera", role: .primary) {
+                                OmniActionButton(title: appState.t("立即截图", "Capture"), systemImage: "camera", role: .primary) {
                                     appState.triggerScreenshot(mode: .interactive)
                                 }
 
-                                OmniActionButton(title: "延时 3 秒", role: .secondary) {
+                                OmniActionButton(title: appState.t("延时 3 秒", "3s Delay"), role: .secondary) {
                                     appState.triggerScreenshot(mode: .interactive, delaySeconds: 3)
                                 }
 
-                                OmniActionButton(title: "5 秒", role: .secondary) {
+                                OmniActionButton(title: appState.t("5 秒", "5s"), role: .secondary) {
                                     appState.triggerScreenshot(mode: .interactive, delaySeconds: 5)
                                 }
                             }
@@ -68,12 +68,12 @@ struct ScreenshotHubView: View {
                                 Spacer()
                                 ShortcutBadge(text: appState.hotkeyManager.displayLabel(for: .screenshotOCR))
                             }
-                            Text("极速 OCR 识字")
+                            Text(appState.t("极速 OCR 识字", "Instant OCR"))
                                 .font(.headline)
-                            Text("框选后立即调用 Apple Vision 本地引擎识别简体中文、繁体中文与英文，自动复制并弹出可编辑文本窗。")
+                            Text(appState.t("框选后立即调用 Apple Vision 本地引擎识别简体中文、繁体中文与英文，自动复制并弹出可编辑文本窗。", "Recognize Chinese & English locally via Apple Vision, auto-copy, and open an editable popup."))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.secondary)
-                            OmniActionButton(title: "框选并识字", systemImage: "doc.text.viewfinder", role: .primary) {
+                            OmniActionButton(title: appState.t("框选并识字", "Capture & OCR"), systemImage: "doc.text.viewfinder", role: .primary) {
                                 appState.triggerScreenshot(mode: .ocrOnly)
                             }
                         }

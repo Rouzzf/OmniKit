@@ -20,12 +20,16 @@ struct PDFToolsView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 OmniSegmentedControl(
-                    options: [(0, "合并多个 PDF"), (1, "拆分 / 提取页码"), (2, "图片 → PDF")],
+                    options: [
+                        (0, appState.t("合并多个 PDF", "Merge PDFs")),
+                        (1, appState.t("拆分 / 提取页码", "Split / Extract")),
+                        (2, appState.t("图片 → PDF", "Images → PDF"))
+                    ],
                     selection: $mode
                 )
                 Spacer()
                 if let lastOutputURL {
-                    OmniActionButton(title: "在访达中显示结果", systemImage: "folder", role: .secondary, height: 28) {
+                    OmniActionButton(title: appState.t("在访达中显示结果", "Reveal Result"), systemImage: "folder", role: .secondary, height: 28) {
                         NSWorkspace.shared.activateFileViewerSelecting([lastOutputURL])
                     }
                 }

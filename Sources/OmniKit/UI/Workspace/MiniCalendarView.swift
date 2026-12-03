@@ -45,7 +45,7 @@ struct MiniCalendarView: View {
             // Left Month Grid (Itsycal-inspired)
             VStack(spacing: 12) {
                 HStack(spacing: 8) {
-                    Text("\(String(displayedYear))年 \(displayedMonth)月")
+                    Text(monthHeaderTitle)
                         .font(.system(size: 16, weight: .bold))
                         .monospacedDigit()
 
@@ -59,7 +59,7 @@ struct MiniCalendarView: View {
                     }
                     .buttonStyle(.bordered)
 
-                    Button("今天") {
+                    Button(appState.t("今天", "Today")) {
                         jumpToToday()
                     }
                     .buttonStyle(.bordered)
@@ -75,15 +75,18 @@ struct MiniCalendarView: View {
                 }
 
                 // Weekday headers
+                let weekdayLabels = OmniL10n.resolvedLanguage(for: appState.appLanguage) == .en
+                    ? ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+                    : ["一", "二", "三", "四", "五", "六", "日"]
                 HStack(spacing: 4) {
-                    Text("周")
+                    Text(appState.t("周", "Wk"))
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.tertiary)
                         .frame(width: 24)
-                    ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { wd in
+                    ForEach(Array(weekdayLabels.enumerated()), id: \.offset) { idx, wd in
                         Text(wd)
                             .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(wd == "六" || wd == "日" ? Color.orange.opacity(0.85) : Color.secondary)
+                            .foregroundStyle(idx >= 5 ? Color.orange.opacity(0.85) : Color.secondary)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -156,7 +159,7 @@ struct MiniCalendarView: View {
                         .font(.system(size: 15, weight: .bold))
                     Spacer()
                     if authState == .authorized {
-                        OmniActionButton(title: "刷新日程", systemImage: "arrow.clockwise", role: .secondary, height: 24) {
+                        OmniActionButton(title: appState.t("刷新日程", "Refresh"), systemImage: "arrow.clockwise", role: .secondary, height: 24) {
                             reloadEvents()
                         }
                     }
@@ -169,23 +172,27 @@ struct MiniCalendarView: View {
                                 Image(systemName: "calendar.badge.plus")
                                     .font(.title2)
                                     .foregroundStyle(Color.accentColor)
-                                Text(authState == .notDetermined ? "连接系统日历以启用会议提醒" : "系统日历权限未开启")
+                                Text(authState == .notDetermined
+                                     ? appState.t("连接系统日历以启用会议提醒", "Connect macOS Calendar for Meeting Alerts")
+                                     : appState.t("系统日历权限未开启", "Calendar Permission Required"))
                                     .font(.system(size: 13.5, weight: .semibold))
                             }
-                            Text("授权后可同步 macOS 日历日程，自动识别 Zoom / Google Meet / Teams / 腾讯会议 / 飞书会议链接并一键入会。")
+                            Text(appState.t("授权后可同步 macOS 日历日程，自动识别 Zoom / Google Meet / Teams / 腾讯会议 / 飞书会议链接并一键入会。",
+                                            "Sync events and detect Zoom, Google Meet, Teams, Tencent & Feishu meeting URLs for 1-click join."))
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 8) {
                                 if authState == .notDetermined {
-                                    OmniActionButton(title: "授权读取日历", systemImage: "checkmark.shield", role: .primary) {
+                                    OmniActionButton(title: appState.t("授权读取日历", "Grant Calendar Access"), systemImage: "checkmark.shield", role: .primary) {
                                         Task {
                                             _ = await CalendarMeetingEngine.requestAccess()
                                             authState = CalendarMeetingEngine.authorizationStatus()
+                                            appState.permissionManager.refresh()
                                             reloadEvents()
                                         }
                                     }
                                 } else {
-                                    OmniActionButton(title: "打开系统日历隐私设置", role: .secondary) {
+                                    OmniActionButton(title: appState.t("打开系统日历隐私设置", "Open Calendar Privacy Settings"), role: .secondary) {
                                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
                                             NSWorkspace.shared.open(url)
                                         }
@@ -202,7 +209,11 @@ struct MiniCalendarView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
                                     OmniBadge(
-                                        text: CalendarMeetingEngine.relativeCountdownLabel(to: next.startDate, endDate: next.endDate),
+                                        text: CalendarMeetingEngine.relativeCountdownLabel(
+                                            to: next.startDate,
+                                            endDate: next.endDate,
+                                            lang: appState.appLanguage
+                                        ),
                                         color: .pink,
                                         showDot: true
                                     )
@@ -213,7 +224,7 @@ struct MiniCalendarView: View {
                                     .lineLimit(1)
                             }
                             Spacer()
-                            OmniActionButton(title: "立即入会", systemImage: "video.fill", role: .primary) {
+                            OmniActionButton(title: appState.t("立即入会", "Join Now"), systemImage: "video.fill", role: .primary) {
                                 NSWorkspace.shared.open(link.url)
                             }
                         }
@@ -223,8 +234,10 @@ struct MiniCalendarView: View {
                 if selectedDayEvents.isEmpty {
                     OmniEmptyState(
                         icon: "calendar",
-                        title: authState == .authorized ? "当日暂无日程安排" : "暂未同步日历日程",
-                        subtitle: "可在左侧点击任意日期浏览排期与周数"
+                        title: authState == .authorized
+                            ? appState.t("当日暂无日程安排", "No Events on This Day")
+                            : appState.t("暂未同步日历日程", "Calendar Not Connected"),
+                        subtitle: appState.t("可在左侧点击任意日期浏览排期与周数", "Select any date on the left to inspect schedule & week numbers")
                     )
                 } else {
                     ScrollView {
@@ -252,7 +265,7 @@ struct MiniCalendarView: View {
                                         Spacer()
 
                                         if let link = ev.meetingLink {
-                                            OmniActionButton(title: "入会", systemImage: "video.fill", role: .secondary, height: 26) {
+                                            OmniActionButton(title: appState.t("入会", "Join"), systemImage: "video.fill", role: .secondary, height: 26) {
                                                 NSWorkspace.shared.open(link.url)
                                             }
                                         }
@@ -273,15 +286,29 @@ struct MiniCalendarView: View {
         }
     }
 
+    private var monthHeaderTitle: String {
+        if OmniL10n.resolvedLanguage(for: appState.appLanguage) == .en {
+            let comps = DateComponents(year: displayedYear, month: displayedMonth, day: 1)
+            if let d = Calendar.current.date(from: comps) {
+                let df = DateFormatter()
+                df.locale = Locale(identifier: "en_US")
+                df.dateFormat = "MMM yyyy"
+                return df.string(from: d)
+            }
+        }
+        return "\(String(displayedYear))年 \(displayedMonth)月"
+    }
+
     private var selectedDateTitle: String {
+        let isEn = OmniL10n.resolvedLanguage(for: appState.appLanguage) == .en
         let df = DateFormatter()
-        df.locale = Locale(identifier: "zh_CN")
-        df.dateFormat = "M月d日 EEEE"
+        df.locale = Locale(identifier: isEn ? "en_US" : "zh_CN")
+        df.dateFormat = isEn ? "EEEE, MMM d" : "M月d日 EEEE"
         return df.string(from: selectedDate)
     }
 
     private func formatTimeSpan(_ ev: CalendarEventItem) -> String {
-        if ev.isAllDay { return "全天" }
+        if ev.isAllDay { return appState.t("全天", "All Day") }
         let df = DateFormatter()
         df.dateFormat = "HH:mm"
         return "\(df.string(from: ev.startDate)) – \(df.string(from: ev.endDate))"

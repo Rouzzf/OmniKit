@@ -1,0 +1,19 @@
+{
+  "id": "git-repo-pulse",
+  "name": "Git Repo Pulse",
+  "version": "1.1.0",
+  "author": "OmniKit Community",
+  "description": "Inspect branch, dirty status, and recent commits for a local Git repository path.",
+  "entryScript": "run.sh",
+  "interpreter": "/bin/bash",
+  "trigger": "gpulse",
+  "keywords": ["git", "repo", "branch", "status", "commit"],
+  "sfSymbol": "arrow.triangle.branch",
+  "outputMode": "preview",
+  "argument": {
+    "name": "repoPath",
+    "placeholder": "Path to git repository (defaults to HOME)",
+    "required": false
+  },
+  "homepage": "https://github.com/Rouzzf/OmniKit"
+}

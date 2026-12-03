@@ -130,42 +130,42 @@ struct SystemCleanerView: View {
                 if largeFiles.isEmpty && !isScanningLarge { scanLargeFilesNow() }
             }
         }
-        .alert("确认清理所选缓存？", isPresented: $showCacheConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("开始清理", role: .destructive) { runCacheClean() }
+        .alert(appState.t("确认清理所选缓存？", "Clean Selected Caches?"), isPresented: $showCacheConfirm) {
+            Button(appState.t("取消", "Cancel"), role: .cancel) {}
+            Button(appState.t("开始清理", "Clean Now"), role: .destructive) { runCacheClean() }
         } message: {
-            Text("将删除所选缓存条目（正在被占用或受保护文件自动跳过），预计释放 \(SystemMetricsFormatter.formatBytes(selectedCacheBytes))。")
+            Text(appState.t("将删除所选缓存条目（正在被占用或受保护文件自动跳过），预计释放 \(SystemMetricsFormatter.formatBytes(selectedCacheBytes))。", "Remove checked caches (locked/protected files skipped) to reclaim \(SystemMetricsFormatter.formatBytes(selectedCacheBytes))."))
         }
-        .alert("确认移除选中的多版本环境？", isPresented: $showRuntimeConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("移至废纸篓", role: .destructive) { runRuntimeClean() }
+        .alert(appState.t("确认移除选中的多版本环境？", "Remove Selected Runtimes?"), isPresented: $showRuntimeConfirm) {
+            Button(appState.t("取消", "Cancel"), role: .cancel) {}
+            Button(appState.t("移至废纸篓", "Move to Trash"), role: .destructive) { runRuntimeClean() }
         } message: {
             let count = runtimes.filter(\.isSelected).count
-            Text("将把勾选的 \(count) 个版本目录移至废纸篓，预计释放 \(SystemMetricsFormatter.formatBytes(selectedRuntimeBytes))。当前标有「当前默认」的环境建议谨慎保留。")
+            Text(appState.t("将把勾选的 \(count) 个版本目录移至废纸篓，预计释放 \(SystemMetricsFormatter.formatBytes(selectedRuntimeBytes))。当前标有「当前默认」的环境建议谨慎保留。", "Move \(count) runtime directories to Trash (\(SystemMetricsFormatter.formatBytes(selectedRuntimeBytes)))."))
         }
-        .alert("确认清理项目构建产物？", isPresented: $showJunkConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("移至废纸篓", role: .destructive) { runJunkClean() }
+        .alert(appState.t("确认清理项目构建产物？", "Remove Project Artifacts?"), isPresented: $showJunkConfirm) {
+            Button(appState.t("取消", "Cancel"), role: .cancel) {}
+            Button(appState.t("移至废纸篓", "Move to Trash"), role: .destructive) { runJunkClean() }
         } message: {
             let count = projectJunk.filter(\.isSelected).count
-            Text("将把勾选的 \(count) 个 node_modules / target / .build 等构建目录移至废纸篓（释放 \(SystemMetricsFormatter.formatBytes(selectedJunkBytes))），后续可随时重新 install/build。")
+            Text(appState.t("将把勾选的 \(count) 个 node_modules / target / .build 等构建目录移至废纸篓（释放 \(SystemMetricsFormatter.formatBytes(selectedJunkBytes))），后续可随时重新 install/build。", "Move \(count) build directories to Trash (\(SystemMetricsFormatter.formatBytes(selectedJunkBytes)))."))
         }
-        .alert("确认清理选中的大文件？", isPresented: $showLargeConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("移至废纸篓", role: .destructive) { runLargeClean() }
+        .alert(appState.t("确认清理选中的大文件？", "Remove Selected Large Files?"), isPresented: $showLargeConfirm) {
+            Button(appState.t("取消", "Cancel"), role: .cancel) {}
+            Button(appState.t("移至废纸篓", "Move to Trash"), role: .destructive) { runLargeClean() }
         } message: {
             let count = largeFiles.filter(\.isSelected).count
-            Text("将把勾选的 \(count) 个大文件移至废纸篓，预计释放 \(SystemMetricsFormatter.formatBytes(selectedLargeBytes))。")
+            Text(appState.t("将把勾选的 \(count) 个大文件移至废纸篓，预计释放 \(SystemMetricsFormatter.formatBytes(selectedLargeBytes))。", "Move \(count) large files to Trash (\(SystemMetricsFormatter.formatBytes(selectedLargeBytes)))."))
         }
-        .alert("需要管理员权限移除 /Library 系统 JDK", isPresented: $showAdminJVMAlert) {
-            Button("跳过系统目录", role: .cancel) { pendingAdminJVMPaths = [] }
-            Button("授权移除", role: .destructive) {
+        .alert(appState.t("需要管理员权限移除 /Library 系统 JDK", "Admin Required for /Library JDK"), isPresented: $showAdminJVMAlert) {
+            Button(appState.t("跳过系统目录", "Skip"), role: .cancel) { pendingAdminJVMPaths = [] }
+            Button(appState.t("授权移除", "Authorize & Delete"), role: .destructive) {
                 let paths = pendingAdminJVMPaths
                 pendingAdminJVMPaths = []
                 Task {
                     let ok = await AppUninstallerEngine.removePrivilegedPaths(paths)
                     ToastHUDController.shared.show(
-                        message: ok ? "已移除系统 JDK" : "未获得管理员授权",
+                        message: ok ? appState.t("已移除系统 JDK", "System JDK removed") : appState.t("未获得管理员授权", "Authorization denied"),
                         symbol: ok ? "checkmark.shield.fill" : "exclamationmark.triangle",
                         accent: ok ? .green : .orange
                     )

@@ -42,9 +42,9 @@ struct RightClickHelperView: View {
                 HStack {
                     OmniSegmentedControl(
                         options: [
-                            (0, "应用管理 (\(appState.rightClickConfig.apps.count))"),
-                            (1, "新建文件模板 (\(appState.rightClickConfig.templates.count))"),
-                            (2, "访达原生右键 (\(installedIDs.count)/\(generatedActions.count))")
+                            (0, appState.t("应用管理 (\(appState.rightClickConfig.apps.count))", "Apps (\(appState.rightClickConfig.apps.count))")),
+                            (1, appState.t("新建文件模板 (\(appState.rightClickConfig.templates.count))", "Templates (\(appState.rightClickConfig.templates.count))")),
+                            (2, appState.t("访达原生右键 (\(installedIDs.count)/\(generatedActions.count))", "Finder Actions (\(installedIDs.count)/\(generatedActions.count))"))
                         ],
                         selection: $tab
                     )

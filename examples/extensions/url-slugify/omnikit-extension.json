@@ -1,0 +1,19 @@
+{
+  "id": "url-slugify",
+  "name": "URL Slugify",
+  "version": "1.1.0",
+  "author": "OmniKit Community",
+  "description": "Convert arbitrary text into a clean lowercase kebab-case URL slug and copy it to the clipboard.",
+  "entryScript": "run.py",
+  "interpreter": "/usr/bin/python3",
+  "trigger": "slug",
+  "keywords": ["slug", "url", "kebab", "format", "clipboard"],
+  "sfSymbol": "link",
+  "outputMode": "clipboard",
+  "argument": {
+    "name": "text",
+    "placeholder": "Text to slugify (e.g. Hello OmniKit v1.1)",
+    "required": true
+  },
+  "homepage": "https://github.com/Rouzzf/OmniKit"
+}

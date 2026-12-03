@@ -22,12 +22,12 @@ struct DiskLensView: View {
         VStack(spacing: 0) {
             // Top Controls
             HStack(spacing: 8) {
-                presetButton("下载目录", url: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads"))
-                presetButton("文稿", url: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents"))
-                presetButton("资源库", url: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library"))
-                presetButton("主目录 ~", url: FileManager.default.homeDirectoryForCurrentUser)
+                presetButton(appState.t("下载目录", "Downloads"), url: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads"))
+                presetButton(appState.t("文稿", "Documents"), url: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents"))
+                presetButton(appState.t("资源库", "Library"), url: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library"))
+                presetButton(appState.t("主目录 ~", "Home ~"), url: FileManager.default.homeDirectoryForCurrentUser)
 
-                OmniActionButton(title: "选择任意目录…", systemImage: "folder.badge.plus", role: .secondary, height: 26) {
+                OmniActionButton(title: appState.t("选择任意目录…", "Choose Folder…"), systemImage: "folder.badge.plus", role: .secondary, height: 26) {
                     let panel = NSOpenPanel()
                     panel.canChooseFiles = false
                     panel.canChooseDirectories = true
