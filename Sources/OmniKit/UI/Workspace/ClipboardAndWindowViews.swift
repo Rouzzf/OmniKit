@@ -171,10 +171,11 @@ struct ClipboardHistoryView: View {
             primaryDetectedMatch = nil
             guard let item = selectedItem else { return }
             if item.kind == .image, let imageURL = appState.clipboardService.imageURL(for: item) {
-                let loaded = await Task.detached(priority: .userInitiated) { () -> NSImage? in
-                    NSImage(contentsOf: imageURL)
+                let data: Data? = await Task.detached(priority: .userInitiated) { () -> Data? in
+                    try? Data(contentsOf: imageURL)
                 }.value
                 guard !Task.isCancelled else { return }
+                let loaded = data.flatMap { NSImage(data: $0) }
                 decodedImage = loaded
                 decodedCGImage = loaded?.cgImage(forProposedRect: nil, context: nil, hints: nil)
             } else if let text = item.text {

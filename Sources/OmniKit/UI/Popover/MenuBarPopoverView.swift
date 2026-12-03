@@ -976,57 +976,66 @@ private struct PopoverBentoTile: View {
 
     @State private var isHovered = false
 
+    private var tileFillColor: Color {
+        if isHovered {
+            return colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.95)
+        }
+        return colorScheme == .dark ? Color.white.opacity(0.055) : Color.white.opacity(0.72)
+    }
+
+    private var tileBorderColor: Color {
+        if isHovered {
+            return color.opacity(0.50)
+        }
+        return colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.07)
+    }
+
+    private var tileBodyContent: some View {
+        ZStack(alignment: .topTrailing) {
+            VStack(spacing: 4.5) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(color.opacity(isHovered ? 0.22 : 0.14))
+                        .frame(width: 28, height: 28)
+                    Image(systemName: icon)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(color)
+                }
+
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Text(shortcut ?? "打开")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color.primary.opacity(0.52))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+
+            if isLive {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 6, height: 6)
+                    .padding(6)
+            }
+        }
+    }
+
     var body: some View {
         Button(action: action) {
-            ZStack(alignment: .topTrailing) {
-                VStack(spacing: 4.5) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(color.opacity(isHovered ? 0.22 : 0.14))
-                            .frame(width: 28, height: 28)
-                        Image(systemName: icon)
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(color)
-                    }
-
-                    Text(title)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-
-                    Text(shortcut ?? "打开")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Color.primary.opacity(0.52))
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-
-                if isLive {
-                    Circle()
-                        .fill(Color.green)
-                        .frame(width: 6, height: 6)
-                        .padding(6)
-                }
-            }
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(
-                        isHovered
-                            ? (colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.95))
-                            : (colorScheme == .dark ? Color.white.opacity(0.055) : Color.white.opacity(0.72))
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(
-                        isHovered
-                            ? color.opacity(0.50)
-                            : (colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.07)),
-                        lineWidth: 0.8
-                    )
-            )
-            .opacity(enabled ? 1.0 : 0.45)
+            tileBodyContent
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(tileFillColor)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(tileBorderColor, lineWidth: 0.8)
+                )
+                .opacity(enabled ? 1.0 : 0.45)
         }
         .buttonStyle(OmniInteractiveButtonStyle())
         .disabled(!enabled)

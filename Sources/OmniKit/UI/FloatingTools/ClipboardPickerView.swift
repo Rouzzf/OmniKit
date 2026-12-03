@@ -305,10 +305,10 @@ private struct CachedClipboardImageView: View {
             }
             let targetURL = url
             let key = cacheKey
-            let img = await Task.detached(priority: .userInitiated) {
-                NSImage(contentsOf: targetURL)
+            let data: Data? = await Task.detached(priority: .userInitiated) { () -> Data? in
+                try? Data(contentsOf: targetURL)
             }.value
-            if let img {
+            if let data, let img = NSImage(data: data) {
                 ClipboardPreviewCache.shared.setObject(img, forKey: key as NSString)
                 loadedImage = img
             }

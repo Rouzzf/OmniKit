@@ -612,16 +612,15 @@ final class ScreenRecorderService {
         if format == .gif {
             return NSImage(contentsOf: url)
         }
-        return await Task.detached(priority: .utility) {
+        let cgImage: CGImage? = await Task.detached(priority: .utility) { () -> CGImage? in
             let asset = AVURLAsset(url: url)
             let generator = AVAssetImageGenerator(asset: asset)
             generator.appliesPreferredTrackTransform = true
             generator.maximumSize = CGSize(width: 560, height: 340)
-            if let cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil) {
-                return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
-            }
-            return nil
+            return try? generator.copyCGImage(at: .zero, actualTime: nil)
         }.value
+        guard let cgImage else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
     }
 
     private static func makeOutputURL(format: ScreenRecordingFormat) -> URL {

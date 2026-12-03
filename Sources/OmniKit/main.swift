@@ -1,9 +1,14 @@
 import AppKit
+import CoreGraphics
 import Foundation
 import OmniKitCore
 
 if CommandLine.arguments.contains("--smoke-test") {
-    _ = NSApplication.shared
+    let isHeadlessCI = (ProcessInfo.processInfo.environment["CI"] != nil)
+        || (CGSessionCopyCurrentDictionary() == nil)
+    if !isHeadlessCI {
+        _ = NSApplication.shared
+    }
     MainActor.assumeIsolated {
         let state = AppState(smokeTestMode: true)
         state.sampleOnce()
@@ -11,18 +16,20 @@ if CommandLine.arguments.contains("--smoke-test") {
         state.sampleOnce()
         state.refreshProcessTopLists()
         state.trafficService.sampleInterfacesNow()
-        let menuBar = MenuBarController(appState: state)
-        menuBar.syncStatusItemLength()
-        guard let statusButton = menuBar.statusButton,
-              statusButton.frame.width >= 60,
-              statusButton.frame.height >= 20 else {
-            fputs("Smoke test failed: invalid status bar button frame \(String(describing: menuBar.statusButton?.frame))\n", stderr)
-            exit(1)
-        }
-        let popoverHeight = menuBar.debugPopover.contentViewController?.preferredContentSize.height ?? 0
-        guard popoverHeight >= 560 else {
-            fputs("Smoke test failed: invalid popover preferredContentSize.height \(popoverHeight)\n", stderr)
-            exit(1)
+        if !isHeadlessCI {
+            let menuBar = MenuBarController(appState: state)
+            menuBar.syncStatusItemLength()
+            guard let statusButton = menuBar.statusButton,
+                  statusButton.frame.width >= 60,
+                  statusButton.frame.height >= 20 else {
+                fputs("Smoke test failed: invalid status bar button frame \(String(describing: menuBar.statusButton?.frame))\n", stderr)
+                exit(1)
+            }
+            let popoverHeight = menuBar.debugPopover.contentViewController?.preferredContentSize.height ?? 0
+            guard popoverHeight >= 560 else {
+                fputs("Smoke test failed: invalid popover preferredContentSize.height \(popoverHeight)\n", stderr)
+                exit(1)
+            }
         }
         let reqData = Data("GET http://omnikit.local/test HTTP/1.1\r\nHost: omnikit.local\r\n\r\n".utf8)
         _ = HTTPPacketParser.parseRequestHead(reqData)
@@ -36,6 +43,7 @@ if CommandLine.arguments.contains("--smoke-test") {
         _ = SystemCleanerEngine.defaultCategories()
         _ = state.buildCommandActions()
         _ = OmniModuleDescriptor.all
+        _ = RolePresetEngine.spec(for: .minimalDaily)
         print("OK")
     }
     exit(0)

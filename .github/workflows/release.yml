@@ -47,6 +47,7 @@ jobs:
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           DMG_NAME: OmniKit-${{ steps.meta.outputs.tag }}-universal.dmg
+          SKIP_DMG_STYLING: "1"
         run: |
           bash scripts/build_dmg.sh --skip-build
           cd build
