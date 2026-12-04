@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed & Hardened
 - Moved Batch Rename, PDF Tools, App Uninstaller app discovery, and Network diagnostics off the main thread with cancellation/generation tokens (`scanGeneration`) and in-flight mutation locks.
 - Added safe confirmation alerts before destructive System Cleaner `.caution`/`.irreversible` cleanups (with one-click `Safe Only` preset & `$subItem` bindings), Batch Rename execution (preserving conflict/failed items & accurate undo journals), App Uninstaller self-bundle guard & running-app quit flow, and critical/`root` process kill + `SIGKILL` warnings.
-- Upgraded `OmniTheme` Light/Dark WCAG contrast tokens, reserved `sparkles` strictly for AI features, refreshed Translator & System Monitor compact layouts for all 6 languages (`2,697` verified `.lproj` keys, `0` unwrapped UI strings), and updated GitHub CI/Release runners to `macos-14`.
+- Upgraded `OmniTheme` Light/Dark WCAG contrast tokens, reserved `sparkles` strictly for AI features, refreshed Translator & System Monitor compact layouts for all 6 languages (`2,701` verified `.lproj` keys, `0` unwrapped UI strings), and kept GitHub CI/Release runners on `macos-15`.
 
 ## [1.3.0] - 2026-12-04
 

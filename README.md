@@ -248,7 +248,7 @@ OmniKit/
 - [x] **v2.0.0**:
   - [x] **Unified AI Configuration Center & 30s Guided Setup**: Dedicated **Settings → AI Service** hub with real readiness probing (`isAIReady`), local Ollama/LM Studio discovery, and Translator AI unification + free-engine fallback
   - [x] **Deep Cross-Tool Synergy & `ToolHandoffBus`**: Click-through workflows bridging Disk Lens, Cleaner/Uninstaller, Drop Shelf, PDF Tools, Batch Rename, Calendar, Scratchpad, Process Inspector (`PPID`), Traffic/Services/Tunnels, API Client/Packet Capture, and DevTools
-  - [x] **Safety, Concurrency & Polish Audit**: Off-main-thread PDF/Rename/Telemetry operations, irreversible cleaner & running-app uninstall safeguards, WCAG Light/Dark contrast audit, `sparkles` reserved strictly for AI, `macos-14` CI runners, and 2,697 verified 6-locale keys
+  - [x] **Safety, Concurrency & Polish Audit**: Off-main-thread PDF/Rename/Telemetry operations, irreversible cleaner & running-app uninstall safeguards, WCAG Light/Dark contrast audit, `sparkles` reserved strictly for AI, `macos-15` CI runners, and 2,701 verified 6-locale keys
 
 ---
 

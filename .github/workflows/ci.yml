@@ -8,8 +8,8 @@ on:
 
 jobs:
   build-and-test:
-    name: Build, Test & Smoke Check (macOS 14)
-    runs-on: macos-14
+    name: Build, Test & Smoke Check (macOS 15)
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository
