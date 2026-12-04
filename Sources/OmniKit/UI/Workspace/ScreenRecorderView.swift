@@ -18,7 +18,7 @@ struct ScreenRecorderView: View {
             HStack(spacing: 10) {
                 if recorder.isRecording {
                     OmniBadge(
-                        text: appState.t(String(format: "录制中 %.1fs · %d 帧", recorder.elapsedSeconds, recorder.capturedFrameCount),
+                        text: appState.t(String(format: OmniL10n.loc("录制中 %.1fs · %d 帧"), recorder.elapsedSeconds, recorder.capturedFrameCount),
                                          String(format: "REC %.1fs · %d frames", recorder.elapsedSeconds, recorder.capturedFrameCount)),
                         color: .red,
                         showDot: true
@@ -111,8 +111,7 @@ struct ScreenRecorderView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(appState.t("最近录屏导出（保存在桌面，共 \(recorder.history.count) 条）",
-                                        "Recent Exports (Saved to Desktop · \(recorder.history.count))"))
+                        Text(OmniL10n.locf("最近录屏导出（保存在桌面，共 %@ 条）", "\(recorder.history.count)"))
                             .font(.system(size: 13, weight: .semibold))
 
                         if recorder.history.isEmpty {
@@ -139,7 +138,7 @@ struct ScreenRecorderView: View {
                                             let pb = NSPasteboard.general
                                             pb.clearContents()
                                             pb.writeObjects([rec.url as NSURL])
-                                            ToastHUDController.shared.show(message: appState.t("已复制 \(rec.url.lastPathComponent)", "Copied \(rec.url.lastPathComponent)"), symbol: "doc.on.doc", accent: .green)
+                                            ToastHUDController.shared.show(message: OmniL10n.locf("已复制 %@", "\(rec.url.lastPathComponent)"), symbol: "doc.on.doc", accent: .green)
                                         }
                                         OmniActionButton(title: appState.t("访达定位", "Reveal"), systemImage: "folder", role: .secondary, height: 24) {
                                             NSWorkspace.shared.activateFileViewerSelecting([rec.url])

@@ -68,7 +68,7 @@ public struct SnippetItem: Identifiable, Codable, Sendable, Equatable, Hashable 
         id: UUID = UUID(),
         title: String,
         keyword: String,
-        category: String = "通用",
+        category: String = OmniL10n.loc("通用"),
         content: String,
         updatedAt: Date = Date()
     ) {

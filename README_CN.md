@@ -18,7 +18,7 @@
 
 ---
 
-**OmniKit** 将 **56 项原生 macOS 高频能力**融为一体：融合了硬件状态栏遥测、智能命令面板、截图标注贴图 OCR、流式 MP4/GIF 录屏、极简农历/会议日历、HTTP 抓包调试、SSH 内网穿透、PDF/图片/批量改名与 20 款开发微工具。支持 **4 大场景角色预设**与 **中/英实时双语切换**，无论是普通日常办公、全栈研发、UI 设计还是运维测试，都能即装即用、常驻省电。
+**OmniKit** 将 **57 项原生 macOS 高频能力**融为一体：融合了硬件状态栏遥测、智能命令面板、原生 AI 助手（Ollama / BYOK）、截图标注贴图 OCR、流式 MP4/GIF 录屏、极简农历/会议日历、HTTP 抓包调试、SSH 内网穿透、PDF/图片/批量改名与 20 款开发微工具。支持 **4 大场景角色预设**与 **6 种主流语言实时热切换（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语）**，无需重启即可全域生效，常驻低耗。
 
 ## 实机预览
 
@@ -80,11 +80,11 @@
 | **日常精简** | 普通办公、学生、极轻低耗党 | 系统监控、截图 OCR、划词翻译、剪贴板历史、窗口分屏、防休眠、灵感便签、番茄专注、缓存清理、软件彻底卸载、PDF 工具、扫码快传、极简日历、磁盘透视 |
 | **全栈开发** | 前后端、DevOps、测试工程师 | 简易抓包、API 调试器、端口进程管理、本地服务（Brew/Docker）、Hosts 切换、SSH 隧道/Cloudflare、代码片段、访达右键助手、应用更新、20 款开发微工具 |
 | **设计视觉** | UI/UX 设计师、教程录制、运营 | 截图贴图标注、流式 MP4/GIF 录屏、按键回显 HUD、取色器 + WCAG 色阶、屏幕像素标尺、批量压图转格式、PDF 工具、批量重命名、文件中转站 |
-| **全能旗舰** | 重度极客与多面手用户 | 全部 **33 项核心模块** + **20 款开发微工具** + 像素标尺 / 窗口切换器 / 快捷键速查（共 **56 项**） |
+| **全能旗舰** | 重度极客与多面手用户 | 全部 **34 项核心模块** + **20 款开发微工具** + 像素标尺 / 窗口切换器 / 快捷键速查（共 **57 项**） |
 
 ---
 
-## 完整能力矩阵（56 项原生工具）
+## 完整能力矩阵（57 项原生工具）
 
 <details open>
 <summary><b>展开查看全部模块说明</b></summary>
@@ -101,8 +101,9 @@
 - **流式屏幕录制（`⇧⌘G`）**：支持 3-2-1 倒计时、边录边写磁盘的 H.264 MP4（内录系统声 + macOS 15+ 麦克风人声）、有界内存 GIF 动图、KeyCastr 按键回显、顶部悬浮停止条与右下角缩略图导出卡片。
 - **屏幕取色器（`⇧⌘P`） & 像素标尺（`⌥L`）**：HEX/RGB/HSL/SwiftUI 复制、WCAG 对比度检测与全屏十字标尺测量。
 
-### 高效办公与日历议程
-- **智能命令面板（`⌥Space`）**：Frecency 常用记忆加权、剪贴板意图自动识别（JSON/时间戳/`0x`/JWT/Cron/Base64/算式）并右侧实时高亮预览、支持应用启动、Spotlight 文件/路径搜索（`~/` 与 `f `）、`:3000` 查杀端口与自定义 Shell/Python 脚本触发。
+### 高效办公、AI 助手与日历议程
+- **原生 AI 智能助手（`⇧⌘I`、命令面板 `ai <提示>` / `? <问题>`、截图 OCR 直送 AI）**：零第三方包原生 SSE 流式客户端，支持本地零费用 **Ollama** / **LM Studio** 自动探测模型，以及自定义 **OpenAI** / **DeepSeek** / **OpenRouter** / 兼容接口 Key，内置自由问答、内容摘要、报错诊断、文本润色、命令/SQL/正则生成与代码审查 6 大场景。
+- **智能命令面板（`⌥Space`）**：Frecency 常用记忆加权、剪贴板意图自动识别（JSON/时间戳/`0x`/JWT/Cron/Base64/算式）并右侧实时高亮预览、支持应用启动、Spotlight 文件/路径搜索（`~/` 与 `f `）、`:3000` 查杀端口、`ai ` 直问与交互式 `list` 扩展。
 - **极简日历 & 一键入会（`⌥⌘C`）**：带周数与 **原生中国农历/传统节日** 的 6×7 月视图，同步 `EventKit` 日程并在会前 3 分钟弹出桌面入会卡片（支持 Zoom / Google Meet / Teams / 腾讯会议 / 飞书会议 / 钉钉 / Webex），可选状态栏会议倒计时胶囊。
 - **划词/悬停翻译（`⌥D` / `⌥S`）**：划词气泡、Option 悬停取词、系统词典离线释义与截图一步直译。
 - **剪贴板历史（`⇧⌘V`）、窗口管理（`⌃⌥方向键` / AltTab 切换器 `⌥W` / 当前 App 快捷键速查 `⌥/`）**：隐私应用黑名单过滤、图片缩略图、桌面工作区恢复与全局单条快捷键禁用保护。
@@ -177,8 +178,9 @@ open build/OmniKit.app
 
 ## 社区命令面板扩展（`omnikit-extension.json`）
 
-无需重编 Xcode，即可使用 Shell / Python 脚本扩展 `⌥ Space` 命令面板（目录位于 `~/Library/Application Support/OmniKit/Extensions/<id>/`）。仓库 [`examples/extensions/`](examples/extensions/) 已内置 3 个开箱示例：
+无需重编 Xcode，即可使用 Shell / Python 脚本扩展 `⌥ Space` 命令面板（目录位于 `~/Library/Application Support/OmniKit/Extensions/<id>/`）。支持在「**设置 → 模块开关 → 新建扩展模板…**」中一键创建模板并测试运行，仓库 [`examples/extensions/`](examples/extensions/) 已内置 4 个开箱示例：
 
+- `dev-cheatsheet`（触发词 `cheat`）— 支持 `list` 交互式列表与实时过滤的 Git / Docker / lsof / Swift 速查扩展
 - `git-repo-pulse`（触发词 `gpulse`）— 一键查看本地 Git 仓库分支、变更与最近提交
 - `port-health-check`（触发词 `probe`）— 探测本机 TCP 端口与 `lsof` 占用进程
 - `url-slugify`（触发词 `slug`）— 将任意文本转成小写短横线 URL Slug 并自动复制
@@ -217,6 +219,10 @@ OmniKit/
   - [x] **零成本（$0）** 本地持久自签名助手（`scripts/setup_local_codesign.sh`），兼顾通过 `OMNIKIT_CODESIGN_IDENTITY` 接入可选 Developer ID
   - [x] 深度中英双语覆盖（Hub、托盘弹窗、设置页 5 大标签、日历倒计时、录屏、主要工具顶部栏）
   - [x] 社区命令面板扩展清单规范（`omnikit-extension.json` + 3 个可运行示例 + `trigger arg` 触发 + 悬浮预览卡片 + 源码查看器）
+- [x] **v1.2.0**：
+  - [x] 6 种主流语言完整本地化 + 跟随系统（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语），原生 `.lproj` 与 `InfoPlist.strings` 权限提示，搭配 `scripts/check_i18n.py --strict` CI 门禁
+  - [x] 原生 AI 助手（`⇧⌘I`、`⌥Space` `ai ` / `?`、截图 OCR 直送 AI），支持本地 Ollama / LM Studio 与 BYOK OpenAI 兼容 SSE 流式响应
+  - [x] 社区扩展 2.0：`outputMode: "list"` 面板内实时过滤交互列表、设置页向导新建扩展模板与一键试跑，以及内置第 4 个示例 `dev-cheatsheet`
 
 ---
 

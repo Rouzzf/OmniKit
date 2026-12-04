@@ -192,10 +192,10 @@ public enum LANShareEngine {
         let pinSuffix = pinQuery.isEmpty ? "" : "?pin=\(pinQuery)"
         let filesHTML: String
         if sharedFiles.isEmpty {
-            filesHTML = "<p class=\"muted\">Mac 端暂未添加下载文件</p>"
+            filesHTML = OmniL10n.loc("<p class=\"muted\">Mac 端暂未添加下载文件</p>")
         } else {
             filesHTML = sharedFiles.map { file in
-                "<a class=\"file-row\" href=\"/download/\(file.id)\(pinSuffix)\"><span>\(escapeHTML(file.name))</span><span class=\"pill\">\(escapeHTML(file.sizeLabel)) · 下载</span></a>"
+                OmniL10n.locf("<a class=\"file-row\" href=\"/download/%@%@\"><span>%@</span><span class=\"pill\">%@ · 下载</span></a>", "\(file.id)", "\(pinSuffix)", "\(escapeHTML(file.name))", "\(escapeHTML(file.sizeLabel))")
             }.joined(separator: "\n")
         }
 
@@ -275,7 +275,7 @@ public enum LANShareEngine {
     }
 
     public static func renderPINPromptHTML(invalidAttempt: Bool = false) -> String {
-        let errorBanner = invalidAttempt ? "<p style=\"color:#f87171;\">访问 PIN 不正确，请重试</p>" : ""
+        let errorBanner = invalidAttempt ? OmniL10n.loc("<p style=\"color:#f87171;\">访问 PIN 不正确，请重试</p>") : ""
         return """
         <!doctype html>
         <html lang="zh-CN">

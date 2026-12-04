@@ -68,7 +68,7 @@ public enum RolePresetEngine {
                     .systemMonitor, .screenshot, .translator, .clipboard,
                     .windowManager, .keepAwake, .scratchpad, .focusTimer,
                     .systemCleaner, .appUninstaller, .pdfTools, .lanShare,
-                    .miniCalendar, .diskLens
+                    .miniCalendar, .diskLens, .aiAssistant
                 ],
                 popoverTiles: [
                     .screenshot, .screenshotTranslate, .translateSelection, .clipboard,
@@ -89,7 +89,7 @@ public enum RolePresetEngine {
                     .hostsManager, .devTools, .tunnelManager, .apiClient,
                     .localServices, .screenshot, .clipboard, .windowManager,
                     .snippets, .rightClickHelper, .translator, .appUpdater,
-                    .inputPeripherals, .miniCalendar, .usbInspector
+                    .inputPeripherals, .miniCalendar, .usbInspector, .aiAssistant
                 ],
                 popoverTiles: [
                     .screenshot, .clipboard, .devJSON, .portManager,

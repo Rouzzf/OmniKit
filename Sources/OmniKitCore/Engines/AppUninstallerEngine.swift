@@ -194,22 +194,22 @@ public enum AppUninstallerEngine {
     ) -> [AssociatedAppFile] {
         let libraryURL = homeDirectory.appendingPathComponent("Library", isDirectory: true)
         let userLocations: [(folder: String, category: String)] = [
-            ("Application Support", "应用支持"),
-            ("Caches", "应用缓存"),
-            ("Preferences", "偏好设置"),
-            ("Preferences/ByHost", "主机偏好"),
-            ("Saved Application State", "窗口状态"),
-            ("Logs", "运行日志"),
-            ("Containers", "沙盒容器"),
+            ("Application Support", OmniL10n.loc("应用支持")),
+            ("Caches", OmniL10n.loc("应用缓存")),
+            ("Preferences", OmniL10n.loc("偏好设置")),
+            ("Preferences/ByHost", OmniL10n.loc("主机偏好")),
+            ("Saved Application State", OmniL10n.loc("窗口状态")),
+            ("Logs", OmniL10n.loc("运行日志")),
+            ("Containers", OmniL10n.loc("沙盒容器")),
             ("Group Containers", "App Group"),
-            ("Application Scripts", "应用脚本"),
-            ("HTTPStorages", "网络存储"),
-            ("WebKit", "网页缓存"),
-            ("Cookies", "Cookie 存储"),
-            ("LaunchAgents", "登录启动项"),
-            ("Services", "系统服务"),
-            ("QuickLook", "快速预览插件"),
-            ("Internet Plug-Ins", "浏览器插件")
+            ("Application Scripts", OmniL10n.loc("应用脚本")),
+            ("HTTPStorages", OmniL10n.loc("网络存储")),
+            ("WebKit", OmniL10n.loc("网页缓存")),
+            ("Cookies", OmniL10n.loc("Cookie 存储")),
+            ("LaunchAgents", OmniL10n.loc("登录启动项")),
+            ("Services", OmniL10n.loc("系统服务")),
+            ("QuickLook", OmniL10n.loc("快速预览插件")),
+            ("Internet Plug-Ins", OmniL10n.loc("浏览器插件"))
         ]
 
         let bundleIdLower = app.bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -306,11 +306,11 @@ public enum AppUninstallerEngine {
         for candidate in Set([fileStemLower, compactStemLower]).filter({ $0.count >= 4 && !protectedDotfileNames.contains($0) }) {
             let configSub = homeDirectory.appendingPathComponent(".config/\(candidate)", isDirectory: true)
             if fm.fileExists(atPath: configSub.path), seenPaths.insert(configSub.standardizedFileURL.path).inserted {
-                found.append(AssociatedAppFile(url: configSub, category: "CLI/配置目录", sizeBytes: directorySize(at: configSub), requiresAdmin: false, isSelected: true))
+                found.append(AssociatedAppFile(url: configSub, category: OmniL10n.loc("CLI/配置目录"), sizeBytes: directorySize(at: configSub), requiresAdmin: false, isSelected: true))
             }
             let dotFolder = homeDirectory.appendingPathComponent(".\(candidate)", isDirectory: true)
             if fm.fileExists(atPath: dotFolder.path), seenPaths.insert(dotFolder.standardizedFileURL.path).inserted {
-                found.append(AssociatedAppFile(url: dotFolder, category: "隐藏配置目录", sizeBytes: directorySize(at: dotFolder), requiresAdmin: false, isSelected: true))
+                found.append(AssociatedAppFile(url: dotFolder, category: OmniL10n.loc("隐藏配置目录"), sizeBytes: directorySize(at: dotFolder), requiresAdmin: false, isSelected: true))
             }
         }
 
@@ -318,13 +318,13 @@ public enum AppUninstallerEngine {
         if includeSystemLibrary {
             let sysLibrary = URL(fileURLWithPath: "/Library", isDirectory: true)
             let sysLocations: [(folder: String, category: String)] = [
-                ("Application Support", "系统级支持"),
-                ("Caches", "系统级缓存"),
-                ("Preferences", "系统级偏好"),
-                ("LaunchAgents", "全局启动 Agent"),
-                ("LaunchDaemons", "全局守护进程"),
-                ("PrivilegedHelperTools", "特权辅助工具"),
-                ("Logs", "系统级日志")
+                ("Application Support", OmniL10n.loc("系统级支持")),
+                ("Caches", OmniL10n.loc("系统级缓存")),
+                ("Preferences", OmniL10n.loc("系统级偏好")),
+                ("LaunchAgents", OmniL10n.loc("全局启动 Agent")),
+                ("LaunchDaemons", OmniL10n.loc("全局守护进程")),
+                ("PrivilegedHelperTools", OmniL10n.loc("特权辅助工具")),
+                ("Logs", OmniL10n.loc("系统级日志"))
             ]
             for loc in sysLocations {
                 let folderURL = sysLibrary.appendingPathComponent(loc.folder, isDirectory: true)
@@ -382,13 +382,13 @@ public enum AppUninstallerEngine {
 
         let libraryURL = homeDirectory.appendingPathComponent("Library", isDirectory: true)
         let scanFolders: [(folder: String, category: String)] = [
-            ("Application Support", "已卸载残留支持"),
-            ("Caches", "已卸载残留缓存"),
-            ("Containers", "已卸载沙盒容器"),
-            ("Saved Application State", "已卸载窗口状态"),
-            ("LaunchAgents", "孤立启动项"),
-            ("HTTPStorages", "已卸载网络存储"),
-            ("WebKit", "已卸载网页缓存")
+            ("Application Support", OmniL10n.loc("已卸载残留支持")),
+            ("Caches", OmniL10n.loc("已卸载残留缓存")),
+            ("Containers", OmniL10n.loc("已卸载沙盒容器")),
+            ("Saved Application State", OmniL10n.loc("已卸载窗口状态")),
+            ("LaunchAgents", OmniL10n.loc("孤立启动项")),
+            ("HTTPStorages", OmniL10n.loc("已卸载网络存储")),
+            ("WebKit", OmniL10n.loc("已卸载网页缓存"))
         ]
 
         let fm = FileManager.default

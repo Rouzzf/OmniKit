@@ -24,6 +24,7 @@ struct TrafficMonitorView: View {
         case name = "进程名"
 
         var id: String { rawValue }
+        var localizedTitle: String { OmniL10n.loc(rawValue) }
         var defaultAscending: Bool { self == .name }
     }
 
@@ -34,6 +35,7 @@ struct TrafficMonitorView: View {
         case state = "状态"
 
         var id: String { rawValue }
+        var localizedTitle: String { OmniL10n.loc(rawValue) }
     }
 
     // Network diagnostics state
@@ -58,6 +60,7 @@ struct TrafficMonitorView: View {
         case udp = "UDP"
 
         var id: String { rawValue }
+        var localizedTitle: String { OmniL10n.loc(rawValue) }
     }
 
     private struct InspectedPIDWrapper: Identifiable {
@@ -131,10 +134,10 @@ struct TrafficMonitorView: View {
         let base = traffic.connections.filter { conn in
             switch connectionFilter {
             case .all: break
-            case .publicNet: if !conn.routeBadge.contains("公网") { return false }
-            case .proxied: if !conn.routeBadge.contains("代理") { return false }
-            case .tunnel: if !conn.routeBadge.contains("TUN") { return false }
-            case .lan: if !(conn.routeBadge.contains("局域网") || conn.routeBadge.contains("回环")) { return false }
+            case .publicNet: if conn.routeKind != .publicNet { return false }
+            case .proxied: if conn.routeKind != .proxied { return false }
+            case .tunnel: if conn.routeKind != .tunnel { return false }
+            case .lan: if !(conn.routeKind == .lan || conn.routeKind == .loopback) { return false }
             case .tcp: if conn.protocolName != "TCP" { return false }
             case .udp: if conn.protocolName != "UDP" { return false }
             }
@@ -145,6 +148,7 @@ struct TrafficMonitorView: View {
                 || conn.remoteEndpoint.lowercased().contains(q)
                 || conn.localEndpoint.lowercased().contains(q)
                 || conn.routeBadge.lowercased().contains(q)
+                || conn.localizedRouteBadge(lang: appState.appLanguage).lowercased().contains(q)
         }
 
         let asc = connectionSortAscending
@@ -208,7 +212,7 @@ struct TrafficMonitorView: View {
                                         Text(info.ip)
                                             .font(.system(size: 17, weight: .bold, design: .monospaced))
                                             .textSelection(.enabled)
-                                        CopyActionButton(title: "复制 IP", valueToCopy: info.ip)
+                                        CopyActionButton(title: OmniL10n.loc("复制 IP"), valueToCopy: info.ip)
                                         if info.latencyMs > 0 {
                                             OmniBadge(text: "\(info.latencyMs) ms", color: info.latencyMs < 150 ? .green : .orange)
                                         }
@@ -216,15 +220,17 @@ struct TrafficMonitorView: View {
                                             OmniBadge(text: info.asn, color: .secondary)
                                         }
                                     }
-                                    Text("\(info.locationDisplay)\(info.isp.isEmpty ? "" : " · 运营商 \(info.isp)")\(info.timezone.isEmpty ? "" : " · \(info.timezone)")")
+                                    let ispPart = info.isp.isEmpty ? "" : OmniL10n.locf(" · 运营商 %@", "\(info.isp)")
+                                    let tzPart = info.timezone.isEmpty ? "" : " · \(info.timezone)"
+                                    Text("\(info.locationDisplay)\(ispPart)\(tzPart)")
                                         .font(.system(size: 12))
                                         .foregroundStyle(.secondary)
                                 }
                             } else {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(traffic.isFetchingPublicIP ? "正在并发探测公网出口与归属地…" : "尚未获取公网 IP 信息")
+                                    Text(traffic.isFetchingPublicIP ? OmniL10n.loc("正在并发探测公网出口与归属地…") : OmniL10n.loc("尚未获取公网 IP 信息"))
                                         .font(.system(size: 14, weight: .semibold))
-                                    Text("支持自动回退多路 GeoIP 源与中文区域解析")
+                                    Text(OmniL10n.loc("支持自动回退多路 GeoIP 源与中文区域解析"))
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(.secondary)
                                 }
@@ -235,7 +241,7 @@ struct TrafficMonitorView: View {
                             if let dom = traffic.domesticIPInfo, dom.ip != traffic.publicIPInfo?.ip {
                                 VStack(alignment: .trailing, spacing: 2.5) {
                                     HStack(spacing: 5) {
-                                        OmniBadge(text: "直连出口", color: .blue)
+                                        OmniBadge(text: OmniL10n.loc("直连出口"), color: .blue)
                                         Text("\(dom.flagEmoji) \(dom.ip)")
                                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                                             .textSelection(.enabled)
@@ -247,7 +253,7 @@ struct TrafficMonitorView: View {
                             }
 
                             OmniActionButton(
-                                title: traffic.isFetchingPublicIP ? "查询中…" : "刷新地址",
+                                title: traffic.isFetchingPublicIP ? OmniL10n.loc("查询中…") : OmniL10n.loc("刷新地址"),
                                 systemImage: "arrow.triangle.2.circlepath",
                                 role: .secondary,
                                 height: 28
@@ -263,14 +269,14 @@ struct TrafficMonitorView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 topologyBadge(
-                                    label: "内网 \(appState.metrics.primaryInterface)",
+                                    label: OmniL10n.locf("内网 %@", "\(appState.metrics.primaryInterface)"),
                                     value: appState.metrics.localIPAddress,
                                     color: .cyan
                                 )
 
                                 if let vpnIP = appState.metrics.vpnIPAddress {
                                     topologyBadge(
-                                        label: "隧道 \(appState.metrics.vpnInterface ?? "utun")",
+                                        label: OmniL10n.locf("隧道 %@", "\(appState.metrics.vpnInterface ?? "utun")"),
                                         value: vpnIP,
                                         color: .purple
                                     )
@@ -278,7 +284,7 @@ struct TrafficMonitorView: View {
 
                                 if let gw = traffic.gatewayIP, !gw.isEmpty {
                                     topologyBadge(
-                                        label: "网关",
+                                        label: OmniL10n.loc("网关"),
                                         value: gw,
                                         color: .secondary
                                     )
@@ -307,30 +313,30 @@ struct TrafficMonitorView: View {
                 // 4 Summary Cards
                 HStack(spacing: 12) {
                     summaryCard(
-                        title: "实时下行",
+                        title: OmniL10n.loc("实时下行"),
                         value: SystemMetricsFormatter.formatRate(traffic.currentDownloadBps),
-                        sub: "峰值 \(SystemMetricsFormatter.formatRate(traffic.peakDownloadBps))",
+                        sub: OmniL10n.locf("峰值 %@", "\(SystemMetricsFormatter.formatRate(traffic.peakDownloadBps))"),
                         icon: "arrow.down.circle.fill",
                         color: .green
                     )
                     summaryCard(
-                        title: "实时上行",
+                        title: OmniL10n.loc("实时上行"),
                         value: SystemMetricsFormatter.formatRate(traffic.currentUploadBps),
-                        sub: "峰值 \(SystemMetricsFormatter.formatRate(traffic.peakUploadBps))",
+                        sub: OmniL10n.locf("峰值 %@", "\(SystemMetricsFormatter.formatRate(traffic.peakUploadBps))"),
                         icon: "arrow.up.circle.fill",
                         color: .orange
                     )
                     summaryCard(
-                        title: "会话累计下载",
+                        title: OmniL10n.loc("会话累计下载"),
                         value: SystemMetricsFormatter.formatBytes(traffic.sessionDownloadBytes),
-                        sub: "\(traffic.discoveredPorts.count) 个本地监听端口",
+                        sub: OmniL10n.locf("%@ 个本地监听端口", "\(traffic.discoveredPorts.count)"),
                         icon: "tray.and.arrow.down.fill",
                         color: .blue
                     )
                     summaryCard(
-                        title: "会话累计上传",
+                        title: OmniL10n.loc("会话累计上传"),
                         value: SystemMetricsFormatter.formatBytes(traffic.sessionUploadBytes),
-                        sub: "\(traffic.connections.count) 个活跃 TCP/UDP 连接",
+                        sub: OmniL10n.locf("%@ 个活跃 TCP/UDP 连接", "\(traffic.connections.count)"),
                         icon: "tray.and.arrow.up.fill",
                         color: .purple
                     )
@@ -340,17 +346,17 @@ struct TrafficMonitorView: View {
                 OmniCard {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Label("上下行实时吞吐趋势 (KB/s)", systemImage: "waveform.path.ecg")
+                            Label(OmniL10n.loc("上下行实时吞吐趋势 (KB/s)"), systemImage: "waveform.path.ecg")
                                 .font(.system(size: 13.5, weight: .semibold))
                             Spacer()
                             HStack(spacing: 12) {
                                 HStack(spacing: 4) {
                                     Circle().fill(.green).frame(width: 7, height: 7)
-                                    Text("下行").font(.system(size: 11)).foregroundStyle(.secondary)
+                                    Text(OmniL10n.loc("下行")).font(.system(size: 11)).foregroundStyle(.secondary)
                                 }
                                 HStack(spacing: 4) {
                                     Circle().fill(.orange).frame(width: 7, height: 7)
-                                    Text("上行").font(.system(size: 11)).foregroundStyle(.secondary)
+                                    Text(OmniL10n.loc("上行")).font(.system(size: 11)).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -387,7 +393,7 @@ struct TrafficMonitorView: View {
                 // Active Network Interfaces
                 if !traffic.interfaces.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("活跃网络接口 (\(traffic.interfaces.count))")
+                        Text(OmniL10n.locf("活跃网络接口 (%@)", "\(traffic.interfaces.count)"))
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(.secondary)
 
@@ -404,7 +410,7 @@ struct TrafficMonitorView: View {
                                             Spacer()
                                             if let ip = iface.ipv4 {
                                                 Button {
-                                                    appState.clipboardService.copyPlainText(ip, toastMessage: "已复制 IP \(ip)")
+                                                    appState.clipboardService.copyPlainText(ip, toastMessage: OmniL10n.locf("已复制 IP %@", "\(ip)"))
                                                 } label: {
                                                     Text(ip)
                                                         .font(.system(size: 11, design: .monospaced))
@@ -427,7 +433,7 @@ struct TrafficMonitorView: View {
                                         }
 
                                         HStack {
-                                            Text("本次会话：收 \(SystemMetricsFormatter.formatBytes(iface.sessionReceivedBytes)) · 发 \(SystemMetricsFormatter.formatBytes(iface.sessionSentBytes))")
+                                            Text(OmniL10n.locf("本次会话：收 %@ · 发 %@", "\(SystemMetricsFormatter.formatBytes(iface.sessionReceivedBytes))", "\(SystemMetricsFormatter.formatBytes(iface.sessionSentBytes))"))
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(.secondary)
                                                 .monospacedDigit()
@@ -453,9 +459,9 @@ struct TrafficMonitorView: View {
                             HStack(spacing: 12) {
                                 OmniSegmentedControl(
                                     options: [
-                                        (0, "进程全维流量 (\(traffic.processes.count))"),
-                                        (1, "活跃连接与出口 (\(traffic.connections.count))"),
-                                        (2, "网络诊断与 IP 查询")
+                                        (0, OmniL10n.locf("进程全维流量 (%@)", "\(traffic.processes.count)")),
+                                        (1, OmniL10n.locf("活跃连接与出口 (%@)", "\(traffic.connections.count)")),
+                                        (2, OmniL10n.loc("网络诊断与 IP 查询"))
                                     ],
                                     selection: $tab
                                 )
@@ -463,7 +469,7 @@ struct TrafficMonitorView: View {
                                 Spacer(minLength: 8)
 
                                 if tab != 2 {
-                                    OmniSearchField(placeholder: "过滤进程名、PID、端口或出口 IP…", text: $searchQuery)
+                                    OmniSearchField(placeholder: OmniL10n.loc("过滤进程名、PID、端口或出口 IP…"), text: $searchQuery)
                                         .frame(width: 220)
                                 }
                             }
@@ -471,21 +477,21 @@ struct TrafficMonitorView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 OmniSegmentedControl(
                                     options: [
-                                        (0, "进程全维流量 (\(traffic.processes.count))"),
-                                        (1, "活跃连接与出口 (\(traffic.connections.count))"),
-                                        (2, "网络诊断与 IP 查询")
+                                        (0, OmniL10n.locf("进程全维流量 (%@)", "\(traffic.processes.count)")),
+                                        (1, OmniL10n.locf("活跃连接与出口 (%@)", "\(traffic.connections.count)")),
+                                        (2, OmniL10n.loc("网络诊断与 IP 查询"))
                                     ],
                                     selection: $tab
                                 )
                                 if tab != 2 {
-                                    OmniSearchField(placeholder: "过滤进程名、PID、端口或出口 IP…", text: $searchQuery)
+                                    OmniSearchField(placeholder: OmniL10n.loc("过滤进程名、PID、端口或出口 IP…"), text: $searchQuery)
                                 }
                             }
                         }
 
                         if tab == 0 {
                             HStack(spacing: 6) {
-                                Text("排序:")
+                                Text(OmniL10n.loc("排序:"))
                                     .font(.system(size: 11, weight: .medium))
                                     .foregroundStyle(.secondary)
                                 ScrollView(.horizontal, showsIndicators: false) {
@@ -501,7 +507,7 @@ struct TrafficMonitorView: View {
                                                 }
                                             } label: {
                                                 HStack(spacing: 3) {
-                                                    Text(item.rawValue)
+                                                    Text(item.localizedTitle)
                                                     if selected {
                                                         Image(systemName: processSortAscending ? "chevron.up" : "chevron.down")
                                                             .font(.system(size: 8.5, weight: .bold))
@@ -530,7 +536,7 @@ struct TrafficMonitorView: View {
                                             Button {
                                                 connectionFilter = item
                                             } label: {
-                                                Text(item.rawValue)
+                                                Text(item.localizedTitle)
                                                     .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
                                                     .padding(.horizontal, 10)
                                                     .frame(height: 26)
@@ -553,7 +559,7 @@ struct TrafficMonitorView: View {
                                             }
                                         } label: {
                                             HStack {
-                                                Text(mode.rawValue)
+                                                Text(mode.localizedTitle)
                                                 if connectionSortMode == mode {
                                                     Image(systemName: connectionSortAscending ? "chevron.up" : "chevron.down")
                                                 }
@@ -562,7 +568,7 @@ struct TrafficMonitorView: View {
                                     }
                                 } label: {
                                     HStack(spacing: 4) {
-                                        Text("按\(connectionSortMode.rawValue)")
+                                        Text(OmniL10n.locf("按 %@ 排序", connectionSortMode.localizedTitle))
                                         Image(systemName: connectionSortAscending ? "chevron.up" : "chevron.down")
                                             .font(.system(size: 8.5, weight: .bold))
                                     }
@@ -620,7 +626,7 @@ struct TrafficMonitorView: View {
 
     private func topologyBadge(label: String, value: String, color: Color) -> some View {
         Button {
-            appState.clipboardService.copyPlainText(value, toastMessage: "已复制 \(value)")
+            appState.clipboardService.copyPlainText(value, toastMessage: OmniL10n.locf("已复制 %@", "\(value)"))
         } label: {
             HStack(spacing: 6) {
                 OmniBadge(text: label, color: color)
@@ -635,7 +641,7 @@ struct TrafficMonitorView: View {
             .background(RoundedRectangle(cornerRadius: 7).fill(OmniPalette.subtleSurface(colorScheme)))
         }
         .buttonStyle(.plain)
-        .help("点击复制 \(value)")
+        .help(OmniL10n.locf("点击复制 %@", "\(value)"))
     }
 
     private func summaryCard(title: String, value: String, sub: String, icon: String, color: Color) -> some View {
@@ -664,7 +670,7 @@ struct TrafficMonitorView: View {
     @ViewBuilder
     private var processesList: some View {
         if filteredProcesses.isEmpty {
-            Text("暂无进程流量数据（可点击右上角「刷新进程与端口」重新采集）")
+            Text(OmniL10n.loc("暂无进程流量数据（可点击右上角「刷新进程与端口」重新采集）"))
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -703,7 +709,7 @@ struct TrafficMonitorView: View {
                                     )
                                 }
                                 if proc.connectionCount > 0 {
-                                    OmniBadge(text: "\(proc.connectionCount) 连接", color: .green)
+                                    OmniBadge(text: OmniL10n.locf("%@ 连接", "\(proc.connectionCount)"), color: .green)
                                 }
                             }
 
@@ -714,7 +720,7 @@ struct TrafficMonitorView: View {
                                         .frame(width: 160)
                                 }
                                 if !proc.remoteEndpointsPreview.isEmpty {
-                                    Text("出口: \(proc.remoteEndpointsPreview.prefix(2).joined(separator: ", "))")
+                                    Text(OmniL10n.locf("出口: %@", "\(proc.remoteEndpointsPreview.prefix(2).joined(separator: ", "))"))
                                         .font(.system(size: 10.5, design: .monospaced))
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -735,7 +741,7 @@ struct TrafficMonitorView: View {
                             .monospacedDigit()
 
                             if proc.totalCombinedBytes > 0 {
-                                Text("累计收 \(SystemMetricsFormatter.formatBytes(proc.totalBytesIn)) · 发 \(SystemMetricsFormatter.formatBytes(proc.totalBytesOut))")
+                                Text(OmniL10n.locf("累计收 %@ · 发 %@", "\(SystemMetricsFormatter.formatBytes(proc.totalBytesIn))", "\(SystemMetricsFormatter.formatBytes(proc.totalBytesOut))"))
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()
@@ -743,7 +749,7 @@ struct TrafficMonitorView: View {
                         }
 
                         if proc.pid != ProcessInfo.processInfo.processIdentifier {
-                            OmniActionButton(title: "结束", role: .destructive, height: 22) {
+                            OmniActionButton(title: OmniL10n.loc("结束"), role: .destructive, height: 22) {
                                 appState.killAnyProcess(pid: proc.pid, name: proc.processName, force: false)
                             }
                         }
@@ -755,7 +761,7 @@ struct TrafficMonitorView: View {
                     .onTapGesture {
                         inspectedPID = proc.pid
                     }
-                    .help("点击查看进程全部端口、连接与出口 IP 归属地")
+                    .help(OmniL10n.loc("点击查看进程全部端口、连接与出口 IP 归属地"))
                 }
             }
         }
@@ -764,7 +770,7 @@ struct TrafficMonitorView: View {
     @ViewBuilder
     private var connectionsList: some View {
         if filteredConnections.isEmpty {
-            Text("当前未检测到匹配的 TCP/UDP Socket 连接")
+            Text(OmniL10n.loc("当前未检测到匹配的 TCP/UDP Socket 连接"))
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -774,7 +780,7 @@ struct TrafficMonitorView: View {
                 ForEach(filteredConnections.prefix(80)) { conn in
                     let cleanIP = NetworkDiagnosticsEngine.stripBracketsAndScope(conn.remoteAddress)
                     let geoLabel = traffic.remoteGeoLabels[cleanIP]
-                        ?? (conn.routeBadge.isEmpty ? "🌐 公网外连" : conn.routeBadge)
+                        ?? conn.localizedRouteBadge(lang: appState.appLanguage)
 
                     HStack(spacing: 10) {
                         ProcessIconView(pid: conn.pid, size: 18)
@@ -812,7 +818,7 @@ struct TrafficMonitorView: View {
                             HStack(spacing: 6) {
                                 Text(geoLabel)
                                     .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(geoLabel.contains("代理") ? .purple : .secondary)
+                                    .foregroundStyle(conn.routeKind == .proxied ? .purple : .secondary)
                                 Text("· \(conn.ipVersion)")
                                     .font(.system(size: 10))
                                     .foregroundStyle(.tertiary)
@@ -829,7 +835,7 @@ struct TrafficMonitorView: View {
                         CopyActionButton(
                             title: "IP",
                             valueToCopy: cleanIP.isEmpty ? conn.remoteEndpoint : cleanIP,
-                            toastMessage: "已复制 \(cleanIP.isEmpty ? conn.remoteEndpoint : cleanIP)"
+                            toastMessage: OmniL10n.locf("已复制 %@", "\(cleanIP.isEmpty ? conn.remoteEndpoint : cleanIP)")
                         )
                     }
                     .padding(.horizontal, 10)
@@ -843,15 +849,15 @@ struct TrafficMonitorView: View {
     private var diagnosticsPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                OmniTextField(placeholder: "主机域名或 IP（如 github.com / 203.0.113.42）", text: $diagHost)
+                OmniTextField(placeholder: OmniL10n.loc("主机域名或 IP（如 github.com / 203.0.113.42）"), text: $diagHost)
 
-                Text("TCP 端口")
+                Text(OmniL10n.loc("TCP 端口"))
                     .font(OmniFont.secondary)
                     .foregroundStyle(.secondary)
                 OmniTextField(placeholder: "443", text: $diagPortText)
                     .frame(width: 72)
 
-                OmniActionButton(title: isDiagnosing ? "检测中…" : "全面诊断", systemImage: "bolt.horizontal.fill", role: .primary) {
+                OmniActionButton(title: isDiagnosing ? OmniL10n.loc("检测中…") : OmniL10n.loc("全面诊断"), systemImage: "bolt.horizontal.fill", role: .primary) {
                     runDiagnostics()
                 }
                 .disabled(isDiagnosing || diagHost.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -862,11 +868,11 @@ struct TrafficMonitorView: View {
                     OmniCard(padding: 12) {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text("连续 4 次 TCP Ping")
+                                Text(OmniL10n.loc("连续 4 次 TCP Ping"))
                                     .font(.system(size: 12.5, weight: .semibold))
                                 Spacer()
                                 OmniBadge(
-                                    text: ping.reachableCount > 0 ? "\(ping.reachableCount)/4 成功 · \(ping.avgMs)ms" : "不可达",
+                                    text: ping.reachableCount > 0 ? OmniL10n.locf("%@/4 成功 · %@ms", "\(ping.reachableCount)", "\(ping.avgMs)") : OmniL10n.loc("不可达"),
                                     color: ping.reachableCount > 0 ? .green : .red,
                                     showDot: true
                                 )
@@ -875,7 +881,7 @@ struct TrafficMonitorView: View {
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(.secondary)
                             if ping.reachableCount > 0 {
-                                Text("最小 \(ping.minMs)ms · 平均 \(ping.avgMs)ms · 最大 \(ping.maxMs)ms")
+                                Text(OmniL10n.locf("最小 %@ms · 平均 %@ms · 最大 %@ms", "\(ping.minMs)", "\(ping.avgMs)", "\(ping.maxMs)"))
                                     .font(.system(size: 11.5, design: .monospaced))
                                     .foregroundStyle(.primary)
                             } else if let err = ping.lastError {
@@ -889,7 +895,7 @@ struct TrafficMonitorView: View {
                     OmniCard(padding: 12) {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text("DNS 解析结果")
+                                Text(OmniL10n.loc("DNS 解析结果"))
                                     .font(.system(size: 12.5, weight: .semibold))
                                 Spacer()
                                 OmniBadge(text: "\(dns.latencyMs) ms", color: .blue)
@@ -916,7 +922,7 @@ struct TrafficMonitorView: View {
                     OmniCard(padding: 12) {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text("目标 IP 归属地详情")
+                                Text(OmniL10n.loc("目标 IP 归属地详情"))
                                     .font(.system(size: 12.5, weight: .semibold))
                                 Spacer()
                                 OmniBadge(text: geo.asn.isEmpty ? geo.countryCode : geo.asn, color: .teal)
@@ -924,11 +930,11 @@ struct TrafficMonitorView: View {
                             Text("\(geo.flagEmoji) \(geo.ip)")
                                 .font(.system(size: 13, weight: .bold, design: .monospaced))
                                 .textSelection(.enabled)
-                            Text("位置：\(geo.compactGeoSummary)")
+                            Text(OmniL10n.locf("位置：%@", "\(geo.compactGeoSummary)"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                             if !geo.timezone.isEmpty {
-                                Text("时区：\(geo.timezone)")
+                                Text(OmniL10n.locf("时区：%@", "\(geo.timezone)"))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.tertiary)
                             }
@@ -944,7 +950,7 @@ struct TrafficMonitorView: View {
         guard !host.isEmpty else { return }
         let portTrimmed = diagPortText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parsedPort = Int(portTrimmed), (1...65535).contains(parsedPort) else {
-            ToastHUDController.shared.show(message: "请输入有效的 TCP 端口 (1-65535)", symbol: "exclamationmark.triangle.fill", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("请输入有效的 TCP 端口 (1-65535)"), symbol: "exclamationmark.triangle.fill", accent: .orange)
             return
         }
         let port = UInt16(parsedPort)

@@ -80,13 +80,13 @@ struct ClipboardHistoryView: View {
                         HStack {
                             OmniBadge(text: current.kind.title, color: .green)
                             if let app = current.sourceApp {
-                                Text("来自 \(app)")
+                                Text(OmniL10n.locf("来自 %@", "\(app)"))
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
                             OmniActionButton(
-                                title: current.isPinned ? "取消置顶" : "置顶",
+                                title: current.isPinned ? OmniL10n.loc("取消置顶") : OmniL10n.loc("置顶"),
                                 systemImage: current.isPinned ? "pin.slash" : "pin",
                                 role: .secondary,
                                 height: 26
@@ -94,7 +94,7 @@ struct ClipboardHistoryView: View {
                                 appState.clipboardService.togglePin(id: current.id)
                             }
 
-                            OmniActionButton(title: "删除", systemImage: "trash", role: .destructive, height: 26) {
+                            OmniActionButton(title: OmniL10n.loc("删除"), systemImage: "trash", role: .destructive, height: 26) {
                                 appState.clipboardService.delete(id: current.id)
                             }
                         }
@@ -108,7 +108,7 @@ struct ClipboardHistoryView: View {
                                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                                         .clipShape(RoundedRectangle(cornerRadius: 8))
                                 } else {
-                                    ProgressView("正在加载图片预览…")
+                                    ProgressView(OmniL10n.loc("正在加载图片预览…"))
                                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 }
                             }
@@ -119,13 +119,13 @@ struct ClipboardHistoryView: View {
                                     .frame(height: 76)
                                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
                             }
-                            OmniCodeViewer(title: "完整内容", text: current.text ?? "")
+                            OmniCodeViewer(title: OmniL10n.loc("完整内容"), text: current.text ?? "")
                         }
 
                         HStack {
                             if let txt = current.text {
                                 let lines = max(1, txt.components(separatedBy: .newlines).count)
-                                Text("\(txt.count) 字符 · \(lines) 行 · \(txt.utf8.count) 字节 · \(current.createdAt.formatted(date: .abbreviated, time: .standard))")
+                                Text(OmniL10n.locf("%@ 字符 · %@ 行 · %@ 字节 · %@", "\(txt.count)", "\(lines)", "\(txt.utf8.count)", "\(current.createdAt.formatted(date: .abbreviated, time: .standard))"))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.tertiary)
                                     .monospacedDigit()
@@ -137,22 +137,22 @@ struct ClipboardHistoryView: View {
                             Spacer()
 
                             if current.kind == .image, let cg = decodedCGImage {
-                                OmniActionButton(title: "OCR 识字", systemImage: "text.viewfinder", role: .secondary) {
+                                OmniActionButton(title: OmniL10n.loc("OCR 识字"), systemImage: "text.viewfinder", role: .secondary) {
                                     appState.screenshotService.performOCR(on: cg)
                                 }
-                                OmniActionButton(title: "识字并翻译", systemImage: "character.book.closed.fill", role: .secondary) {
+                                OmniActionButton(title: OmniL10n.loc("识字并翻译"), systemImage: "character.book.closed.fill", role: .secondary) {
                                     appState.screenshotService.performOCRTranslate(on: cg)
                                 }
                             }
 
                             if let match = primaryDetectedMatch,
                                let targetTool = standaloneTool(for: match.kind) {
-                                OmniActionButton(title: "用 \(match.badge) 打开", systemImage: match.sfSymbol, role: .secondary, height: 28) {
+                                OmniActionButton(title: OmniL10n.locf("用 %@ 打开", "\(match.badge)"), systemImage: match.sfSymbol, role: .secondary, height: 28) {
                                     appState.openStandaloneTool(targetTool, initialInput: match.initialInput)
                                 }
                             }
 
-                            OmniActionButton(title: "复制此项", systemImage: "doc.on.doc", role: .primary) {
+                            OmniActionButton(title: OmniL10n.loc("复制此项"), systemImage: "doc.on.doc", role: .primary) {
                                 appState.clipboardService.copyToPasteboard(current, autoPaste: false)
                             }
                         }
@@ -160,7 +160,7 @@ struct ClipboardHistoryView: View {
                     .padding(16)
                     .frame(minWidth: 300)
                 } else {
-                    OmniEmptyState(icon: "doc.text.magnifyingglass", title: "选择一条记录", subtitle: "在左侧列表点击条目以查看完整内容与元数据")
+                    OmniEmptyState(icon: "doc.text.magnifyingglass", title: OmniL10n.loc("选择一条记录"), subtitle: OmniL10n.loc("在左侧列表点击条目以查看完整内容与元数据"))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -186,13 +186,13 @@ struct ClipboardHistoryView: View {
                 primaryDetectedMatch = match
             }
         }
-        .alert("确认清空所有未置顶记录？", isPresented: $showClearUnpinnedConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("清空未置顶", role: .destructive) {
+        .alert(OmniL10n.loc("确认清空所有未置顶记录？"), isPresented: $showClearUnpinnedConfirm) {
+            Button(OmniL10n.loc("取消"), role: .cancel) {}
+            Button(OmniL10n.loc("清空未置顶"), role: .destructive) {
                 appState.clipboardService.clearUnpinned()
             }
         } message: {
-            Text("置顶的剪贴板记录将被保留，其余历史记录与图片缓存将被移除。")
+            Text(OmniL10n.loc("置顶的剪贴板记录将被保留，其余历史记录与图片缓存将被移除。"))
         }
     }
 
@@ -261,7 +261,7 @@ private struct ClipboardHistoryRow: View {
                             .font(.system(size: 11))
                     }
                     .buttonStyle(.plain)
-                    .help("复制")
+                    .help(OmniL10n.loc("复制"))
 
                     Button(action: onTogglePin) {
                         Image(systemName: item.isPinned ? "pin.slash" : "pin")
@@ -269,7 +269,7 @@ private struct ClipboardHistoryRow: View {
                             .foregroundStyle(item.isPinned ? .orange : .secondary)
                     }
                     .buttonStyle(.plain)
-                    .help("置顶/取消置顶")
+                    .help(OmniL10n.loc("置顶/取消置顶"))
 
                     Button(action: onDelete) {
                         Image(systemName: "trash")
@@ -277,7 +277,7 @@ private struct ClipboardHistoryRow: View {
                             .foregroundStyle(.red)
                     }
                     .buttonStyle(.plain)
-                    .help("删除")
+                    .help(OmniL10n.loc("删除"))
                 }
             } else if item.isPinned {
                 Image(systemName: "pin.fill")
@@ -303,23 +303,23 @@ struct WindowManagerView: View {
     @State private var workspaceName = ""
 
     private let layoutGroups: [(title: String, actions: [WindowSnapAction])] = [
-        ("二分屏与全屏", [.leftHalf, .rightHalf, .topHalf, .bottomHalf, .maximize, .almostMaximize, .center]),
-        ("四象限分屏", [.topLeft, .topRight, .bottomLeft, .bottomRight]),
-        ("三分屏与跨显示器", [.leftThird, .centerThird, .rightThird, .nextDisplay, .previousDisplay])
+        (OmniL10n.loc("二分屏与全屏"), [.leftHalf, .rightHalf, .topHalf, .bottomHalf, .maximize, .almostMaximize, .center]),
+        (OmniL10n.loc("四象限分屏"), [.topLeft, .topRight, .bottomLeft, .bottomRight]),
+        (OmniL10n.loc("三分屏与跨显示器"), [.leftThird, .centerThird, .rightThird, .nextDisplay, .previousDisplay])
     ]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 10) {
-                    Text("兼容 Rectangle 全局快捷键，支持单窗分屏与多窗口工作区一键保存恢复")
+                    Text(OmniL10n.loc("兼容 Rectangle 全局快捷键，支持单窗分屏与多窗口工作区一键保存恢复"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    OmniActionButton(title: "窗口级切换器 (⌥W)", systemImage: "rectangle.stack", role: .secondary, height: 26) {
+                    OmniActionButton(title: OmniL10n.loc("窗口级切换器 (⌥W)"), systemImage: "rectangle.stack", role: .secondary, height: 26) {
                         appState.onToggleWindowSwitcher?()
                     }
-                    OmniActionButton(title: "当前 App 快捷键 (⌥/)", systemImage: "command", role: .secondary, height: 26) {
+                    OmniActionButton(title: OmniL10n.loc("当前 App 快捷键 (⌥/)"), systemImage: "command", role: .secondary, height: 26) {
                         appState.onToggleShortcutCheatsheet?()
                     }
                 }
@@ -331,14 +331,14 @@ struct WindowManagerView: View {
                                 .font(.title2)
                                 .foregroundStyle(.orange)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("需要「辅助功能」权限以移动与调整其他应用窗口")
+                                Text(OmniL10n.loc("需要「辅助功能」权限以移动与调整其他应用窗口"))
                                     .font(.system(size: 13, weight: .semibold))
-                                Text("授权后即可在任意应用中使用 ⌃⌥←/→/↑/↓/↩/C 全局控制窗口")
+                                Text(OmniL10n.loc("授权后即可在任意应用中使用 ⌃⌥←/→/↑/↓/↩/C 全局控制窗口"))
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            OmniActionButton(title: "前往授权", systemImage: "hand.raised.fill", role: .primary) {
+                            OmniActionButton(title: OmniL10n.loc("前往授权"), systemImage: "hand.raised.fill", role: .primary) {
                                 appState.permissionManager.request(.accessibility)
                             }
                         }
@@ -347,14 +347,14 @@ struct WindowManagerView: View {
 
                 OmniCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("多窗口工作区布局预设（保存当前各软件窗口位置，一键切换工作流）")
+                        Text(OmniL10n.loc("多窗口工作区布局预设（保存当前各软件窗口位置，一键切换工作流）"))
                             .font(.system(size: 13.5, weight: .semibold))
 
                         HStack(spacing: 8) {
-                            OmniTextField(placeholder: "例如：开发联调布局 / 写文档双屏", text: $workspaceName)
-                            OmniActionButton(title: "保存当前桌面布局", systemImage: "square.grid.2x2.badge.plus", role: .primary) {
+                            OmniTextField(placeholder: OmniL10n.loc("例如：开发联调布局 / 写文档双屏"), text: $workspaceName)
+                            OmniActionButton(title: OmniL10n.loc("保存当前桌面布局"), systemImage: "square.grid.2x2.badge.plus", role: .primary) {
                                 let name = workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
-                                appState.saveCurrentWindowWorkspace(name: name.isEmpty ? "工作区 \(appState.windowWorkspaces.count + 1)" : name)
+                                appState.saveCurrentWindowWorkspace(name: name.isEmpty ? OmniL10n.locf("工作区 %@", "\(appState.windowWorkspaces.count + 1)") : name)
                                 workspaceName = ""
                             }
                         }
@@ -370,7 +370,7 @@ struct WindowManagerView: View {
                                                 HStack(spacing: 5) {
                                                     Image(systemName: "macwindow.on.rectangle")
                                                         .font(.system(size: 11))
-                                                    Text("\(preset.name) (\(preset.entries.count) 窗)")
+                                                    Text(OmniL10n.locf("%@ (%@ 窗)", "\(preset.name)", "\(preset.entries.count)"))
                                                         .font(.system(size: 12, weight: .medium))
                                                 }
                                             }

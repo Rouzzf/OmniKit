@@ -46,14 +46,14 @@ struct LANShareView: View {
 
                 if share.requirePIN {
                     OmniBadge(text: "PIN: \(share.pinCode)", color: .orange, showDot: true)
-                    OmniActionButton(title: "换 PIN", role: .secondary, height: 24) {
+                    OmniActionButton(title: OmniL10n.loc("换 PIN"), role: .secondary, height: 24) {
                         share.regeneratePIN()
                     }
                 }
 
                 Spacer()
 
-                OmniActionButton(title: "打开接收文件夹", systemImage: "folder", role: .secondary, height: 26) {
+                OmniActionButton(title: OmniL10n.loc("打开接收文件夹"), systemImage: "folder", role: .secondary, height: 26) {
                     try? FileManager.default.createDirectory(at: share.downloadDirectory, withIntermediateDirectories: true)
                     NSWorkspace.shared.activateFileViewerSelecting([share.downloadDirectory])
                 }
@@ -78,11 +78,11 @@ struct LANShareView: View {
                     OmniCard(padding: 16) {
                         VStack(spacing: 10) {
                             HStack {
-                                Text("手机同一 Wi-Fi 扫码访问")
+                                Text(OmniL10n.loc("手机同一 Wi-Fi 扫码访问"))
                                     .font(.system(size: 13, weight: .semibold))
                                 Spacer()
                                 OmniBadge(
-                                    text: share.isRunning ? "服务运行中" : "未启动",
+                                    text: share.isRunning ? OmniL10n.loc("服务运行中") : OmniL10n.loc("未启动"),
                                     color: share.isRunning ? .green : .secondary,
                                     showDot: true
                                 )
@@ -102,8 +102,8 @@ struct LANShareView: View {
                                 .textSelection(.enabled)
 
                             HStack(spacing: 8) {
-                                CopyActionButton(title: "复制链接", valueToCopy: share.shareURL)
-                                OmniActionButton(title: "刷新内网 IP", role: .secondary, height: 26) {
+                                CopyActionButton(title: OmniL10n.loc("复制链接"), valueToCopy: share.shareURL)
+                                OmniActionButton(title: OmniL10n.loc("刷新内网 IP"), role: .secondary, height: 26) {
                                     share.refreshLocalIP()
                                 }
                             }
@@ -111,10 +111,10 @@ struct LANShareView: View {
                     }
 
                     OmniCodeEditor(
-                        title: "共享文本 / 链接",
+                        title: OmniL10n.loc("共享文本 / 链接"),
                         text: $bindableShare.sharedText,
                         language: .plain,
-                        placeholder: "粘贴一段指令、测试账号或网址，手机扫码立即可见…"
+                        placeholder: OmniL10n.loc("粘贴一段指令、测试账号或网址，手机扫码立即可见…")
                     )
                 }
                 .frame(width: 310)
@@ -124,10 +124,10 @@ struct LANShareView: View {
                     OmniCard(padding: 12) {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text("待分享给手机的文件 (\(share.sharedFiles.count))")
+                                Text(OmniL10n.locf("待分享给手机的文件 (%@)", "\(share.sharedFiles.count)"))
                                     .font(.system(size: 13, weight: .semibold))
                                 Spacer()
-                                OmniActionButton(title: "添加文件…", systemImage: "plus", role: .secondary, height: 24) {
+                                OmniActionButton(title: OmniL10n.loc("添加文件…"), systemImage: "plus", role: .secondary, height: 24) {
                                     let panel = NSOpenPanel()
                                     panel.canChooseFiles = true
                                     panel.allowsMultipleSelection = true
@@ -138,7 +138,7 @@ struct LANShareView: View {
                             }
 
                             if share.sharedFiles.isEmpty {
-                                Text("将需要传给手机/平板的文件拖入此处，或点击右上角添加")
+                                Text(OmniL10n.loc("将需要传给手机/平板的文件拖入此处，或点击右上角添加"))
                                     .font(.system(size: 12))
                                     .foregroundStyle(.tertiary)
                                     .frame(maxWidth: .infinity, minHeight: 88)
@@ -183,11 +183,11 @@ struct LANShareView: View {
 
                     OmniCard(padding: 12) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("实时互传动态 (\(share.receivedLogs.count))")
+                            Text(OmniL10n.locf("实时互传动态 (%@)", "\(share.receivedLogs.count)"))
                                 .font(.system(size: 13, weight: .semibold))
 
                             if share.receivedLogs.isEmpty {
-                                Text("手机端上传图片/文件或提交文本后，会在此实时记录并弹出提醒")
+                                Text(OmniL10n.loc("手机端上传图片/文件或提交文本后，会在此实时记录并弹出提醒"))
                                     .font(.system(size: 12))
                                     .foregroundStyle(.tertiary)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -196,18 +196,18 @@ struct LANShareView: View {
                                     VStack(spacing: 6) {
                                         ForEach(share.receivedLogs) { log in
                                             HStack(spacing: 8) {
-                                                OmniBadge(text: log.kind, color: log.kind.contains("收到") ? .green : .blue)
+                                                OmniBadge(text: OmniL10n.loc(log.kind), color: log.isIncoming ? .green : .blue)
                                                 Text(log.summary)
                                                     .font(.system(size: 12))
                                                     .lineLimit(1)
                                                 Spacer()
                                                 if let url = log.fileURL {
-                                                    Button("定位") {
+                                                    Button(OmniL10n.loc("定位")) {
                                                         NSWorkspace.shared.activateFileViewerSelecting([url])
                                                     }
                                                     .font(.system(size: 11))
                                                 } else {
-                                                    CopyActionButton(title: "复制", valueToCopy: log.summary, compact: true)
+                                                    CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: log.summary, compact: true)
                                                 }
                                             }
                                             .padding(.horizontal, 8)

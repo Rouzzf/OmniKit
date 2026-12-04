@@ -84,27 +84,27 @@ public final class ScratchpadStore {
     public static func defaultNotes() -> [ScratchpadNote] {
         [
             ScratchpadNote(
-                title: "灵感草稿",
-                content: "# 随时记录你的想法\n\n支持即时行内数学与单位换算，例如在某行末尾输入 `=` 后点击「行内算式计算」：\n128 * 24 =\n10 in to cm\n",
+                title: OmniL10n.loc("灵感草稿"),
+                content: OmniL10n.loc("# 随时记录你的想法\n\n支持即时行内数学与单位换算，例如在某行末尾输入 `=` 后点击「行内算式计算」：\n128 * 24 =\n10 in to cm\n"),
                 accentHex: "#3B82F6"
             ),
             ScratchpadNote(
-                title: "临时代码",
+                title: OmniL10n.loc("临时代码"),
                 content: "{\n  \"service\": \"OmniKit\",\n  \"status\": \"ready\"\n}\n",
                 accentHex: "#10B981"
             ),
             ScratchpadNote(
-                title: "待办清单",
-                content: "- [ ] 完成接口联调\n- [ ] 检查线上端口与监控\n- [ ] 更新本机 Homebrew 工具\n",
+                title: OmniL10n.loc("待办清单"),
+                content: OmniL10n.loc("- [ ] 完成接口联调\n- [ ] 检查线上端口与监控\n- [ ] 更新本机 Homebrew 工具\n"),
                 accentHex: "#F59E0B"
             ),
             ScratchpadNote(
-                title: "会议速记",
-                content: "## 今日要点\n\n1. 核心交付目标\n2. 下一步行动项\n",
+                title: OmniL10n.loc("会议速记"),
+                content: OmniL10n.loc("## 今日要点\n\n1. 核心交付目标\n2. 下一步行动项\n"),
                 accentHex: "#8B5CF6"
             ),
             ScratchpadNote(
-                title: "随手粘贴",
+                title: OmniL10n.loc("随手粘贴"),
                 content: "",
                 accentHex: "#EC4899"
             )

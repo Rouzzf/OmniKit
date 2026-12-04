@@ -7,11 +7,12 @@ OmniKit **v1.1.0+** lets anyone extend the `⌥ Space` Command Palette with ligh
 ## Quick Start
 
 1. Browse or copy an example from [`examples/extensions/`](../examples/extensions/):
+   - `dev-cheatsheet` (trigger `cheat`, `outputMode: "list"`) — interactive, filterable developer cheatsheet inside `⌥ Space` (Git / Docker / lsof / Swift).
    - `git-repo-pulse` (trigger `gpulse`) — inspects branch, dirty files, and recent commits in a local Git repository.
    - `port-health-check` (trigger `probe`) — probes `127.0.0.1:<port>` and prints the owning `lsof` process.
    - `url-slugify` (trigger `slug`) — transforms arbitrary text into a lowercase kebab-case slug and copies it to the clipboard.
-2. Open **OmniKit → Settings (`⌘ ,`) → Modules → Community Extensions → Import Extension…** and select a folder containing `omnikit-extension.json` (or drop it directly into `~/Library/Application Support/OmniKit/Extensions/<id>/`).
-3. Inspect the script source directly inside Settings before enabling it.
+2. Open **OmniKit → Settings (`⌘ ,`) → Modules → Community Extensions → Create Extension Template…** to scaffold a Bash or Python extension (`clipboard` / `preview` / `list`), or click **Import Extension…** to install a folder containing `omnikit-extension.json` (or drop it directly into `~/Library/Application Support/OmniKit/Extensions/<id>/`).
+3. Inspect or test-run the script directly inside Settings (**Run**) before or after enabling it.
 4. Press `⌥ Space` and type the extension name, keyword, or `trigger argument` (for example `slug Hello OmniKit 1.1` or `probe 8080`).
 
 ---
@@ -30,9 +31,30 @@ OmniKit **v1.1.0+** lets anyone extend the `⌥ Space` Command Palette with ligh
 | `trigger` | `string?` | No | Short prefix trigger in `⌥ Space` (e.g. `"slug"`, `"probe"`). Typing `<trigger> <arg>` binds `<arg>` automatically. |
 | `keywords` | `[string]` | No | Extra fuzzy-search keywords in `⌥ Space`. |
 | `sfSymbol` | `string?` | No | SF Symbol icon name shown beside the command. |
-| `outputMode` | `string` | No | One of `preview` (default floating HUD), `clipboard` (copies stdout), `toast` (brief HUD banner), or `openURL` (opens stdout URL). |
+| `outputMode` | `string` | No | One of `preview` (default floating HUD), `clipboard` (copies stdout), `toast` (brief HUD banner), `openURL` (opens stdout URL), or `list` (interactive JSON array rendered directly inside `⌥ Space`). |
 | `argument` | `object?` | No | Optional argument specification: `{ "name": "...", "placeholder": "...", "required": true\|false }`. |
 | `homepage` | `string?` | No | Optional project/docs URL. |
+
+---
+
+## Interactive `list` Output Schema (v1.2.0+)
+
+When `outputMode` is `"list"`, print a UTF-8 JSON array (or `{"items": [...]}`) to stdout:
+
+```json
+[
+  {
+    "title": "git rebase -i HEAD~3",
+    "subtitle": "Interactive rebase for last 3 commits",
+    "value": "git rebase -i HEAD~3",
+    "url": null,
+    "sfSymbol": "arrow.triangle.branch",
+    "badge": "git"
+  }
+]
+```
+
+Typing `<trigger> <filter>` live-filters rows inside the Command Palette; pressing `↩` copies `value` (or `title`) or opens `url` automatically.
 
 ---
 

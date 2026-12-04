@@ -42,14 +42,14 @@ final class FinderQuickMenuController: NSObject {
     private func presentMenu(at point: NSPoint) {
         let config = appState.rightClickConfig
         let activeApps = config.apps.filter { $0.isEnabled && $0.isInstalledOnDisk }
-        let menu = NSMenu(title: "OmniKit 访达超级菜单")
+        let menu = NSMenu(title: OmniL10n.loc("OmniKit 访达超级菜单"))
 
-        let header = NSMenuItem(title: "当前位置: \(activeDirectoryURL.path)", action: nil, keyEquivalent: "")
+        let header = NSMenuItem(title: OmniL10n.locf("当前位置: %@", "\(activeDirectoryURL.path)"), action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
 
         if !selectedURLs.isEmpty {
-            let selItem = NSMenuItem(title: "已选中 \(selectedURLs.count) 项: \(selectedURLs.first?.lastPathComponent ?? "")", action: nil, keyEquivalent: "")
+            let selItem = NSMenuItem(title: OmniL10n.locf("已选中 %@ 项: %@", "\(selectedURLs.count)", "\(selectedURLs.first?.lastPathComponent ?? "")"), action: nil, keyEquivalent: "")
             selItem.isEnabled = false
             menu.addItem(selItem)
         }
@@ -58,12 +58,12 @@ final class FinderQuickMenuController: NSObject {
         let openSelectedApps = activeApps.filter(\.enableOpenSelectedFiles)
         if !selectedURLs.isEmpty && !openSelectedApps.isEmpty {
             menu.addItem(.separator())
-            let sectionHeader = NSMenuItem(title: "选中文件在哪里打开", action: nil, keyEquivalent: "")
+            let sectionHeader = NSMenuItem(title: OmniL10n.loc("选中文件在哪里打开"), action: nil, keyEquivalent: "")
             sectionHeader.isEnabled = false
             menu.addItem(sectionHeader)
 
             for app in openSelectedApps {
-                let item = NSMenuItem(title: "用 \(app.appName) 打开选中项", action: #selector(handleAppLaunch(_:)), keyEquivalent: "")
+                let item = NSMenuItem(title: OmniL10n.locf("用 %@ 打开选中项", "\(app.appName)"), action: #selector(handleAppLaunch(_:)), keyEquivalent: "")
                 item.representedObject = MenuLaunchAction(appPath: app.appPath, mode: .openSelectedFiles)
                 item.image = appMenuIcon(for: app.appPath)
                 item.target = self
@@ -75,12 +75,12 @@ final class FinderQuickMenuController: NSObject {
         let openDirApps = activeApps.filter(\.enableOpenCurrentDirectory)
         if !openDirApps.isEmpty {
             menu.addItem(.separator())
-            let sectionHeader = NSMenuItem(title: "在当前位置打开应用", action: nil, keyEquivalent: "")
+            let sectionHeader = NSMenuItem(title: OmniL10n.loc("在当前位置打开应用"), action: nil, keyEquivalent: "")
             sectionHeader.isEnabled = false
             menu.addItem(sectionHeader)
 
             for app in openDirApps {
-                let item = NSMenuItem(title: "在当前位置打开 \(app.appName)", action: #selector(handleAppLaunch(_:)), keyEquivalent: "")
+                let item = NSMenuItem(title: OmniL10n.locf("在当前位置打开 %@", "\(app.appName)"), action: #selector(handleAppLaunch(_:)), keyEquivalent: "")
                 item.representedObject = MenuLaunchAction(appPath: app.appPath, mode: .openCurrentDirectory)
                 item.image = appMenuIcon(for: app.appPath)
                 item.target = self
@@ -92,12 +92,12 @@ final class FinderQuickMenuController: NSObject {
         let terminalApps = activeApps.filter(\.enableEnterTerminal)
         if !terminalApps.isEmpty {
             menu.addItem(.separator())
-            let sectionHeader = NSMenuItem(title: "在当前位置进入终端", action: nil, keyEquivalent: "")
+            let sectionHeader = NSMenuItem(title: OmniL10n.loc("在当前位置进入终端"), action: nil, keyEquivalent: "")
             sectionHeader.isEnabled = false
             menu.addItem(sectionHeader)
 
             for app in terminalApps {
-                let item = NSMenuItem(title: "在当前位置进入 \(app.appName)", action: #selector(handleAppLaunch(_:)), keyEquivalent: "")
+                let item = NSMenuItem(title: OmniL10n.locf("在当前位置进入 %@", "\(app.appName)"), action: #selector(handleAppLaunch(_:)), keyEquivalent: "")
                 item.representedObject = MenuLaunchAction(appPath: app.appPath, mode: .enterDirectoryInTerminal)
                 item.image = appMenuIcon(for: app.appPath)
                 item.target = self
@@ -109,7 +109,7 @@ final class FinderQuickMenuController: NSObject {
         let activeTemplates = config.templates.filter(\.isEnabled)
         if !activeTemplates.isEmpty {
             menu.addItem(.separator())
-            let newMenuItem = NSMenuItem(title: "新建文件", action: nil, keyEquivalent: "")
+            let newMenuItem = NSMenuItem(title: OmniL10n.loc("新建文件"), action: nil, keyEquivalent: "")
             newMenuItem.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil)
             let newSubmenu = NSMenu()
             for template in activeTemplates {
@@ -129,26 +129,26 @@ final class FinderQuickMenuController: NSObject {
             menu.addItem(.separator())
         }
         if utils.copyPosixPath {
-            let copyPath = NSMenuItem(title: "复制完整路径", action: #selector(copyPosixPathAction), keyEquivalent: "")
+            let copyPath = NSMenuItem(title: OmniL10n.loc("复制完整路径"), action: #selector(copyPosixPathAction), keyEquivalent: "")
             copyPath.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
             copyPath.target = self
             menu.addItem(copyPath)
         }
         if utils.copyEscapedPath {
-            let copyEscaped = NSMenuItem(title: "复制转义 Shell 路径", action: #selector(copyEscapedPathAction), keyEquivalent: "")
+            let copyEscaped = NSMenuItem(title: OmniL10n.loc("复制转义 Shell 路径"), action: #selector(copyEscapedPathAction), keyEquivalent: "")
             copyEscaped.image = NSImage(systemSymbolName: "chevron.forward.square", accessibilityDescription: nil)
             copyEscaped.target = self
             menu.addItem(copyEscaped)
         }
         if !selectedURLs.isEmpty {
             if utils.fileSHA256 {
-                let shaItem = NSMenuItem(title: "计算 SHA256 并复制", action: #selector(hashSelectedAction), keyEquivalent: "")
+                let shaItem = NSMenuItem(title: OmniL10n.loc("计算 SHA256 并复制"), action: #selector(hashSelectedAction), keyEquivalent: "")
                 shaItem.image = NSImage(systemSymbolName: "number.square", accessibilityDescription: nil)
                 shaItem.target = self
                 menu.addItem(shaItem)
             }
             if utils.sendToDropShelf {
-                let dropItem = NSMenuItem(title: "发送到文件中转站", action: #selector(sendToDropShelfAction), keyEquivalent: "")
+                let dropItem = NSMenuItem(title: OmniL10n.loc("发送到文件中转站"), action: #selector(sendToDropShelfAction), keyEquivalent: "")
                 dropItem.image = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: nil)
                 dropItem.target = self
                 menu.addItem(dropItem)
@@ -157,13 +157,13 @@ final class FinderQuickMenuController: NSObject {
 
         menu.addItem(.separator())
         if utils.toggleHiddenFiles {
-            let hiddenItem = NSMenuItem(title: "切换显示访达隐藏文件", action: #selector(toggleHiddenFilesAction), keyEquivalent: "")
+            let hiddenItem = NSMenuItem(title: OmniL10n.loc("切换显示访达隐藏文件"), action: #selector(toggleHiddenFilesAction), keyEquivalent: "")
             hiddenItem.image = NSImage(systemSymbolName: "eye", accessibilityDescription: nil)
             hiddenItem.target = self
             menu.addItem(hiddenItem)
         }
 
-        let manageItem = NSMenuItem(title: "管理右键助手应用与模板…", action: #selector(openRightClickWorkbench), keyEquivalent: "")
+        let manageItem = NSMenuItem(title: OmniL10n.loc("管理右键助手应用与模板…"), action: #selector(openRightClickWorkbench), keyEquivalent: "")
         manageItem.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
         manageItem.target = self
         menu.addItem(manageItem)
@@ -208,32 +208,32 @@ final class FinderQuickMenuController: NSObject {
         do {
             let created = try RightClickHelperEngine.createNewFile(in: activeDirectoryURL, customTemplate: template)
             NSWorkspace.shared.activateFileViewerSelecting([created])
-            ToastHUDController.shared.show(message: "已创建 \(created.lastPathComponent)", symbol: template.sfSymbol, accent: .green)
+            ToastHUDController.shared.show(message: OmniL10n.locf("已创建 %@", "\(created.lastPathComponent)"), symbol: template.sfSymbol, accent: .green)
         } catch {
-            ToastHUDController.shared.show(message: "创建失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", accent: .red)
+            ToastHUDController.shared.show(message: OmniL10n.locf("创建失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle.fill", accent: .red)
         }
     }
 
     @objc private func copyPosixPathAction() {
         let paths = (selectedURLs.isEmpty ? [activeDirectoryURL] : selectedURLs).map(\.path).joined(separator: "\n")
-        appState.clipboardService.copyPlainText(paths, toastMessage: "已复制完整路径")
+        appState.clipboardService.copyPlainText(paths, toastMessage: OmniL10n.loc("已复制完整路径"))
     }
 
     @objc private func copyEscapedPathAction() {
         let paths = (selectedURLs.isEmpty ? [activeDirectoryURL] : selectedURLs)
             .map { RightClickHelperEngine.shellSingleQuote($0.path) }
             .joined(separator: " ")
-        appState.clipboardService.copyPlainText(paths, toastMessage: "已复制 Shell 转义路径")
+        appState.clipboardService.copyPlainText(paths, toastMessage: OmniL10n.loc("已复制 Shell 转义路径"))
     }
 
     @objc private func hashSelectedAction() {
         guard let first = selectedURLs.first else {
-            ToastHUDController.shared.show(message: "请选中单个可读文件", symbol: "exclamationmark.triangle", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("请选中单个可读文件"), symbol: "exclamationmark.triangle", accent: .orange)
             return
         }
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: first.path, isDirectory: &isDir), !isDir.boolValue else {
-            ToastHUDController.shared.show(message: "请选中单个可读文件（非文件夹）", symbol: "exclamationmark.triangle", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("请选中单个可读文件（非文件夹）"), symbol: "exclamationmark.triangle", accent: .orange)
             return
         }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -241,9 +241,9 @@ final class FinderQuickMenuController: NSObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if let digest {
-                    self.appState.clipboardService.copyPlainText(digest, toastMessage: "已复制 SHA256：\(digest.prefix(12))…")
+                    self.appState.clipboardService.copyPlainText(digest, toastMessage: OmniL10n.locf("已复制 SHA256：%@…", "\(digest.prefix(12))"))
                 } else {
-                    ToastHUDController.shared.show(message: "请选中单个可读文件", symbol: "exclamationmark.triangle", accent: .orange)
+                    ToastHUDController.shared.show(message: OmniL10n.loc("请选中单个可读文件"), symbol: "exclamationmark.triangle", accent: .orange)
                 }
             }
         }
@@ -262,7 +262,7 @@ final class FinderQuickMenuController: NSObject {
             _ = Self.runProcess("/usr/bin/killall", arguments: ["Finder"])
             Task { @MainActor in
                 ToastHUDController.shared.show(
-                    message: currentlyShown ? "已隐藏系统隐藏文件" : "已显示系统隐藏文件",
+                    message: currentlyShown ? OmniL10n.loc("已隐藏系统隐藏文件") : OmniL10n.loc("已显示系统隐藏文件"),
                     symbol: "eye",
                     accent: .orange
                 )

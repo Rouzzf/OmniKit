@@ -1,0 +1,5 @@
+"NSScreenCaptureUsageDescription" = "OmniKit necesita permiso de Grabación de Pantalla para capturas, notas fijadas, grabación y reconocimiento OCR.";
+"NSMicrophoneUsageDescription" = "OmniKit solo accede al micrófono cuando activas la narración por micrófono al grabar la pantalla.";
+"NSAppleEventsUsageDescription" = "OmniKit necesita permiso de Automatización para leer la ruta actual de Finder y ejecutar acciones rápidas.";
+"NSCalendarsFullAccessUsageDescription" = "OmniKit Mini Calendario lee tus calendarios del sistema para mostrar la agenda de hoy y unirte a reuniones con un clic.";
+"NSCalendarsUsageDescription" = "OmniKit Mini Calendario lee tus calendarios del sistema para mostrar la agenda de hoy y unirte a reuniones con un clic.";

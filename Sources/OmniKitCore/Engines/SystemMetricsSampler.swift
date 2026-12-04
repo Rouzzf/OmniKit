@@ -157,11 +157,11 @@ public final class SystemMetricsSampler {
 
     private static func thermalLabel(_ state: ProcessInfo.ThermalState) -> String {
         switch state {
-        case .nominal: return "温度正常"
-        case .fair: return "轻度升温"
-        case .serious: return "负载较热"
-        case .critical: return "严重过热"
-        @unknown default: return "正常"
+        case .nominal: return OmniL10n.loc("温度正常")
+        case .fair: return OmniL10n.loc("轻度升温")
+        case .serious: return OmniL10n.loc("负载较热")
+        case .critical: return OmniL10n.loc("严重过热")
+        @unknown default: return OmniL10n.loc("正常")
         }
     }
 

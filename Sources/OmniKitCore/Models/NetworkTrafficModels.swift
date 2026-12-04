@@ -9,11 +9,11 @@ public enum InterfaceKind: String, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .wifi: return "Wi-Fi / 无线"
-        case .ethernet: return "有线以太网"
-        case .vpn: return "VPN / 隧道"
-        case .loopback: return "本地回环"
-        case .other: return "虚拟 / 其他"
+        case .wifi: return OmniL10n.loc("Wi-Fi / 无线")
+        case .ethernet: return OmniL10n.loc("有线以太网")
+        case .vpn: return OmniL10n.loc("VPN / 隧道")
+        case .loopback: return OmniL10n.loc("本地回环")
+        case .other: return OmniL10n.loc("虚拟 / 其他")
         }
     }
 
@@ -107,6 +107,37 @@ public struct ProcessTrafficInfo: Identifiable, Sendable, Equatable {
     }
 }
 
+public enum ConnectionRouteKind: String, Codable, Sendable, Equatable {
+    case publicNet
+    case proxied
+    case tunnel
+    case lan
+    case loopback
+    case unknown
+
+    public static func infer(from badge: String, remoteIP: String = "") -> ConnectionRouteKind {
+        if badge.hasPrefix("代理 ->") || badge.contains("本地代理") {
+            return .proxied
+        }
+        if badge.contains("TUN") || badge.contains("虚拟隧道") {
+            return .tunnel
+        }
+        if badge.contains("回环") || badge.hasPrefix("本地服务 ->") {
+            return .loopback
+        }
+        if badge.contains("局域网") || badge.contains("内网") || badge.contains("私有") {
+            return .lan
+        }
+        if badge.contains("公网") {
+            return .publicNet
+        }
+        if remoteIP == "127.0.0.1" || remoteIP == "::1" || remoteIP == "localhost" {
+            return .loopback
+        }
+        return badge.isEmpty ? .publicNet : .unknown
+    }
+}
+
 public struct NetworkConnectionEntry: Identifiable, Sendable, Equatable {
     public let id: String
     public let pid: Int32
@@ -122,6 +153,7 @@ public struct NetworkConnectionEntry: Identifiable, Sendable, Equatable {
     public let state: String
     public let serviceHint: String
     public let routeBadge: String
+    public let routeKind: ConnectionRouteKind
 
     public init(
         pid: Int32,
@@ -136,7 +168,8 @@ public struct NetworkConnectionEntry: Identifiable, Sendable, Equatable {
         remotePort: Int? = nil,
         state: String = "ESTABLISHED",
         serviceHint: String? = nil,
-        routeBadge: String = ""
+        routeBadge: String = "",
+        routeKind: ConnectionRouteKind? = nil
     ) {
         let parsedLocal = Self.splitEndpoint(localEndpoint)
         let parsedRemote = Self.splitEndpoint(remoteEndpoint)
@@ -160,6 +193,26 @@ public struct NetworkConnectionEntry: Identifiable, Sendable, Equatable {
         self.state = state
         self.serviceHint = serviceHint ?? Self.inferServiceHint(port: resolvedRemotePort, protocolName: protocolName)
         self.routeBadge = routeBadge
+        self.routeKind = routeKind ?? ConnectionRouteKind.infer(from: routeBadge, remoteIP: resolvedRemoteAddr)
+    }
+
+    public func localizedRouteBadge(lang: AppLanguage? = nil) -> String {
+        if routeBadge.isEmpty {
+            return OmniL10n.loc("🌐 公网外连", lang: lang)
+        }
+        if routeBadge.hasPrefix("代理 -> ") {
+            let suffix = String(routeBadge.dropFirst("代理 -> ".count))
+            return "\(OmniL10n.loc("代理", lang: lang)) -> \(suffix)"
+        }
+        if routeBadge.hasPrefix("本地服务 -> ") {
+            let suffix = String(routeBadge.dropFirst("本地服务 -> ".count))
+            return "\(OmniL10n.loc("本地服务", lang: lang)) -> \(suffix)"
+        }
+        if routeBadge.hasPrefix("🛡️ 本地代理 (") {
+            let suffix = String(routeBadge.dropFirst("🛡️ 本地代理 (".count))
+            return "🛡️ \(OmniL10n.loc("本地代理", lang: lang)) (\(suffix)"
+        }
+        return OmniL10n.loc(routeBadge, lang: lang)
     }
 
     public static func splitEndpoint(_ endpoint: String) -> (address: String, port: Int) {
@@ -203,8 +256,8 @@ public struct NetworkConnectionEntry: Identifiable, Sendable, Equatable {
         case 5432: return "PostgreSQL"
         case 6379: return "Redis"
         case 27017: return "MongoDB"
-        case 7890, 7897, 6152, 6153, 1080, 1086, 1087: return "本地代理"
-        case 8888: return "OmniKit 抓包"
+        case 7890, 7897, 6152, 6153, 1080, 1086, 1087: return OmniL10n.loc("本地代理")
+        case 8888: return OmniL10n.loc("OmniKit 抓包")
         default: return protocolName
         }
     }

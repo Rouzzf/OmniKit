@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import OmniKitCore
 
 @MainActor
 final class OCRResultWindowController: NSObject, NSWindowDelegate {
@@ -40,7 +41,7 @@ final class OCRResultWindowController: NSObject, NSWindowDelegate {
         toolbar.showsBaselineSeparator = false
         win.toolbar = toolbar
         win.toolbarStyle = .unified
-        win.title = "OCR 识别结果"
+        win.title = OmniL10n.loc("OCR 识别结果")
         win.titlebarAppearsTransparent = true
         win.titleVisibility = .hidden
         win.hidesOnDeactivate = false
@@ -93,10 +94,10 @@ private struct OCRResultView: View {
                 Image(systemName: "text.viewfinder")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.blue)
-                Text("OCR 文字识别结果")
+                Text(OmniL10n.loc("OCR 文字识别结果"))
                     .font(.system(size: 13.5, weight: .semibold))
                 Spacer()
-                Text("已复制")
+                Text(OmniL10n.loc("已复制"))
                     .font(OmniFont.caption)
                     .foregroundStyle(.green)
             }
@@ -107,18 +108,18 @@ private struct OCRResultView: View {
             Divider().opacity(0.55)
 
             VStack(spacing: 12) {
-                OmniCodeEditor(title: "识别文本（可自由编辑）", text: $editableText, language: .plain, showLineNumbers: false)
+                OmniCodeEditor(title: OmniL10n.loc("识别文本（可自由编辑）"), text: $editableText, language: .plain, showLineNumbers: false)
 
                 HStack(spacing: 8) {
-                    OmniActionButton(title: "关闭", role: .secondary, action: onClose)
+                    OmniActionButton(title: OmniL10n.loc("关闭"), role: .secondary, action: onClose)
                         .keyboardShortcut(.cancelAction)
                     Spacer()
                     if let onTranslate {
-                        OmniActionButton(title: "翻译文本", systemImage: "character.book.closed.fill", role: .primary) {
+                        OmniActionButton(title: OmniL10n.loc("翻译文本"), systemImage: "character.book.closed.fill", role: .primary) {
                             onTranslate(editableText)
                         }
                     }
-                    CopyActionButton(title: "重新复制", valueToCopy: editableText, toastMessage: "已复制 OCR 文本")
+                    CopyActionButton(title: OmniL10n.loc("重新复制"), valueToCopy: editableText, toastMessage: OmniL10n.loc("已复制 OCR 文本"))
                 }
             }
             .padding(16)

@@ -18,7 +18,7 @@ for arg in "$@"; do
   esac
 done
 
-VERSION="${VERSION:-1.1.0}"
+VERSION="${VERSION:-1.2.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 
 echo "==> Building OmniKit ($CONFIG, universal=$UNIVERSAL, version=$VERSION ($BUILD_NUMBER))..."
@@ -46,9 +46,27 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 echo "==> Generating AppIcon.icns..."
 swift "$ROOT_DIR/scripts/generate_icon.swift" "$RESOURCES_DIR/AppIcon.icns"
 
-echo "==> Copying executable & writing Info.plist..."
+echo "==> Copying executable, SwiftPM resource bundle & writing Info.plist..."
 cp "$BIN_PATH" "$MACOS_DIR/OmniKit"
 chmod +x "$MACOS_DIR/OmniKit"
+
+CORE_BUNDLE="$BIN_DIR/OmniKit_OmniKitCore.bundle"
+if [[ ! -d "$CORE_BUNDLE" ]]; then
+  CORE_BUNDLE="$(find "$ROOT_DIR/.build" -name "OmniKit_OmniKitCore.bundle" -type d | head -n 1 || true)"
+fi
+if [[ -z "$CORE_BUNDLE" ]] || [[ ! -d "$CORE_BUNDLE" ]]; then
+  echo "Error: OmniKit_OmniKitCore.bundle not found in $BIN_DIR" >&2
+  exit 1
+fi
+cp -R "$CORE_BUNDLE" "$RESOURCES_DIR/OmniKit_OmniKitCore.bundle"
+
+for lproj in "$ROOT_DIR"/Sources/OmniKitCore/Resources/*.lproj; do
+  if [[ -f "$lproj/InfoPlist.strings" ]]; then
+    lang_dir="$RESOURCES_DIR/$(basename "$lproj")"
+    mkdir -p "$lang_dir"
+    cp "$lproj/InfoPlist.strings" "$lang_dir/InfoPlist.strings"
+  fi
+done
 
 cat > "$CONTENTS_DIR/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -56,7 +74,16 @@ cat > "$CONTENTS_DIR/Info.plist" << EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>zh_CN</string>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>zh-Hans</string>
+        <string>zh-Hant</string>
+        <string>en</string>
+        <string>ja</string>
+        <string>ko</string>
+        <string>es</string>
+    </array>
     <key>CFBundleDisplayName</key>
     <string>OmniKit</string>
     <key>CFBundleExecutable</key>

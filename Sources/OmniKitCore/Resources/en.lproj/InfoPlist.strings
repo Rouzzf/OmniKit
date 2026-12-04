@@ -1,0 +1,5 @@
+"NSScreenCaptureUsageDescription" = "OmniKit needs Screen Recording permission for region screenshots, desktop pins, screen recording, and Vision OCR.";
+"NSMicrophoneUsageDescription" = "OmniKit uses the Microphone only when microphone narration is enabled during Screen Recording.";
+"NSAppleEventsUsageDescription" = "OmniKit needs Automation permission to inspect the active Finder window path and execute Finder actions.";
+"NSCalendarsFullAccessUsageDescription" = "OmniKit Mini Calendar reads system calendars to display today's agenda and 1-click meeting join alerts.";
+"NSCalendarsUsageDescription" = "OmniKit Mini Calendar reads system calendars to display today's agenda and 1-click meeting join alerts.";

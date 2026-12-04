@@ -12,8 +12,8 @@ public enum ScreenRecordingFormat: String, CaseIterable, Identifiable, Codable, 
 
     public var title: String {
         switch self {
-        case .gif: return "GIF 动图"
-        case .mp4: return "MP4 视频"
+        case .gif: return OmniL10n.loc("GIF 动图")
+        case .mp4: return OmniL10n.loc("MP4 视频")
         }
     }
 
@@ -71,10 +71,10 @@ public enum ScreenRecorderError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .emptyFrames: return "未捕获到有效画面帧"
-        case .destinationCreateFailed: return "无法创建导出文件"
-        case .finalizeFailed: return "生成 GIF / 视频文件失败"
-        case .writerFailed(let detail): return "视频编码失败：\(detail)"
+        case .emptyFrames: return OmniL10n.loc("未捕获到有效画面帧")
+        case .destinationCreateFailed: return OmniL10n.loc("无法创建导出文件")
+        case .finalizeFailed: return OmniL10n.loc("生成 GIF / 视频文件失败")
+        case .writerFailed(let detail): return OmniL10n.locf("视频编码失败：%@", "\(detail)")
         }
     }
 }
@@ -180,12 +180,12 @@ public enum ScreenRecorderEngine {
         ]
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: pixelAttrs)
         guard writer.canAdd(input) else {
-            throw ScreenRecorderError.writerFailed("无法添加视频轨")
+            throw ScreenRecorderError.writerFailed(OmniL10n.loc("无法添加视频轨"))
         }
         writer.add(input)
 
         guard writer.startWriting() else {
-            throw ScreenRecorderError.writerFailed(writer.error?.localizedDescription ?? "startWriting 失败")
+            throw ScreenRecorderError.writerFailed(writer.error?.localizedDescription ?? OmniL10n.loc("startWriting 失败"))
         }
         writer.startSession(atSourceTime: .zero)
 
@@ -204,7 +204,7 @@ public enum ScreenRecorderEngine {
                 &pixelBuffer
             )
             guard status == kCVReturnSuccess, let pb = pixelBuffer else {
-                throw ScreenRecorderError.writerFailed("无法分配 CVPixelBuffer")
+                throw ScreenRecorderError.writerFailed(OmniL10n.loc("无法分配 CVPixelBuffer"))
             }
 
             CVPixelBufferLockBaseAddress(pb, [])
@@ -233,7 +233,7 @@ public enum ScreenRecorderEngine {
             }
         }
         if writer.status == .failed {
-            throw ScreenRecorderError.writerFailed(writer.error?.localizedDescription ?? "编码写入失败")
+            throw ScreenRecorderError.writerFailed(writer.error?.localizedDescription ?? OmniL10n.loc("编码写入失败"))
         }
     }
 }

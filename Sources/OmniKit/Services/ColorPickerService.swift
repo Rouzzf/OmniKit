@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import OmniKitCore
 
 struct PickedColorRecord: Identifiable, Codable, Equatable {
     let id: UUID
@@ -124,7 +125,7 @@ final class ColorPickerService {
                 self.save()
 
                 let formatted = self.formattedString(for: record, format: self.preferredFormat)
-                clipboard.copyPlainText(formatted, toastMessage: "已取色 \(formatted)")
+                clipboard.copyPlainText(formatted, toastMessage: OmniL10n.locf("已取色 %@", "\(formatted)"))
             }
         }
     }

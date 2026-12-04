@@ -29,13 +29,13 @@ struct BatchRenameView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     OmniCard(padding: 12) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("查找与替换")
+                            Text(OmniL10n.loc("查找与替换"))
                                 .font(.system(size: 12.5, weight: .semibold))
-                            OmniTextField(placeholder: "查找内容（支持正则）", text: $rule.findText)
-                            OmniTextField(placeholder: "替换为（可留空删除）", text: $rule.replaceText)
+                            OmniTextField(placeholder: OmniL10n.loc("查找内容（支持正则）"), text: $rule.findText)
+                            OmniTextField(placeholder: OmniL10n.loc("替换为（可留空删除）"), text: $rule.replaceText)
                             HStack(spacing: 12) {
-                                Toggle("正则模式", isOn: $rule.useRegex)
-                                Toggle("忽略大小写", isOn: $rule.caseInsensitive)
+                                Toggle(OmniL10n.loc("正则模式"), isOn: $rule.useRegex)
+                                Toggle(OmniL10n.loc("忽略大小写"), isOn: $rule.caseInsensitive)
                             }
                             .font(.system(size: 11.5))
                         }
@@ -43,33 +43,33 @@ struct BatchRenameView: View {
 
                     OmniCard(padding: 12) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("前后缀与扩展名")
+                            Text(OmniL10n.loc("前后缀与扩展名"))
                                 .font(.system(size: 12.5, weight: .semibold))
-                            OmniTextField(placeholder: "添加前缀（如 2026_）", text: $rule.prefix)
-                            OmniTextField(placeholder: "添加后缀（如 _final）", text: $rule.suffix)
-                            OmniTextField(placeholder: "统一修改扩展名（留空保持）", text: $rule.customExtension)
+                            OmniTextField(placeholder: OmniL10n.loc("添加前缀（如 2026_）"), text: $rule.prefix)
+                            OmniTextField(placeholder: OmniL10n.loc("添加后缀（如 _final）"), text: $rule.suffix)
+                            OmniTextField(placeholder: OmniL10n.loc("统一修改扩展名（留空保持）"), text: $rule.customExtension)
                         }
                     }
 
                     OmniCard(padding: 12) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Toggle("自动递增编号", isOn: $rule.addNumbering)
+                            Toggle(OmniL10n.loc("自动递增编号"), isOn: $rule.addNumbering)
                                 .font(.system(size: 12.5, weight: .semibold))
 
                             if rule.addNumbering {
                                 HStack(spacing: 8) {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("起始").font(OmniFont.caption).foregroundStyle(.secondary)
+                                        Text(OmniL10n.loc("起始")).font(OmniFont.caption).foregroundStyle(.secondary)
                                         TextField("", value: $rule.numberStart, format: .number)
                                             .textFieldStyle(.roundedBorder)
                                     }
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("步长").font(OmniFont.caption).foregroundStyle(.secondary)
+                                        Text(OmniL10n.loc("步长")).font(OmniFont.caption).foregroundStyle(.secondary)
                                         TextField("", value: $rule.numberStep, format: .number)
                                             .textFieldStyle(.roundedBorder)
                                     }
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("位数").font(OmniFont.caption).foregroundStyle(.secondary)
+                                        Text(OmniL10n.loc("位数")).font(OmniFont.caption).foregroundStyle(.secondary)
                                         TextField("", value: $rule.numberPadding, format: .number)
                                             .textFieldStyle(.roundedBorder)
                                     }
@@ -84,9 +84,9 @@ struct BatchRenameView: View {
 
                     OmniCard(padding: 12) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("大小写与命名风格")
+                            Text(OmniL10n.loc("大小写与命名风格"))
                                 .font(.system(size: 12.5, weight: .semibold))
-                            Picker("命名风格", selection: $rule.caseMode) {
+                            Picker(OmniL10n.loc("命名风格"), selection: $rule.caseMode) {
                                 ForEach(RenameCaseMode.allCases) { m in
                                     Text(m.title).tag(m)
                                 }
@@ -128,7 +128,7 @@ struct BatchRenameView: View {
                             let reverted = BatchRenameEngine.undo(journal: undoJournal)
                             fileURLs = undoJournal.map(\.to)
                             undoJournal.removeAll()
-                            ToastHUDController.shared.show(message: appState.t("已还原 \(reverted) 个文件名", "Restored \(reverted) filenames"), symbol: "arrow.uturn.backward", accent: .green)
+                            ToastHUDController.shared.show(message: OmniL10n.locf("已还原 %@ 个文件名", "\(reverted)"), symbol: "arrow.uturn.backward", accent: .green)
                         }
                     }
 
@@ -137,7 +137,7 @@ struct BatchRenameView: View {
                     if hasCollisions {
                         OmniBadge(text: appState.t("存在重名冲突", "Name Conflict"), color: .red, showDot: true)
                     } else {
-                        OmniBadge(text: appState.t("待修改 \(changedCount) / \(previewItems.count)", "Pending \(changedCount) / \(previewItems.count)"), color: changedCount > 0 ? .green : .secondary)
+                        OmniBadge(text: OmniL10n.locf("待修改 %@ / %@", "\(changedCount)", "\(previewItems.count)"), color: changedCount > 0 ? .green : .secondary)
                     }
 
                     OmniActionButton(title: appState.t("执行重命名", "Apply Rename"), systemImage: "checkmark.circle.fill", role: .primary) {
@@ -146,7 +146,7 @@ struct BatchRenameView: View {
                             fileURLs = result.undoJournal.map(\.from)
                             undoJournal = result.undoJournal
                             ToastHUDController.shared.show(
-                                message: appState.t("已完成 \(result.renamedCount) 个文件重命名", "Renamed \(result.renamedCount) files"),
+                                message: OmniL10n.locf("已完成 %@ 个文件重命名", "\(result.renamedCount)"),
                                 symbol: "checkmark.circle.fill",
                                 accent: .green
                             )

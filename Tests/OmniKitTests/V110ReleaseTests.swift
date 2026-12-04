@@ -15,7 +15,7 @@ final class V110ReleaseTests: XCTestCase {
 
     func testVersionMetadataMatchesV110() {
         XCTAssertEqual(OmniKitMetadata.defaultRepoSlug, "Rouzzf/OmniKit")
-        XCTAssertEqual(OmniKitMetadata.version, "1.1.0")
+        XCTAssertEqual(OmniKitMetadata.version, "1.2.0")
     }
 
     func testSafeRelativeEntryScriptValidation() {
@@ -80,7 +80,7 @@ final class V110ReleaseTests: XCTestCase {
             seedExamplesIfEmpty: true
         )
         let ids = Set(firstLoad.map(\.id))
-        XCTAssertEqual(ids, ["git-repo-pulse", "port-health-check", "url-slugify"])
+        XCTAssertTrue(ids.isSuperset(of: ["git-repo-pulse", "port-health-check", "url-slugify"]))
 
         let disabledExt = firstLoad.first(where: { $0.id == "port-health-check" })
         XCTAssertEqual(disabledExt?.isEnabled, false)
@@ -139,7 +139,7 @@ final class V110ReleaseTests: XCTestCase {
         }
 
         let loaded = ExtensionManifestEngine.discoverExtensions(in: examplesDir, seedExamplesIfEmpty: false)
-        XCTAssertEqual(Set(loaded.map(\.id)), ["git-repo-pulse", "port-health-check", "url-slugify"])
+        XCTAssertTrue(Set(loaded.map(\.id)).isSuperset(of: ["git-repo-pulse", "port-health-check", "url-slugify"]))
 
         if let slugify = loaded.first(where: { $0.id == "url-slugify" }) {
             let run = ExtensionManifestEngine.runExtension(slugify, argument: "Hello OmniKit v1.1 Release!")

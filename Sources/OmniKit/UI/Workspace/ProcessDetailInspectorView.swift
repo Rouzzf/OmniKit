@@ -37,8 +37,8 @@ struct ProcessDetailInspectorSheet: View {
         appState.trafficService.connections
             .filter { $0.pid == pid }
             .sorted { a, b in
-                let aPublic = a.routeBadge.contains("公网")
-                let bPublic = b.routeBadge.contains("公网")
+                let aPublic = a.routeKind == .publicNet
+                let bPublic = b.routeKind == .publicNet
                 if aPublic != bPublic { return aPublic }
                 if a.state != b.state { return a.state == "ESTABLISHED" }
                 return a.remoteEndpoint < b.remoteEndpoint
@@ -60,7 +60,7 @@ struct ProcessDetailInspectorSheet: View {
             let ip = NetworkDiagnosticsEngine.stripBracketsAndScope(conn.remoteAddress)
             guard !ip.isEmpty, seen.insert(ip).inserted else { continue }
             let label = appState.trafficService.remoteGeoLabels[ip]
-                ?? (conn.routeBadge.isEmpty ? "🌐 公网" : conn.routeBadge)
+                ?? conn.localizedRouteBadge(lang: appState.appLanguage)
             result.append((ip, label))
         }
         return result
@@ -100,7 +100,7 @@ struct ProcessDetailInspectorSheet: View {
                                     .truncationMode(.middle)
                                     .textSelection(.enabled)
 
-                                CopyActionButton(title: "路径", valueToCopy: path, toastMessage: "已复制可执行文件路径")
+                                CopyActionButton(title: OmniL10n.loc("路径"), valueToCopy: path, toastMessage: OmniL10n.loc("已复制可执行文件路径"))
                             }
                         }
                     }
@@ -109,21 +109,21 @@ struct ProcessDetailInspectorSheet: View {
 
                     HStack(spacing: 8) {
                         if let path = resourceSample?.executablePath, !path.isEmpty {
-                            OmniActionButton(title: "在访达定位", systemImage: "folder", role: .secondary) {
+                            OmniActionButton(title: OmniL10n.loc("在访达定位"), systemImage: "folder", role: .secondary) {
                                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                             }
                         }
 
                         if pid != ProcessInfo.processInfo.processIdentifier {
-                            OmniActionButton(title: "退出", systemImage: "xmark.circle", role: .destructive) {
+                            OmniActionButton(title: OmniL10n.loc("退出"), systemImage: "xmark.circle", role: .destructive) {
                                 pendingKillForce = false
                             }
-                            OmniActionButton(title: "强杀", systemImage: "bolt.slash.fill", role: .destructive) {
+                            OmniActionButton(title: OmniL10n.loc("强杀"), systemImage: "bolt.slash.fill", role: .destructive) {
                                 pendingKillForce = true
                             }
                         }
 
-                        OmniActionButton(title: "关闭", role: .secondary, action: onClose)
+                        OmniActionButton(title: OmniL10n.loc("关闭"), role: .secondary, action: onClose)
                     }
                 }
             }
@@ -136,44 +136,44 @@ struct ProcessDetailInspectorSheet: View {
                     // 6 Metric Cards
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                         metricCard(
-                            title: "CPU 负载",
+                            title: OmniL10n.loc("CPU 负载"),
                             value: String(format: "%.1f%%", resourceSample?.cpuPercent ?? 0),
                             sub: String(format: "GPU %.1f%% · %@", resourceSample?.gpuPercent ?? 0, resourceSample?.architecture ?? "Native"),
                             icon: "cpu",
                             color: .blue
                         )
                         metricCard(
-                            title: "物理内存 (RSS)",
+                            title: OmniL10n.loc("物理内存 (RSS)"),
                             value: SystemMetricsFormatter.formatBytes(resourceSample?.memoryBytes ?? 0),
-                            sub: "常驻物理内存",
+                            sub: OmniL10n.loc("常驻物理内存"),
                             icon: "memorychip",
                             color: .purple
                         )
                         metricCard(
-                            title: "活跃线程数",
+                            title: OmniL10n.loc("活跃线程数"),
                             value: "\(resourceSample?.threadCount ?? 0)",
-                            sub: "\(processPorts.count) 监听端口 · \(processConnections.count) 连接",
+                            sub: OmniL10n.locf("%@ 监听端口 · %@ 连接", "\(processPorts.count)", "\(processConnections.count)"),
                             icon: "point.3.connected.trianglepath.dotted",
                             color: .cyan
                         )
                         metricCard(
-                            title: "磁盘 I/O 读写",
+                            title: OmniL10n.loc("磁盘 I/O 读写"),
                             value: "R \(SystemMetricsFormatter.formatCompactRate(resourceSample?.diskReadBps ?? 0)) · W \(SystemMetricsFormatter.formatCompactRate(resourceSample?.diskWriteBps ?? 0))",
-                            sub: "累计 R \(SystemMetricsFormatter.formatBytes(resourceSample?.diskReadBytes ?? 0)) · W \(SystemMetricsFormatter.formatBytes(resourceSample?.diskWriteBytes ?? 0))",
+                            sub: OmniL10n.locf("累计 R %@ · W %@", "\(SystemMetricsFormatter.formatBytes(resourceSample?.diskReadBytes ?? 0))", "\(SystemMetricsFormatter.formatBytes(resourceSample?.diskWriteBytes ?? 0))"),
                             icon: "internaldrive",
                             color: .teal
                         )
                         metricCard(
-                            title: "实时网络速率",
+                            title: OmniL10n.loc("实时网络速率"),
                             value: "↓ \(SystemMetricsFormatter.formatCompactRate(trafficSample?.downloadBps ?? 0)) · ↑ \(SystemMetricsFormatter.formatCompactRate(trafficSample?.uploadBps ?? 0))",
-                            sub: trafficSample?.protocols.isEmpty == false ? "协议：\(trafficSample!.protocols.joined(separator: " / "))" : "暂无瞬时速率",
+                            sub: trafficSample?.protocols.isEmpty == false ? OmniL10n.locf("协议：%@", "\(trafficSample!.protocols.joined(separator: " / "))") : OmniL10n.loc("暂无瞬时速率"),
                             icon: "arrow.up.arrow.down.circle",
                             color: .green
                         )
                         metricCard(
-                            title: "进程累计流量",
-                            value: "收 \(SystemMetricsFormatter.formatBytes(trafficSample?.totalBytesIn ?? 0))",
-                            sub: "发 \(SystemMetricsFormatter.formatBytes(trafficSample?.totalBytesOut ?? 0))",
+                            title: OmniL10n.loc("进程累计流量"),
+                            value: OmniL10n.locf("收 %@", "\(SystemMetricsFormatter.formatBytes(trafficSample?.totalBytesIn ?? 0))"),
+                            sub: OmniL10n.locf("发 %@", "\(SystemMetricsFormatter.formatBytes(trafficSample?.totalBytesOut ?? 0))"),
                             icon: "network",
                             color: .orange
                         )
@@ -183,14 +183,14 @@ struct ProcessDetailInspectorSheet: View {
                     if !uniqueRemoteDestinations.isEmpty {
                         OmniCard(padding: 12) {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("远端出口目标汇总 (\(uniqueRemoteDestinations.count))")
+                                Text(OmniL10n.locf("远端出口目标汇总 (%@)", "\(uniqueRemoteDestinations.count)"))
                                     .font(OmniFont.secondaryMedium)
                                     .foregroundStyle(.secondary)
 
                                 FlowLayout(spacing: 6) {
                                     ForEach(uniqueRemoteDestinations, id: \.ip) { dest in
                                         Button {
-                                            appState.clipboardService.copyPlainText(dest.ip, toastMessage: "已复制目标 IP \(dest.ip)")
+                                            appState.clipboardService.copyPlainText(dest.ip, toastMessage: OmniL10n.locf("已复制目标 IP %@", "\(dest.ip)"))
                                         } label: {
                                             HStack(spacing: 6) {
                                                 Text(dest.ip)
@@ -205,7 +205,7 @@ struct ProcessDetailInspectorSheet: View {
                                             .overlay(Capsule().strokeBorder(OmniPalette.borderColor(colorScheme), lineWidth: 0.75))
                                         }
                                         .buttonStyle(.plain)
-                                        .help("点击复制 IP \(dest.ip)")
+                                        .help(OmniL10n.locf("点击复制 IP %@", "\(dest.ip)"))
                                     }
                                 }
                             }
@@ -216,14 +216,14 @@ struct ProcessDetailInspectorSheet: View {
                     OmniCard(padding: 14) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Label("监听端口 (TCP / UDP) · \(processPorts.count)", systemImage: "door.left.hand.open")
+                                Label(OmniL10n.locf("监听端口 (TCP / UDP) · %@", "\(processPorts.count)"), systemImage: "door.left.hand.open")
                                     .font(OmniFont.cardTitle)
                                     .foregroundStyle(.cyan)
                                 Spacer()
                             }
 
                             if processPorts.isEmpty {
-                                Text("该进程当前未监听任何本地 TCP/UDP 端口")
+                                Text(OmniL10n.loc("该进程当前未监听任何本地 TCP/UDP 端口"))
                                     .font(OmniFont.secondary)
                                     .foregroundStyle(.tertiary)
                                     .padding(.vertical, 6)
@@ -243,14 +243,14 @@ struct ProcessDetailInspectorSheet: View {
                                         Spacer()
 
                                         if port.protocolName == "TCP" {
-                                            OmniActionButton(title: "浏览器打开", systemImage: "safari", role: .secondary, height: 24) {
+                                            OmniActionButton(title: OmniL10n.loc("浏览器打开"), systemImage: "safari", role: .secondary, height: 24) {
                                                 if let url = URL(string: port.localURLString) {
                                                     NSWorkspace.shared.open(url)
                                                 }
                                             }
                                         }
 
-                                        CopyActionButton(title: ":\(port.port)", valueToCopy: "\(port.port)", toastMessage: "已复制端口 \(port.port)")
+                                        CopyActionButton(title: ":\(port.port)", valueToCopy: "\(port.port)", toastMessage: OmniL10n.locf("已复制端口 %@", "\(port.port)"))
                                     }
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 7)
@@ -264,14 +264,14 @@ struct ProcessDetailInspectorSheet: View {
                     OmniCard(padding: 14) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Label("活跃网络连接与出口 IP 归属地 · \(processConnections.count)", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                                Label(OmniL10n.locf("活跃网络连接与出口 IP 归属地 · %@", "\(processConnections.count)"), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                                     .font(OmniFont.cardTitle)
                                     .foregroundStyle(.green)
                                 Spacer()
                             }
 
                             if processConnections.isEmpty {
-                                Text("该进程当前无活跃 TCP/UDP Socket 连接")
+                                Text(OmniL10n.loc("该进程当前无活跃 TCP/UDP Socket 连接"))
                                     .font(OmniFont.secondary)
                                     .foregroundStyle(.tertiary)
                                     .padding(.vertical, 6)
@@ -279,7 +279,7 @@ struct ProcessDetailInspectorSheet: View {
                                 ForEach(processConnections.prefix(60)) { conn in
                                     let cleanRemoteIP = NetworkDiagnosticsEngine.stripBracketsAndScope(conn.remoteAddress)
                                     let geoOrRoute = appState.trafficService.remoteGeoLabels[cleanRemoteIP]
-                                        ?? (conn.routeBadge.isEmpty ? "🌐 公网外连" : conn.routeBadge)
+                                        ?? conn.localizedRouteBadge(lang: appState.appLanguage)
 
                                     HStack(spacing: 10) {
                                         OmniBadge(text: conn.protocolName, color: conn.protocolName == "TCP" ? .blue : .orange)
@@ -302,7 +302,7 @@ struct ProcessDetailInspectorSheet: View {
                                             HStack(spacing: 6) {
                                                 Text(geoOrRoute)
                                                     .font(.system(size: 11, weight: .medium))
-                                                    .foregroundStyle(geoOrRoute.contains("代理") ? .purple : .secondary)
+                                                    .foregroundStyle(conn.routeKind == .proxied ? .purple : .secondary)
                                                 Text("· \(conn.serviceHint)")
                                                     .font(.system(size: 10.5))
                                                     .foregroundStyle(.tertiary)
@@ -320,9 +320,9 @@ struct ProcessDetailInspectorSheet: View {
                                         )
 
                                         CopyActionButton(
-                                            title: "复制 IP",
+                                            title: OmniL10n.loc("复制 IP"),
                                             valueToCopy: cleanRemoteIP.isEmpty ? conn.remoteEndpoint : cleanRemoteIP,
-                                            toastMessage: "已复制 \(cleanRemoteIP.isEmpty ? conn.remoteEndpoint : cleanRemoteIP)"
+                                            toastMessage: OmniL10n.locf("已复制 %@", "\(cleanRemoteIP.isEmpty ? conn.remoteEndpoint : cleanRemoteIP)")
                                         )
                                     }
                                     .padding(.horizontal, 10)
@@ -330,7 +330,7 @@ struct ProcessDetailInspectorSheet: View {
                                     .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
                                 }
                                 if processConnections.count > 60 {
-                                    Text("仅展示前 60 条活跃连接（共 \(processConnections.count) 条）")
+                                    Text(OmniL10n.locf("仅展示前 60 条活跃连接（共 %@ 条）", "\(processConnections.count)"))
                                         .font(OmniFont.caption)
                                         .foregroundStyle(.tertiary)
                                         .padding(.top, 2)
@@ -345,14 +345,14 @@ struct ProcessDetailInspectorSheet: View {
         .frame(width: 780, height: 560)
         .background(OmniPalette.windowBackground(colorScheme))
         .alert(
-            pendingKillForce == true ? "确认强制终止进程？" : "确认优雅退出进程？",
+            pendingKillForce == true ? OmniL10n.loc("确认强制终止进程？") : OmniL10n.loc("确认优雅退出进程？"),
             isPresented: Binding(
                 get: { pendingKillForce != nil },
                 set: { if !$0 { pendingKillForce = nil } }
             )
         ) {
-            Button("取消", role: .cancel) { pendingKillForce = nil }
-            Button(pendingKillForce == true ? "强制终止" : "确认退出", role: .destructive) {
+            Button(OmniL10n.loc("取消"), role: .cancel) { pendingKillForce = nil }
+            Button(pendingKillForce == true ? OmniL10n.loc("强制终止") : OmniL10n.loc("确认退出"), role: .destructive) {
                 let force = pendingKillForce ?? false
                 pendingKillForce = nil
                 appState.killAnyProcess(pid: pid, name: resolvedName, force: force)
@@ -365,7 +365,11 @@ struct ProcessDetailInspectorSheet: View {
                 onClose()
             }
         } message: {
-            Text("\(pendingKillForce == true ? "SIGKILL 强杀" : "SIGTERM 优雅终止")进程「\(resolvedName)」(PID \(pid))。")
+            Text(
+                pendingKillForce == true
+                    ? OmniL10n.locf("SIGKILL 强杀进程「%@」(PID %@)。", "\(resolvedName)", "\(pid)")
+                    : OmniL10n.locf("SIGTERM 优雅终止进程「%@」(PID %@)。", "\(resolvedName)", "\(pid)")
+            )
         }
     }
 

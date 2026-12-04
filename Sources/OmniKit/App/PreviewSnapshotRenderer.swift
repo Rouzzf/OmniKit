@@ -454,6 +454,62 @@ enum PreviewSnapshotRenderer {
         hubWindowEN.setFrame(NSRect(x: 0, y: 0, width: 920, height: 620), display: true)
         captureWindowFrame(hubWindowEN, to: outDir.appendingPathComponent("31_hub_window_en_dark.png"))
         hubWindowEN.close()
+
+        // 6. v1.2.0 AI Assistant & 6-Language Localization Previews
+        renderStandaloneWindow(
+            tool: .aiAssistant,
+            initialInput: "Explain Swift 6 strict concurrency and @Sendable captures concisely.",
+            appState: appState,
+            size: NSSize(width: 920, height: 640),
+            appearance: .dark,
+            pinned: false,
+            to: outDir.appendingPathComponent("34_ai_assistant_dark.png")
+        )
+
+        appState.appLanguage = .ja
+        renderHubWindow(appState: appState, identifier: "OmniKit.Preview.HubJA", to: outDir.appendingPathComponent("35_hub_ja_dark.png"))
+
+        appState.appLanguage = .ko
+        renderHubWindow(appState: appState, identifier: "OmniKit.Preview.HubKO", to: outDir.appendingPathComponent("36_hub_ko_dark.png"))
+
+        appState.appLanguage = .es
+        captureRealPopover(
+            appState: appState,
+            appearanceMode: .dark,
+            to: outDir.appendingPathComponent("37_popover_es_dark.png")
+        )
+
+        appState.appLanguage = .zhHant
+        renderStandaloneWindow(
+            tool: .settings(3),
+            initialInput: nil,
+            appState: appState,
+            size: NSSize(width: 880, height: 600),
+            appearance: .dark,
+            pinned: false,
+            to: outDir.appendingPathComponent("38_settings_zh_hant_dark.png")
+        )
+    }
+
+    private static func renderHubWindow(appState: AppState, identifier: String, to url: URL) {
+        let w = StandaloneToolWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 920, height: 620),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        w.isReleasedWhenClosed = false
+        let toolbar = NSToolbar(identifier: identifier)
+        toolbar.showsBaselineSeparator = false
+        w.toolbar = toolbar
+        w.toolbarStyle = .unified
+        w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden
+        w.appearance = NSAppearance(named: .darkAqua)
+        w.contentViewController = NSHostingController(rootView: MainWorkspaceView(appState: appState))
+        w.setFrame(NSRect(x: 0, y: 0, width: 920, height: 620), display: true)
+        captureWindowFrame(w, to: url)
+        w.close()
     }
 
     private static func renderStandaloneWindow(

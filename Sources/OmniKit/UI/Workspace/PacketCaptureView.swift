@@ -27,6 +27,7 @@ struct PacketCaptureView: View {
         case json = "JSON"
 
         var id: String { rawValue }
+        var localizedTitle: String { OmniL10n.loc(rawValue) }
     }
 
     private var capture: PacketCaptureService {
@@ -87,7 +88,7 @@ struct PacketCaptureView: View {
                 }
 
                 HStack(spacing: 10) {
-                    OmniSearchField(placeholder: "过滤域名、路径、Method 或状态码…", text: $query)
+                    OmniSearchField(placeholder: OmniL10n.loc("过滤域名、路径、Method 或状态码…"), text: $query)
                         .frame(maxWidth: 320)
 
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -97,7 +98,7 @@ struct PacketCaptureView: View {
                                 Button {
                                     filter = item
                                 } label: {
-                                    Text(item.rawValue)
+                                    Text(item.localizedTitle)
                                         .font(.system(size: 12, weight: selected ? .semibold : .medium))
                                         .padding(.horizontal, 10)
                                         .frame(height: 26)
@@ -179,13 +180,13 @@ struct PacketCaptureView: View {
     @ViewBuilder
     private var statusAndPortControls: some View {
         if capture.isRunning {
-            OmniBadge(text: appState.t("监听中 127.0.0.1:\(capture.port)", "Listening 127.0.0.1:\(capture.port)"), color: .green, showDot: true)
+            OmniBadge(text: OmniL10n.locf("监听中 127.0.0.1:%@", "\(capture.port)"), color: .green, showDot: true)
         } else {
-            OmniBadge(text: appState.t("未启动 · 127.0.0.1:\(capture.port)", "Stopped · 127.0.0.1:\(capture.port)"), color: .secondary)
+            OmniBadge(text: OmniL10n.locf("未启动 · 127.0.0.1:%@", "\(capture.port)"), color: .secondary)
         }
 
         HStack(spacing: 6) {
-            Text("端口")
+            Text(OmniL10n.loc("端口"))
                 .font(OmniFont.secondary)
                 .foregroundStyle(.secondary)
             OmniTextField(placeholder: "8888", text: $portText)
@@ -202,7 +203,7 @@ struct PacketCaptureView: View {
     @ViewBuilder
     private var primaryActionControls: some View {
         OmniActionButton(
-            title: capture.isRunning ? "停止抓包" : "启动抓包",
+            title: capture.isRunning ? OmniL10n.loc("停止抓包") : OmniL10n.loc("启动抓包"),
             systemImage: capture.isRunning ? "stop.fill" : "play.fill",
             role: .primary,
             tint: capture.isRunning ? .red : .orange
@@ -211,7 +212,7 @@ struct PacketCaptureView: View {
         }
 
         OmniActionButton(
-            title: capture.systemProxyEnabled ? "系统代理：已开启" : "接管系统代理",
+            title: capture.systemProxyEnabled ? OmniL10n.loc("系统代理：已开启") : OmniL10n.loc("接管系统代理"),
             systemImage: capture.systemProxyEnabled ? "network.badge.shield.half.filled" : "network",
             role: .secondary
         ) {
@@ -220,22 +221,22 @@ struct PacketCaptureView: View {
         .disabled(!capture.isRunning && !capture.systemProxyEnabled)
 
         CopyActionButton(
-            title: "终端环境变量",
+            title: OmniL10n.loc("终端环境变量"),
             valueToCopy: capture.terminalExportCommand,
-            toastMessage: "已复制 export http_proxy 命令"
+            toastMessage: OmniL10n.loc("已复制 export http_proxy 命令")
         )
 
-        OmniActionButton(title: "发包", systemImage: "paperplane.fill", role: .secondary) {
+        OmniActionButton(title: OmniL10n.loc("发包"), systemImage: "paperplane.fill", role: .secondary) {
             showComposer = true
         }
 
-        OmniActionButton(title: "测试", systemImage: "bolt.fill", role: .secondary) {
+        OmniActionButton(title: OmniL10n.loc("测试"), systemImage: "bolt.fill", role: .secondary) {
             capture.sendDemoRequest()
         }
     }
 
     private var clearExchangesButton: some View {
-        OmniActionButton(title: "清空 (\(capture.exchanges.count))", role: .destructive) {
+        OmniActionButton(title: OmniL10n.locf("清空 (%@)", "\(capture.exchanges.count)"), role: .destructive) {
             capture.clearExchanges()
             selectedID = nil
         }
@@ -244,7 +245,7 @@ struct PacketCaptureView: View {
 
     private var composerSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("自定义发包调试（通过代理捕获）")
+            Text(OmniL10n.loc("自定义发包调试（通过代理捕获）"))
                 .font(.system(size: 15, weight: .semibold))
 
             HStack(spacing: 8) {
@@ -255,7 +256,7 @@ struct PacketCaptureView: View {
                 OmniTextField(placeholder: "http://...", text: $composerURL)
             }
 
-            OmniCodeEditor(title: "Headers (每行 Key: Value)", text: $composerHeaders, showPasteClear: false, language: .http)
+            OmniCodeEditor(title: OmniL10n.loc("Headers (每行 Key: Value)"), text: $composerHeaders, showPasteClear: false, language: .http)
                 .frame(height: 115)
 
             if composerMethod != "GET" && composerMethod != "DELETE" {
@@ -265,8 +266,8 @@ struct PacketCaptureView: View {
 
             HStack {
                 Spacer()
-                OmniActionButton(title: "取消", role: .secondary) { showComposer = false }
-                OmniActionButton(title: "发送请求", systemImage: "paperplane.fill", role: .primary) {
+                OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary) { showComposer = false }
+                OmniActionButton(title: OmniL10n.loc("发送请求"), systemImage: "paperplane.fill", role: .primary) {
                     sendComposedRequest()
                     showComposer = false
                 }
@@ -284,7 +285,7 @@ struct PacketCaptureView: View {
               scheme == "http" || scheme == "https",
               let host = url.host,
               !host.isEmpty else {
-            ToastHUDController.shared.show(message: "请输入有效的 http:// 或 https:// URL", symbol: "exclamationmark.triangle", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("请输入有效的 http:// 或 https:// URL"), symbol: "exclamationmark.triangle", accent: .orange)
             return
         }
         var headerFields: [HTTPHeaderField] = []
@@ -319,7 +320,7 @@ struct PacketCaptureView: View {
                 if let code = ex.statusCode {
                     OmniBadge(text: "\(code) \(ex.statusText ?? "")", color: statusColor(code))
                 } else {
-                    OmniBadge(text: "处理中", color: .secondary)
+                    OmniBadge(text: OmniL10n.loc("处理中"), color: .secondary)
                 }
 
                 Text(ex.fullURL)
@@ -331,24 +332,24 @@ struct PacketCaptureView: View {
                 Spacer()
 
                 if !ex.isTunnel {
-                    OmniActionButton(title: "重放", systemImage: "arrow.clockwise", role: .secondary, height: 26) {
+                    OmniActionButton(title: OmniL10n.loc("重放"), systemImage: "arrow.clockwise", role: .secondary, height: 26) {
                         capture.replayExchange(ex)
                     }
-                    OmniActionButton(title: "编辑调试", systemImage: "paperplane", role: .secondary, height: 26) {
+                    OmniActionButton(title: OmniL10n.loc("编辑调试"), systemImage: "paperplane", role: .secondary, height: 26) {
                         appState.openStandaloneTool(.apiClient, initialInput: ex.cURLCommand)
                     }
                 }
 
-                CopyActionButton(title: "复制 cURL", valueToCopy: ex.cURLCommand, toastMessage: "已复制 cURL 命令", compact: false)
+                CopyActionButton(title: OmniL10n.loc("复制 cURL"), valueToCopy: ex.cURLCommand, toastMessage: OmniL10n.loc("已复制 cURL 命令"), compact: false)
             }
             .padding(14)
 
             HStack {
                 OmniSegmentedControl(
                     options: [
-                        (0, "概览"),
-                        (1, "请求 (\(ex.requestHeaders.count))"),
-                        (2, "响应 (\(ex.responseHeaders.count))")
+                        (0, OmniL10n.loc("概览")),
+                        (1, OmniL10n.locf("请求 (%@)", "\(ex.requestHeaders.count)")),
+                        (2, OmniL10n.locf("响应 (%@)", "\(ex.responseHeaders.count)"))
                     ],
                     selection: $inspectorTab
                 )
@@ -367,7 +368,7 @@ struct PacketCaptureView: View {
                     case 1:
                         let qItems = parsedQueryItems(from: ex.fullURL)
                         if !qItems.isEmpty {
-                            headersTable(title: "Query 参数", headers: qItems)
+                            headersTable(title: OmniL10n.loc("Query 参数"), headers: qItems)
                         }
                         headersTable(title: "Request Headers", headers: ex.requestHeaders)
                         if !ex.requestBody.isEmpty {
@@ -378,12 +379,12 @@ struct PacketCaptureView: View {
                         headersTable(title: "Response Headers", headers: ex.responseHeaders)
                         if ex.isTunnel {
                             OmniCard {
-                                Label("HTTPS CONNECT 隧道流量采用端到端 TLS 加密转发，已统计双向传输字节数。", systemImage: "lock.shield")
+                                Label(OmniL10n.loc("HTTPS CONNECT 隧道流量采用端到端 TLS 加密转发，已统计双向传输字节数。"), systemImage: "lock.shield")
                                     .font(OmniFont.secondary)
                                     .foregroundStyle(.secondary)
                             }
                         } else if !ex.responseBody.isEmpty {
-                            OmniCodeViewer(title: ex.isJSON ? "Response Body (已自动格式化 JSON)" : "Response Body", text: ex.prettyResponseBody, language: ex.isJSON ? .json : .plain)
+                            OmniCodeViewer(title: ex.isJSON ? OmniL10n.loc("Response Body (已自动格式化 JSON)") : "Response Body", text: ex.prettyResponseBody, language: ex.isJSON ? .json : .plain)
                                 .frame(minHeight: 240)
                         }
                     }
@@ -407,25 +408,25 @@ struct PacketCaptureView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     kvRow("URL", ex.fullURL)
                     Divider().opacity(0.4)
-                    kvRow("主机 / 端口", "\(ex.host):\(ex.port)")
+                    kvRow(OmniL10n.loc("主机 / 端口"), "\(ex.host):\(ex.port)")
                     Divider().opacity(0.4)
-                    kvRow("耗时", "\(ex.durationMs) ms")
+                    kvRow(OmniL10n.loc("耗时"), "\(ex.durationMs) ms")
                     Divider().opacity(0.4)
-                    kvRow("请求大小", SystemMetricsFormatter.formatBytes(UInt64(max(0, ex.requestBytes))))
+                    kvRow(OmniL10n.loc("请求大小"), SystemMetricsFormatter.formatBytes(UInt64(max(0, ex.requestBytes))))
                     Divider().opacity(0.4)
-                    kvRow("响应大小", SystemMetricsFormatter.formatBytes(UInt64(max(0, ex.responseBytes))))
+                    kvRow(OmniL10n.loc("响应大小"), SystemMetricsFormatter.formatBytes(UInt64(max(0, ex.responseBytes))))
                     if let ct = ex.contentType {
                         Divider().opacity(0.4)
                         kvRow("Content-Type", ct)
                     }
                     if let err = ex.errorMessage {
                         Divider().opacity(0.4)
-                        kvRow("错误信息", err)
+                        kvRow(OmniL10n.loc("错误信息"), err)
                     }
                 }
             }
 
-            OmniCodeViewer(title: "等效 cURL 命令", text: ex.cURLCommand, showLineNumbers: false)
+            OmniCodeViewer(title: OmniL10n.loc("等效 cURL 命令"), text: ex.cURLCommand, showLineNumbers: false)
                 .frame(minHeight: 110)
         }
     }
@@ -438,7 +439,7 @@ struct PacketCaptureView: View {
                     .foregroundStyle(.secondary)
 
                 if headers.isEmpty {
-                    Text("无内容")
+                    Text(OmniL10n.loc("无内容"))
                         .font(OmniFont.secondary)
                         .foregroundStyle(.tertiary)
                 } else {

@@ -29,7 +29,7 @@ struct TranslatorView: View {
             VStack(spacing: 12) {
                 // Top Control Strip
                 HStack(spacing: 8) {
-                    Picker("源语言", selection: Bindable(service).sourceLanguage) {
+                    Picker(OmniL10n.loc("源语言"), selection: Bindable(service).sourceLanguage) {
                         ForEach(TranslationLanguage.allCases) { lang in
                             Text(lang.title).tag(lang)
                         }
@@ -54,7 +54,7 @@ struct TranslatorView: View {
                         runTranslate()
                     }
 
-                    Picker("目标语言", selection: Bindable(service).targetLanguage) {
+                    Picker(OmniL10n.loc("目标语言"), selection: Bindable(service).targetLanguage) {
                         ForEach(TranslationLanguage.targetCases) { lang in
                             Text(lang.title).tag(lang)
                         }
@@ -93,26 +93,26 @@ struct TranslatorView: View {
                 OmniCard(padding: 10) {
                     HStack(spacing: 8) {
                         OmniPillToggle(
-                            title: "划词「译」气泡",
+                            title: OmniL10n.loc("划词「译」气泡"),
                             isOn: Bindable(service).enableSelectionBadge,
                             systemImage: "cursorarrow.click"
                         )
 
                         OmniPillToggle(
-                            title: "悬停取词",
+                            title: OmniL10n.loc("悬停取词"),
                             isOn: Bindable(service).enableHoverTranslate,
                             systemImage: "option"
                         )
 
                         OmniPillToggle(
-                            title: "不可选 App OCR 兜底",
+                            title: OmniL10n.loc("不可选 App OCR 兜底"),
                             isOn: Bindable(service).enableVisualOCRHover,
                             systemImage: "eye"
                         )
 
                         Spacer(minLength: 4)
 
-                        Text("\(appState.hotkeyManager.displayLabel(for: .translateSelection)) 划词 · \(appState.hotkeyManager.displayLabel(for: .screenshotTranslate)) 截图直译")
+                        Text(OmniL10n.locf("%@ 划词 · %@ 截图直译", "\(appState.hotkeyManager.displayLabel(for: .translateSelection))", "\(appState.hotkeyManager.displayLabel(for: .screenshotTranslate))"))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -123,21 +123,21 @@ struct TranslatorView: View {
                     OmniCard(padding: 12) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text("自定义大模型翻译 API（OpenAI 兼容格式，留空则使用免费多引擎）")
+                                Text(OmniL10n.loc("自定义大模型翻译 API（OpenAI 兼容格式，留空则使用免费多引擎）"))
                                     .font(OmniFont.secondaryMedium)
                                     .foregroundStyle(.secondary)
                                 Spacer()
                                 if service.customAPI.isConfigured {
-                                    OmniBadge(text: "已启用 AI 翻译", color: .indigo, showDot: true)
+                                    OmniBadge(text: OmniL10n.loc("已启用 AI 翻译"), color: .indigo, showDot: true)
                                 }
                             }
                             HStack(spacing: 10) {
-                                OmniTextField(placeholder: "API Base URL（如 https://api.openai.com/v1）", text: $customBaseURL)
-                                OmniTextField(placeholder: "Model（如 gpt-4o-mini / deepseek-chat）", text: $customModel)
+                                OmniTextField(placeholder: OmniL10n.loc("API Base URL（如 https://api.openai.com/v1）"), text: $customBaseURL)
+                                OmniTextField(placeholder: OmniL10n.loc("Model（如 gpt-4o-mini / deepseek-chat）"), text: $customModel)
                                     .frame(width: 210)
                             }
                             HStack(spacing: 10) {
-                                SecureField("API Key（sk-... 留空即停用）", text: $customAPIKey)
+                                SecureField(OmniL10n.loc("API Key（sk-... 留空即停用）"), text: $customAPIKey)
                                     .textFieldStyle(.plain)
                                     .font(.system(size: 12.5, design: .monospaced))
                                     .padding(.horizontal, 10)
@@ -150,13 +150,13 @@ struct TranslatorView: View {
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             .strokeBorder(OmniPalette.borderColor(colorScheme), lineWidth: 0.75)
                                     )
-                                OmniActionButton(title: "保存 API 配置", role: .primary) {
+                                OmniActionButton(title: OmniL10n.loc("保存 API 配置"), role: .primary) {
                                     service.customAPI = CustomTranslateAPIConfig(
                                         baseURL: customBaseURL,
                                         apiKey: customAPIKey,
                                         model: customModel
                                     )
-                                    ToastHUDController.shared.show(message: "已更新自定义翻译 API 配置", symbol: "checkmark.circle.fill", accent: .green)
+                                    ToastHUDController.shared.show(message: OmniL10n.loc("已更新自定义翻译 API 配置"), symbol: "checkmark.circle.fill", accent: .green)
                                 }
                             }
                         }
@@ -169,16 +169,16 @@ struct TranslatorView: View {
                         OmniCard(padding: 0) {
                             VStack(spacing: 0) {
                                 HStack(spacing: 8) {
-                                    Text("原文输入（自动换行）")
+                                    Text(OmniL10n.loc("原文输入（自动换行）"))
                                         .font(OmniFont.secondaryMedium)
                                         .foregroundStyle(.secondary)
                                     Spacer()
-                                    OmniActionButton(title: "粘贴", systemImage: "doc.on.clipboard", role: .secondary, height: 22) {
+                                    OmniActionButton(title: OmniL10n.loc("粘贴"), systemImage: "doc.on.clipboard", role: .secondary, height: 22) {
                                         if let str = NSPasteboard.general.string(forType: .string) {
                                             inputText = str
                                         }
                                     }
-                                    OmniActionButton(title: "清空", role: .secondary, height: 22) {
+                                    OmniActionButton(title: OmniL10n.loc("清空"), role: .secondary, height: 22) {
                                         inputText = ""
                                         result = nil
                                     }
@@ -198,7 +198,7 @@ struct TranslatorView: View {
                         }
 
                         HStack {
-                            Text("\(inputText.count) 字符")
+                            Text(OmniL10n.locf("%@ 字符", "\(inputText.count)"))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.tertiary)
                                 .monospacedDigit()
@@ -213,7 +213,7 @@ struct TranslatorView: View {
                             .buttonStyle(.plain)
                             .foregroundStyle(.secondary)
                             Spacer()
-                            OmniActionButton(title: "朗读原文", systemImage: "speaker.wave.2", role: .secondary, height: 26) {
+                            OmniActionButton(title: OmniL10n.loc("朗读原文"), systemImage: "speaker.wave.2", role: .secondary, height: 26) {
                                 let langCode = result.flatMap { $0.sourceLanguage == "auto" ? nil : $0.sourceLanguage }
                                     ?? (service.sourceLanguage == .auto ? nil : service.sourceLanguage.googleCode)
                                 service.speak(inputText, languageCode: langCode)
@@ -226,7 +226,7 @@ struct TranslatorView: View {
                         OmniCard(padding: 0) {
                             VStack(spacing: 0) {
                                 HStack(spacing: 8) {
-                                    Text(result.map { "译文 · \($0.engineName)" } ?? "译文结果")
+                                    Text(result.map { OmniL10n.locf("译文 · %@", "\($0.engineName)") } ?? OmniL10n.loc("译文结果"))
                                         .font(OmniFont.secondaryMedium)
                                         .foregroundStyle(.indigo)
                                     if let ms = result?.latencyMs, ms > 0 {
@@ -236,7 +236,7 @@ struct TranslatorView: View {
                                     }
                                     Spacer()
                                     if let translated = result?.translatedText, !translated.isEmpty {
-                                        CopyActionButton(title: "复制译文", valueToCopy: translated, toastMessage: "已复制译文", compact: true)
+                                        CopyActionButton(title: OmniL10n.loc("复制译文"), valueToCopy: translated, toastMessage: OmniL10n.loc("已复制译文"), compact: true)
                                     }
                                 }
                                 .padding(.horizontal, 12)
@@ -250,7 +250,7 @@ struct TranslatorView: View {
                                         if isTranslating {
                                             HStack(spacing: 8) {
                                                 ProgressView().controlSize(.small)
-                                                Text("正在翻译…")
+                                                Text(OmniL10n.loc("正在翻译…"))
                                                     .font(OmniFont.secondary)
                                                     .foregroundStyle(.secondary)
                                             }
@@ -267,7 +267,7 @@ struct TranslatorView: View {
                                                 .textSelection(.enabled)
                                                 .frame(maxWidth: .infinity, alignment: .leading)
                                         } else {
-                                            Text("在左侧输入或粘贴内容，按右侧「立即翻译」或使用全局快捷键 \(appState.hotkeyManager.displayLabel(for: .translateSelection)) / \(appState.hotkeyManager.displayLabel(for: .screenshotTranslate))")
+                                            Text(OmniL10n.locf("在左侧输入或粘贴内容，按右侧「立即翻译」或使用全局快捷键 %@ / %@", "\(appState.hotkeyManager.displayLabel(for: .translateSelection))", "\(appState.hotkeyManager.displayLabel(for: .screenshotTranslate))"))
                                                 .font(.system(size: 13))
                                                 .foregroundStyle(.tertiary)
                                         }
@@ -280,14 +280,14 @@ struct TranslatorView: View {
 
                         HStack {
                             if let phonetic = result?.phonetic, !phonetic.isEmpty {
-                                Text("音标/转写: [\(phonetic)]")
+                                Text(OmniL10n.locf("音标/转写: [%@]", "\(phonetic)"))
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
                             Spacer()
                             if let translated = result?.translatedText, !translated.isEmpty {
-                                OmniActionButton(title: "朗读译文", systemImage: "speaker.wave.2", role: .secondary, height: 26) {
+                                OmniActionButton(title: OmniL10n.loc("朗读译文"), systemImage: "speaker.wave.2", role: .secondary, height: 26) {
                                     service.speak(translated, languageCode: service.targetLanguage.googleCode)
                                 }
                             }
@@ -299,11 +299,11 @@ struct TranslatorView: View {
                     OmniCard(padding: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
-                                Label("macOS 原生词典离线释义", systemImage: "book.closed.fill")
+                                Label(OmniL10n.loc("macOS 原生词典离线释义"), systemImage: "book.closed.fill")
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(.indigo)
                                 Spacer()
-                                CopyActionButton(title: "复制释义", valueToCopy: dict)
+                                CopyActionButton(title: OmniL10n.loc("复制释义"), valueToCopy: dict)
                             }
                             Text(dict)
                                 .font(.system(size: 12))
@@ -321,11 +321,11 @@ struct TranslatorView: View {
             // Right Translation History Sidebar
             VStack(spacing: 0) {
                 HStack {
-                    Text("翻译记录 (\(service.history.count))")
+                    Text(OmniL10n.locf("翻译记录 (%@)", "\(service.history.count)"))
                         .font(OmniFont.secondaryMedium)
                     Spacer()
                     if !service.history.isEmpty {
-                        OmniActionButton(title: "清空", role: .destructive, height: 24) {
+                        OmniActionButton(title: OmniL10n.loc("清空"), role: .destructive, height: 24) {
                             showClearHistoryConfirm = true
                         }
                     }
@@ -338,8 +338,8 @@ struct TranslatorView: View {
                 if service.history.isEmpty {
                     OmniEmptyState(
                         icon: "clock.arrow.circlepath",
-                        title: "暂无翻译历史",
-                        subtitle: "翻译过的词汇与段落将自动归档到这里"
+                        title: OmniL10n.loc("暂无翻译历史"),
+                        subtitle: OmniL10n.loc("翻译过的词汇与段落将自动归档到这里")
                     )
                 } else {
                     ScrollView {
@@ -393,13 +393,13 @@ struct TranslatorView: View {
             translationTask?.cancel()
             translationTask = nil
         }
-        .alert("确认清空所有翻译记录？", isPresented: $showClearHistoryConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("清空记录", role: .destructive) {
+        .alert(OmniL10n.loc("确认清空所有翻译记录？"), isPresented: $showClearHistoryConfirm) {
+            Button(OmniL10n.loc("取消"), role: .cancel) {}
+            Button(OmniL10n.loc("清空记录"), role: .destructive) {
                 service.clearHistory()
             }
         } message: {
-            Text("历史翻译记录将全部清除。")
+            Text(OmniL10n.loc("历史翻译记录将全部清除。"))
         }
     }
 

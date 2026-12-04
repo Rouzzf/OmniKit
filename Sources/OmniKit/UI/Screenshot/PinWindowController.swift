@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import OmniKitCore
 
 @MainActor
 final class PinWindowController {
@@ -103,7 +104,7 @@ final class PinWindowController {
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setData(png, forType: .png)
-            ToastHUDController.shared.show(message: "已复制贴图", symbol: "pin.fill", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("已复制贴图"), symbol: "pin.fill", accent: .orange)
         }
     }
 
@@ -119,10 +120,10 @@ final class PinWindowController {
         if savePanel.runModal() == .OK, let url = savePanel.url {
             do {
                 try pngData.write(to: url, options: .atomic)
-                ToastHUDController.shared.show(message: "已保存贴图", symbol: "square.and.arrow.down", accent: .green)
+                ToastHUDController.shared.show(message: OmniL10n.loc("已保存贴图"), symbol: "square.and.arrow.down", accent: .green)
             } catch {
                 ToastHUDController.shared.show(
-                    message: "保存贴图失败: \(error.localizedDescription)",
+                    message: OmniL10n.locf("保存贴图失败: %@", "\(error.localizedDescription)"),
                     symbol: "exclamationmark.triangle.fill",
                     accent: .red
                 )
@@ -133,35 +134,35 @@ final class PinWindowController {
     private func buildContextMenu() -> NSMenu {
         let menu = NSMenu()
 
-        let copyItem = NSMenuItem(title: "复制贴图", action: #selector(PinMenuActionTarget.copyAction), keyEquivalent: "c")
+        let copyItem = NSMenuItem(title: OmniL10n.loc("复制贴图"), action: #selector(PinMenuActionTarget.copyAction), keyEquivalent: "c")
         copyItem.target = PinMenuActionTarget.bind(to: self, copy: { [weak self] in self?.copyImage() })
         menu.addItem(copyItem)
 
-        let saveItem = NSMenuItem(title: "保存为 PNG…", action: #selector(PinMenuActionTarget.saveAction), keyEquivalent: "s")
+        let saveItem = NSMenuItem(title: OmniL10n.loc("保存为 PNG…"), action: #selector(PinMenuActionTarget.saveAction), keyEquivalent: "s")
         saveItem.target = copyItem.target
         menu.addItem(saveItem)
 
         menu.addItem(.separator())
 
         let opacitySub = NSMenu()
-        for (label, alpha) in [("100% 不透明", 1.0), ("75% 半透明", 0.75), ("50% 半透明", 0.50)] {
+        for (label, alpha) in [(OmniL10n.loc("100% 不透明"), 1.0), (OmniL10n.loc("75% 半透明"), 0.75), (OmniL10n.loc("50% 半透明"), 0.50)] {
             let item = NSMenuItem(title: label, action: #selector(PinMenuActionTarget.opacityAction(_:)), keyEquivalent: "")
             item.representedObject = alpha
             item.state = abs(currentOpacity - alpha) < 0.05 ? .on : .off
             item.target = copyItem.target
             opacitySub.addItem(item)
         }
-        let opacityMenuItem = NSMenuItem(title: "透明度", action: nil, keyEquivalent: "")
+        let opacityMenuItem = NSMenuItem(title: OmniL10n.loc("透明度"), action: nil, keyEquivalent: "")
         opacityMenuItem.submenu = opacitySub
         menu.addItem(opacityMenuItem)
 
-        let resetItem = NSMenuItem(title: "重置为 100% 大小", action: #selector(PinMenuActionTarget.resetAction), keyEquivalent: "")
+        let resetItem = NSMenuItem(title: OmniL10n.loc("重置为 100% 大小"), action: #selector(PinMenuActionTarget.resetAction), keyEquivalent: "")
         resetItem.target = copyItem.target
         menu.addItem(resetItem)
 
         menu.addItem(.separator())
 
-        let closeItem = NSMenuItem(title: "关闭贴图 (Esc / 双击)", action: #selector(PinMenuActionTarget.closeAction), keyEquivalent: "w")
+        let closeItem = NSMenuItem(title: OmniL10n.loc("关闭贴图 (Esc / 双击)"), action: #selector(PinMenuActionTarget.closeAction), keyEquivalent: "w")
         closeItem.target = copyItem.target
         menu.addItem(closeItem)
 
@@ -395,32 +396,32 @@ private struct PinToolbarView: View {
                 Image(systemName: "minus.magnifyingglass")
             }
             .buttonStyle(.plain)
-            .help("缩小")
+            .help(OmniL10n.loc("缩小"))
 
             Button { onZoom(1.15) } label: {
                 Image(systemName: "plus.magnifyingglass")
             }
             .buttonStyle(.plain)
-            .help("放大")
+            .help(OmniL10n.loc("放大"))
 
             Button(action: onToggleOpacity) {
                 Image(systemName: "circle.lefthalf.filled")
             }
             .buttonStyle(.plain)
-            .help("切换半透明")
+            .help(OmniL10n.loc("切换半透明"))
 
             Button(action: onCopy) {
                 Image(systemName: "doc.on.doc")
             }
             .buttonStyle(.plain)
-            .help("复制贴图")
+            .help(OmniL10n.loc("复制贴图"))
 
             Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(.red)
             }
             .buttonStyle(.plain)
-            .help("关闭贴图 (Esc)")
+            .help(OmniL10n.loc("关闭贴图 (Esc)"))
         }
         .font(.system(size: 12))
         .padding(.horizontal, 9)

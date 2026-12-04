@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import OmniKitCore
 @preconcurrency import ScreenCaptureKit
 import UniformTypeIdentifiers
 import Vision
@@ -9,6 +10,7 @@ enum ScreenshotCaptureMode {
     case interactive
     case ocrOnly
     case ocrTranslate
+    case ocrToAI
 }
 
 @MainActor
@@ -18,13 +20,14 @@ final class ScreenshotService {
     private var ocrWindowController: OCRResultWindowController?
     private var isCapturing = false
     var onTranslateText: ((String, String) -> Void)?
+    var onOCRTextToAI: ((String) -> Void)?
 
     func startCapture(mode: ScreenshotCaptureMode, permissionManager: PermissionManager) {
         guard !isCapturing else { return }
 
         guard CGPreflightScreenCaptureAccess() else {
             ToastHUDController.shared.show(
-                message: "需要屏幕录制权限以进行截图",
+                message: OmniL10n.loc("需要屏幕录制权限以进行截图"),
                 symbol: "camera.viewfinder",
                 accent: .orange
             )
@@ -49,7 +52,7 @@ final class ScreenshotService {
                 presentOverlay(image: image, screen: screen, mode: mode, windowRects: windowRects)
             } catch {
                 ToastHUDController.shared.show(
-                    message: "截屏失败：\(error.localizedDescription)",
+                    message: OmniL10n.locf("截屏失败：%@", "\(error.localizedDescription)"),
                     symbol: "exclamationmark.triangle.fill",
                     accent: .red
                 )
@@ -97,7 +100,7 @@ final class ScreenshotService {
         let screenNumber = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
 
         guard let display = content.displays.first(where: { $0.displayID == screenNumber }) ?? content.displays.first else {
-            throw NSError(domain: "OmniKit.Screenshot", code: -1, userInfo: [NSLocalizedDescriptionKey: "未找到显示器"])
+            throw NSError(domain: "OmniKit.Screenshot", code: -1, userInfo: [NSLocalizedDescriptionKey: OmniL10n.loc("未找到显示器")])
         }
 
         let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -133,7 +136,11 @@ final class ScreenshotService {
             },
             onOCR: { [weak self] finalImage in
                 self?.overlayWindow = nil
-                self?.performOCR(on: finalImage)
+                if mode == .ocrToAI {
+                    self?.performOCRToAI(on: finalImage)
+                } else {
+                    self?.performOCR(on: finalImage)
+                }
             },
             onTranslate: { [weak self] finalImage in
                 self?.overlayWindow = nil
@@ -144,7 +151,7 @@ final class ScreenshotService {
                 let pb = NSPasteboard.general
                 pb.clearContents()
                 pb.setString(hex, forType: .string)
-                ToastHUDController.shared.show(message: "已取色 \(hex)", symbol: "eyedropper.halffull", accent: .purple)
+                ToastHUDController.shared.show(message: OmniL10n.locf("已取色 %@", "\(hex)"), symbol: "eyedropper.halffull", accent: .purple)
             },
             onCancel: { [weak self] in
                 self?.overlayWindow = nil
@@ -160,7 +167,7 @@ final class ScreenshotService {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setData(pngData, forType: .png)
-        ToastHUDController.shared.show(message: "截图已复制到剪贴板", symbol: "camera.viewfinder", accent: .pink)
+        ToastHUDController.shared.show(message: OmniL10n.loc("截图已复制到剪贴板"), symbol: "camera.viewfinder", accent: .pink)
     }
 
     func saveImagePanel(_ cgImage: CGImage) {
@@ -180,9 +187,9 @@ final class ScreenshotService {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try pngData.write(to: url, options: .atomic)
-                ToastHUDController.shared.show(message: "已保存至 \(url.lastPathComponent)", symbol: "square.and.arrow.down", accent: .green)
+                ToastHUDController.shared.show(message: OmniL10n.locf("已保存至 %@", "\(url.lastPathComponent)"), symbol: "square.and.arrow.down", accent: .green)
             } catch {
-                ToastHUDController.shared.show(message: "保存失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", accent: .red)
+                ToastHUDController.shared.show(message: OmniL10n.locf("保存失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle.fill", accent: .red)
             }
         }
     }
@@ -196,31 +203,43 @@ final class ScreenshotService {
     }
 
     func performOCR(on cgImage: CGImage) {
-        ToastHUDController.shared.show(message: "正在识别文字…", symbol: "text.viewfinder", accent: .blue)
+        ToastHUDController.shared.show(message: OmniL10n.loc("正在识别文字…"), symbol: "text.viewfinder", accent: .blue)
 
         Task {
             guard let recognized = await Self.recognizeText(from: cgImage), !recognized.isEmpty else {
-                ToastHUDController.shared.show(message: "未识别到文字", symbol: "text.magnifyingglass", accent: .secondary)
+                ToastHUDController.shared.show(message: OmniL10n.loc("未识别到文字"), symbol: "text.magnifyingglass", accent: .secondary)
                 return
             }
             let lineCount = recognized.components(separatedBy: .newlines).count
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(recognized, forType: .string)
-            ToastHUDController.shared.show(message: "OCR 完成并已复制（\(lineCount) 行）", symbol: "doc.text.viewfinder", accent: .green)
+            ToastHUDController.shared.show(message: OmniL10n.locf("OCR 完成并已复制（%@ 行）", "\(lineCount)"), symbol: "doc.text.viewfinder", accent: .green)
             showOCRWindow(text: recognized)
         }
     }
 
     func performOCRTranslate(on cgImage: CGImage) {
-        ToastHUDController.shared.show(message: "正在识别并翻译…", symbol: "character.book.closed.fill", accent: .indigo)
+        ToastHUDController.shared.show(message: OmniL10n.loc("正在识别并翻译…"), symbol: "character.book.closed.fill", accent: .indigo)
 
         Task {
             guard let recognized = await Self.recognizeText(from: cgImage), !recognized.isEmpty else {
-                ToastHUDController.shared.show(message: "未识别到可翻译文字", symbol: "text.magnifyingglass", accent: .secondary)
+                ToastHUDController.shared.show(message: OmniL10n.loc("未识别到可翻译文字"), symbol: "text.magnifyingglass", accent: .secondary)
                 return
             }
-            onTranslateText?(recognized, "截图直译")
+            onTranslateText?(recognized, OmniL10n.loc("截图直译"))
+        }
+    }
+
+    func performOCRToAI(on cgImage: CGImage) {
+        ToastHUDController.shared.show(message: OmniL10n.loc("正在识别文字并发往 AI…"), symbol: "sparkles", accent: .purple)
+
+        Task {
+            guard let recognized = await Self.recognizeText(from: cgImage), !recognized.isEmpty else {
+                ToastHUDController.shared.show(message: OmniL10n.loc("未识别到文字"), symbol: "text.magnifyingglass", accent: .secondary)
+                return
+            }
+            onOCRTextToAI?(recognized)
         }
     }
 
@@ -250,7 +269,7 @@ final class ScreenshotService {
         let ctrl = OCRResultWindowController(
             text: text,
             onTranslate: { [weak self] editedText in
-                self?.onTranslateText?(editedText, "OCR 识别")
+                self?.onTranslateText?(editedText, OmniL10n.loc("OCR 识别"))
             },
             onClosed: { [weak self] in
                 self?.ocrWindowController = nil

@@ -35,6 +35,8 @@ struct MenuBarPopoverView: View {
                 .opacity(colorScheme == .dark ? 0.72 : 0.78)
         )
         .preferredColorScheme(appState.appearanceMode.colorScheme)
+        .environment(\.omniLanguage, appState.appLanguage)
+        .id("lang-\(appState.appLanguage.rawValue)-\(appState.languageRevision)")
     }
 
     private var headerBar: some View {
@@ -53,10 +55,10 @@ struct MenuBarPopoverView: View {
                     Text("OmniKit")
                         .font(.system(size: 14, weight: .semibold))
                     if appState.packetCaptureService.isRunning {
-                        OmniBadge(text: "抓包中", color: .green, showDot: true)
+                        OmniBadge(text: OmniL10n.loc("抓包中"), color: .green, showDot: true)
                     }
                     if appState.tunnelService.activeTunnelCount > 0 {
-                        OmniBadge(text: "穿透 \(appState.tunnelService.activeTunnelCount)", color: .cyan, showDot: true)
+                        OmniBadge(text: OmniL10n.locf("穿透 %@", "\(appState.tunnelService.activeTunnelCount)"), color: .cyan, showDot: true)
                     }
                 }
                 Text(OmniL10n.tr("macOS 开发者效率套件", "macOS Native Power Suite", lang: appState.appLanguage))
@@ -83,7 +85,7 @@ struct MenuBarPopoverView: View {
                     .foregroundStyle(.red)
                 }
                 .buttonStyle(.plain)
-                .help("点击结束录制并导出 GIF / MP4")
+                .help(OmniL10n.loc("点击结束录制并导出 GIF / MP4"))
             }
 
             if appState.isEnabled(.privacyGuard),
@@ -98,7 +100,7 @@ struct MenuBarPopoverView: View {
                         .foregroundStyle(appState.privacyGuardService.isCameraActive ? .red : .orange)
                 }
                 .buttonStyle(.plain)
-                .help("检测到摄像头或麦克风正在被调用，点击查看")
+                .help(OmniL10n.loc("检测到摄像头或麦克风正在被调用，点击查看"))
             }
 
             if appState.isEnabled(.focusTimer),
@@ -121,7 +123,7 @@ struct MenuBarPopoverView: View {
                     .foregroundStyle(accentColor)
                 }
                 .buttonStyle(.plain)
-                .help("番茄专注进行中，点击打开计时器面板")
+                .help(OmniL10n.loc("番茄专注进行中，点击打开计时器面板"))
             }
 
             if appState.isEnabled(.keepAwake) {
@@ -136,7 +138,7 @@ struct MenuBarPopoverView: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .monospacedDigit()
                         } else if appState.keepAwake.isActive {
-                            Text("防休眠")
+                            Text(OmniL10n.loc("防休眠"))
                                 .font(.system(size: 11, weight: .semibold))
                         }
                     }
@@ -149,7 +151,7 @@ struct MenuBarPopoverView: View {
                     .foregroundStyle(appState.keepAwake.isActive ? .orange : .secondary)
                 }
                 .buttonStyle(.plain)
-                .help("点击开启/关闭防休眠")
+                .help(OmniL10n.loc("点击开启/关闭防休眠"))
             }
 
             Button {
@@ -162,7 +164,7 @@ struct MenuBarPopoverView: View {
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.06)))
             }
             .buttonStyle(.plain)
-            .help("设置 (⌘,)")
+            .help(OmniL10n.loc("设置 (⌘,)"))
 
             Button {
                 NSApp.terminate(nil)
@@ -174,7 +176,7 @@ struct MenuBarPopoverView: View {
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.06)))
             }
             .buttonStyle(.plain)
-            .help("退出 OmniKit (⌘Q)")
+            .help(OmniL10n.loc("退出 OmniKit (⌘Q)"))
         }
     }
 
@@ -216,7 +218,7 @@ struct MenuBarPopoverView: View {
                     Button {
                         appState.clipboardService.copyPlainText(
                             appState.metrics.localIPAddress,
-                            toastMessage: "已复制内网 IP \(appState.metrics.localIPAddress)"
+                            toastMessage: OmniL10n.locf("已复制内网 IP %@", "\(appState.metrics.localIPAddress)")
                         )
                     } label: {
                         let ifaceSuffix = appState.metrics.primaryInterface != "—" ? " (\(appState.metrics.primaryInterface))" : ""
@@ -227,11 +229,11 @@ struct MenuBarPopoverView: View {
                             .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.plain)
-                    .help("点击复制本机内网 IP")
+                    .help(OmniL10n.loc("点击复制本机内网 IP"))
 
                     if let vpnIP = appState.metrics.vpnIPAddress {
                         Button {
-                            appState.clipboardService.copyPlainText(vpnIP, toastMessage: "已复制隧道 IP \(vpnIP)")
+                            appState.clipboardService.copyPlainText(vpnIP, toastMessage: OmniL10n.locf("已复制隧道 IP %@", "\(vpnIP)"))
                         } label: {
                             Text("TUN \(vpnIP)")
                                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
@@ -243,23 +245,23 @@ struct MenuBarPopoverView: View {
                                 .truncationMode(.middle)
                         }
                         .buttonStyle(.plain)
-                        .help("点击复制虚拟隧道 IP (\(appState.metrics.vpnInterface ?? "utun"))")
+                        .help(OmniL10n.locf("点击复制虚拟隧道 IP (%@)", "\(appState.metrics.vpnInterface ?? "utun")"))
                     }
 
                     Spacer(minLength: 4)
 
                     if let gw = appState.trafficService.gatewayIP, !gw.isEmpty {
                         Button {
-                            appState.clipboardService.copyPlainText(gw, toastMessage: "已复制默认网关 \(gw)")
+                            appState.clipboardService.copyPlainText(gw, toastMessage: OmniL10n.locf("已复制默认网关 %@", "\(gw)"))
                         } label: {
-                            Text(appState.t("网关 \(gw)", "GW \(gw)"))
+                            Text(OmniL10n.locf("网关 %@", "\(gw)"))
                                 .font(.system(size: 10.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
                         .buttonStyle(.plain)
-                        .help("点击复制默认网关")
+                        .help(OmniL10n.loc("点击复制默认网关"))
                     }
                 }
 
@@ -271,7 +273,7 @@ struct MenuBarPopoverView: View {
 
                     if let ip = appState.trafficService.publicIPInfo {
                         Button {
-                            appState.clipboardService.copyPlainText(ip.ip, toastMessage: "已复制公网 IP \(ip.ip)")
+                            appState.clipboardService.copyPlainText(ip.ip, toastMessage: OmniL10n.locf("已复制公网 IP %@", "\(ip.ip)"))
                         } label: {
                             HStack(spacing: 5) {
                                 Text("\(ip.flagEmoji) \(ip.ip)")
@@ -287,7 +289,7 @@ struct MenuBarPopoverView: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .help("点击复制公网 IP \(ip.ip)（\(ip.compactGeoSummary)）")
+                        .help(OmniL10n.locf("点击复制公网 IP %@（%@）", "\(ip.ip)", "\(ip.compactGeoSummary)"))
 
                         Spacer(minLength: 4)
 
@@ -301,7 +303,7 @@ struct MenuBarPopoverView: View {
                         Button {
                             Task { await appState.trafficService.refreshPublicIP() }
                         } label: {
-                            Text(appState.trafficService.isFetchingPublicIP ? "正在定位公网出口 IP 与归属地…" : "点击查询公网 IP 与归属地")
+                            Text(appState.trafficService.isFetchingPublicIP ? OmniL10n.loc("正在定位公网出口 IP 与归属地…") : OmniL10n.loc("点击查询公网 IP 与归属地"))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
@@ -317,7 +319,7 @@ struct MenuBarPopoverView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .help("刷新公网与内网地址")
+                    .help(OmniL10n.loc("刷新公网与内网地址"))
                 }
 
                 // Row 3: Domestic Direct Exit IP + Geo (when distinct from proxy/global exit)
@@ -328,7 +330,7 @@ struct MenuBarPopoverView: View {
                         OmniBadge(text: appState.t("直连", "Direct"), color: .blue)
 
                         Button {
-                            appState.clipboardService.copyPlainText(dom.ip, toastMessage: "已复制直连 IP \(dom.ip)")
+                            appState.clipboardService.copyPlainText(dom.ip, toastMessage: OmniL10n.locf("已复制直连 IP %@", "\(dom.ip)"))
                         } label: {
                             HStack(spacing: 5) {
                                 Text("\(dom.flagEmoji) \(dom.ip)")
@@ -344,7 +346,7 @@ struct MenuBarPopoverView: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .help("点击复制直连出口 IP \(dom.ip)（\(dom.compactGeoSummary)）")
+                        .help(OmniL10n.locf("点击复制直连出口 IP %@（%@）", "\(dom.ip)", "\(dom.compactGeoSummary)"))
 
                         Spacer(minLength: 4)
 
@@ -580,7 +582,7 @@ struct MenuBarPopoverView: View {
     @ViewBuilder
     private var topCPUList: some View {
         if appState.topCPUProcesses.isEmpty {
-            Text("正在采样进程 CPU…")
+            Text(OmniL10n.loc("正在采样进程 CPU…"))
                 .font(.system(size: 12))
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -593,9 +595,9 @@ struct MenuBarPopoverView: View {
                         if let t = trafficInfo, (t.downloadBps + t.uploadBps) > 10 {
                             return "PID \(proc.pid) · ↓\(SystemMetricsFormatter.formatCompactRate(t.downloadBps))"
                         } else if let t = trafficInfo, t.connectionCount > 0 {
-                            return "PID \(proc.pid) · \(appState.t("\(t.connectionCount)连接", "\(t.connectionCount) conns"))"
+                            return "PID \(proc.pid) · \(OmniL10n.locf("%@连接", "\(t.connectionCount)"))"
                         }
-                        return "PID \(proc.pid) · \(appState.t("\(proc.threadCount)线程", "\(proc.threadCount) thr"))"
+                        return "PID \(proc.pid) · \(OmniL10n.locf("%@线程", "\(proc.threadCount)"))"
                     }()
                     PopoverProcessRow(
                         pid: proc.pid,
@@ -625,7 +627,7 @@ struct MenuBarPopoverView: View {
                     PopoverProcessRow(
                         pid: proc.pid,
                         name: proc.name,
-                        subInfo: "PID \(proc.pid) · \(appState.t("\(proc.threadCount)线程", "\(proc.threadCount) thr")) · \(proc.architecture == "Rosetta 2" ? "Rosetta" : appState.t("物理内存", "RAM"))",
+                        subInfo: "PID \(proc.pid) · \(OmniL10n.locf("%@线程", "\(proc.threadCount)")) · \(proc.architecture == "Rosetta 2" ? "Rosetta" : appState.t("物理内存", "RAM"))",
                         metric: SystemMetricsFormatter.formatBytes(proc.memoryBytes),
                         metricColor: .purple,
                         onInspect: { appState.openProcessInspector(pid: proc.pid) },
@@ -641,10 +643,10 @@ struct MenuBarPopoverView: View {
     private var topTrafficList: some View {
         if appState.trafficService.processes.isEmpty {
             VStack(spacing: 6) {
-                Text("正在获取进程流量…")
+                Text(OmniL10n.loc("正在获取进程流量…"))
                     .font(.system(size: 12))
                     .foregroundStyle(.tertiary)
-                OmniActionButton(title: "立即扫描", role: .secondary, height: 26) {
+                OmniActionButton(title: OmniL10n.loc("立即扫描"), role: .secondary, height: 26) {
                     Task { await appState.trafficService.refreshProcessesAndConnections() }
                 }
             }
@@ -672,7 +674,7 @@ struct MenuBarPopoverView: View {
     @ViewBuilder
     private var portsDrawerList: some View {
         if appState.listeningPorts.isEmpty {
-            Text("当前未扫描到监听端口")
+            Text(OmniL10n.loc("当前未扫描到监听端口"))
                 .font(.system(size: 12))
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -691,7 +693,7 @@ struct MenuBarPopoverView: View {
     @ViewBuilder
     private var clipboardDrawerList: some View {
         if appState.clipboardService.items.isEmpty {
-            Text("暂无剪贴记录，复制内容后自动出现在这里")
+            Text(OmniL10n.loc("暂无剪贴记录，复制内容后自动出现在这里"))
                 .font(.system(size: 12))
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -874,7 +876,7 @@ private struct PopoverProcessRow: View {
 
             if isHovered && pid != ProcessInfo.processInfo.processIdentifier {
                 OmniActionButton(
-                    title: confirmKill ? "确认?" : "结束",
+                    title: confirmKill ? OmniL10n.loc("确认?") : OmniL10n.loc("结束"),
                     role: .destructive,
                     height: 20
                 ) {
@@ -911,7 +913,7 @@ private struct PopoverProcessRow: View {
             isHovered = hovering
             if !hovering { confirmKill = false }
         }
-        .help("点击查看 PID \(pid) 全维资源与网络详情")
+        .help(OmniL10n.locf("点击查看 PID %@ 全维资源与网络详情", "\(pid)"))
     }
 }
 
@@ -933,7 +935,7 @@ private struct PopoverPortRow: View {
             Spacer()
             if isHovered && entry.pid != ProcessInfo.processInfo.processIdentifier {
                 OmniActionButton(
-                    title: confirmKill ? "确认?" : "结束",
+                    title: confirmKill ? OmniL10n.loc("确认?") : OmniL10n.loc("结束"),
                     role: .destructive,
                     height: 20
                 ) {
@@ -1007,7 +1009,7 @@ private struct PopoverBentoTile: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
-                Text(shortcut ?? "打开")
+                Text(shortcut ?? OmniL10n.loc("打开"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(Color.primary.opacity(0.52))
                     .lineLimit(1)

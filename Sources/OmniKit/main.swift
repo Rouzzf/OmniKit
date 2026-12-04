@@ -37,7 +37,7 @@ if CommandLine.arguments.contains("--smoke-test") {
         _ = ClipboardIntentDetector.detect(from: "2026-11-29 21:30:00")
         _ = ClipboardIntentDetector.detect(from: "0xFF")
         _ = ClipboardIntentDetector.detect(from: "1024 * 64")
-        _ = FuzzySearch.score(query: "sjc", candidate: "时间戳转换")
+        _ = FuzzySearch.score(query: "sjc", candidate: OmniL10n.loc("时间戳转换"))
         _ = DevToolsExtrasEngine.convertNumberBase("255", fromBase: 10)
         _ = DevToolsExtrasEngine.generateQRCode(text: "https://omnikit.app")
         _ = SystemCleanerEngine.defaultCategories()

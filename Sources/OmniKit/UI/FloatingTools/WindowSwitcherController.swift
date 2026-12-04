@@ -158,8 +158,8 @@ private struct WindowSwitcherHUDView: View {
             HStack(spacing: 10) {
                 Image(systemName: "rectangle.stack")
                     .foregroundStyle(Color.accentColor)
-                OmniSearchField(placeholder: "搜索打开的应用与窗口标题（↑↓ 选择，↩ 切换，Esc 退出）…", text: $model.query)
-                OmniBadge(text: "\(model.filtered.count) 窗口", color: .secondary)
+                OmniSearchField(placeholder: OmniL10n.loc("搜索打开的应用与窗口标题（↑↓ 选择，↩ 切换，Esc 退出）…"), text: $model.query)
+                OmniBadge(text: OmniL10n.locf("%@ 窗口", "\(model.filtered.count)"), color: .secondary)
             }
             .padding(14)
 
@@ -168,8 +168,8 @@ private struct WindowSwitcherHUDView: View {
             if model.filtered.isEmpty {
                 OmniEmptyState(
                     icon: "macwindow",
-                    title: "未找到匹配的运行窗口",
-                    subtitle: "按 Esc 关闭切换器"
+                    title: OmniL10n.loc("未找到匹配的运行窗口"),
+                    subtitle: OmniL10n.loc("按 Esc 关闭切换器")
                 )
             } else {
                 ScrollView {

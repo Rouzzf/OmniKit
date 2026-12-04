@@ -293,13 +293,13 @@ public enum HTTPClientEngine {
               scheme == "http" || scheme == "https" else {
             return HTTPClientResponse(
                 statusCode: nil,
-                statusText: "URL 无效",
+                statusText: OmniL10n.loc("URL 无效"),
                 durationMs: 0,
                 responseSizeBytes: 0,
                 headers: [],
                 body: "",
                 isJSON: false,
-                errorMessage: "请输入合法的 http:// 或 https:// 请求地址"
+                errorMessage: OmniL10n.loc("请输入合法的 http:// 或 https:// 请求地址")
             )
         }
 
@@ -353,7 +353,7 @@ public enum HTTPClientEngine {
             let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
             return HTTPClientResponse(
                 statusCode: nil,
-                statusText: "请求失败",
+                statusText: OmniL10n.loc("请求失败"),
                 durationMs: elapsedMs,
                 responseSizeBytes: 0,
                 headers: [],

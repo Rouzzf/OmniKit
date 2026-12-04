@@ -618,7 +618,7 @@ final class TranslationService {
                             }
                             if axText != self.lastHoverWord {
                                 self.lastHoverWord = axText
-                                self.onHoverTextReady?(loc, axText, "AX 悬停")
+                                self.onHoverTextReady?(loc, axText, OmniL10n.loc("AX 悬停"))
                             }
                             return
                         }
@@ -632,7 +632,7 @@ final class TranslationService {
                             }
                             if ocrText != self.lastHoverWord {
                                 self.lastHoverWord = ocrText
-                                self.onHoverTextReady?(loc, ocrText, "视觉 OCR")
+                                self.onHoverTextReady?(loc, ocrText, OmniL10n.loc("视觉 OCR"))
                             }
                         }
                     }

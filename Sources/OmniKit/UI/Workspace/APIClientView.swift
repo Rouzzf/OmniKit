@@ -67,7 +67,7 @@ struct APIClientView: View {
                 if !history.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            Text("最近:")
+                            Text(OmniL10n.loc("最近:"))
                                 .font(OmniFont.caption)
                                 .foregroundStyle(.tertiary)
                             ForEach(Array(history.enumerated()), id: \.offset) { _, item in
@@ -103,7 +103,7 @@ struct APIClientView: View {
                 VStack(spacing: 10) {
                     HStack(spacing: 8) {
                         OmniSegmentedControl(
-                            options: [(0, "Headers"), (1, "Body"), (2, "代码生成")],
+                            options: [(0, "Headers"), (1, "Body"), (2, OmniL10n.loc("代码生成"))],
                             selection: $requestTab
                         )
                         Spacer()
@@ -118,7 +118,7 @@ struct APIClientView: View {
                     switch requestTab {
                     case 0:
                         OmniCodeEditor(
-                            title: "Request Headers (每行 Key: Value)",
+                            title: OmniL10n.loc("Request Headers (每行 Key: Value)"),
                             text: $draft.headersText,
                             showPasteClear: false,
                             language: .http
@@ -131,7 +131,7 @@ struct APIClientView: View {
                         )
                     default:
                         OmniCodeViewer(
-                            title: "导出 \(codeLanguage.title) 代码",
+                            title: OmniL10n.locf("导出 %@ 代码", "\(codeLanguage.title)"),
                             text: HTTPClientEngine.buildCodeSnippet(from: draft, language: codeLanguage),
                             language: .plain
                         )
@@ -152,7 +152,7 @@ struct APIClientView: View {
                             OmniBadge(text: String(format: "%.0f ms", resp.durationMs), color: .cyan)
                             OmniBadge(text: SystemMetricsFormatter.formatBytes(UInt64(max(0, resp.responseSizeBytes))), color: .secondary)
                         } else {
-                            Text("响应结果")
+                            Text(OmniL10n.loc("响应结果"))
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(.secondary)
                         }
@@ -161,7 +161,7 @@ struct APIClientView: View {
 
                         if let resp = response {
                             OmniSegmentedControl(
-                                options: [(0, "响应体"), (1, "响应头 (\(resp.headers.count))")],
+                                options: [(0, OmniL10n.loc("响应体")), (1, OmniL10n.locf("响应头 (%@)", "\(resp.headers.count)"))],
                                 selection: $responseTab
                             )
                         }
@@ -182,7 +182,7 @@ struct APIClientView: View {
                             Spacer()
                         } else if responseTab == 0 {
                             OmniCodeViewer(
-                                title: resp.isJSON ? "JSON 响应体 (已自动格式化)" : "响应正文",
+                                title: resp.isJSON ? OmniL10n.loc("JSON 响应体 (已自动格式化)") : OmniL10n.loc("响应正文"),
                                 text: resp.body,
                                 language: resp.isJSON ? .json : .plain
                             )
@@ -199,7 +199,7 @@ struct APIClientView: View {
                                                 .font(.system(size: 12, design: .monospaced))
                                                 .textSelection(.enabled)
                                             Spacer()
-                                            CopyActionButton(title: "复制", valueToCopy: "\(h.name): \(h.value)", compact: true)
+                                            CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: "\(h.name): \(h.value)", compact: true)
                                         }
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 6)
@@ -211,8 +211,8 @@ struct APIClientView: View {
                     } else {
                         OmniEmptyState(
                             icon: "paperplane.circle",
-                            title: "就绪，等待发送请求",
-                            subtitle: "支持导入 cURL、编辑参数重放、自动格式化 JSON 响应并生成 Swift / Python / JS / Go 代码"
+                            title: OmniL10n.loc("就绪，等待发送请求"),
+                            subtitle: OmniL10n.loc("支持导入 cURL、编辑参数重放、自动格式化 JSON 响应并生成 Swift / Python / JS / Go 代码")
                         )
                     }
                 }
@@ -222,10 +222,10 @@ struct APIClientView: View {
         }
         .sheet(isPresented: $showCurlSheet) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("粘贴 cURL 命令导入请求")
+                Text(OmniL10n.loc("粘贴 cURL 命令导入请求"))
                     .font(.system(size: 15, weight: .semibold))
                 OmniCodeEditor(
-                    title: "支持 Chrome / Charles / 终端复制的多行 curl",
+                    title: OmniL10n.loc("支持 Chrome / Charles / 终端复制的多行 curl"),
                     text: $curlImportText,
                     language: .plain,
                     placeholder: "curl -X POST 'https://api.example.com' -H 'Content-Type: application/json' -d '{\"a\":1}'"
@@ -233,13 +233,13 @@ struct APIClientView: View {
                 .frame(height: 180)
                 HStack {
                     Spacer()
-                    OmniActionButton(title: "取消", role: .secondary) { showCurlSheet = false }
-                    OmniActionButton(title: "解析并填入", role: .primary) {
+                    OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary) { showCurlSheet = false }
+                    OmniActionButton(title: OmniL10n.loc("解析并填入"), role: .primary) {
                         if let parsed = HTTPClientEngine.parseCurlCommand(curlImportText) {
                             draft = parsed
                             showCurlSheet = false
                         } else {
-                            ToastHUDController.shared.show(message: "未能识别有效的 cURL URL", symbol: "exclamationmark.triangle", accent: .orange)
+                            ToastHUDController.shared.show(message: OmniL10n.loc("未能识别有效的 cURL URL"), symbol: "exclamationmark.triangle", accent: .orange)
                         }
                     }
                 }

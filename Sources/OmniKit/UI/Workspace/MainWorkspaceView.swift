@@ -173,7 +173,7 @@ struct MainWorkspaceView: View {
         case .tunnelManager: return appState.hotkeyManager.displayLabel(for: .tunnelManager)
         case .scratchpad: return appState.hotkeyManager.displayLabel(for: .scratchpad)
         case .focusTimer: return appState.hotkeyManager.displayLabel(for: .focusTimer)
-        case .windowManager: return appState.shortcutLabel(for: .leftHalf) ?? fallback ?? "独立窗"
+        case .windowManager: return appState.shortcutLabel(for: .leftHalf) ?? fallback ?? OmniL10n.loc("独立窗")
         default: return fallback ?? appState.t("独立窗", "Window")
         }
     }
@@ -266,7 +266,7 @@ struct MainWorkspaceView: View {
                     HStack(spacing: 8) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
-                                categoryPill(OmniL10n.tr("全部 (\(allTiles.count))", "All (\(allTiles.count))", lang: lang), category: nil)
+                                categoryPill(OmniL10n.locf("全部 (%@)", lang: lang, "\(allTiles.count)"), category: nil)
                                 ForEach(ModuleCategory.allCases) { cat in
                                     categoryPill(OmniL10n.categoryTitle(cat, lang: lang), category: cat)
                                 }
@@ -299,8 +299,7 @@ struct MainWorkspaceView: View {
                             HStack(spacing: 8) {
                                 Image(systemName: "magnifyingglass.circle.fill")
                                     .foregroundStyle(Color.accentColor)
-                                Text(appState.t("在全局搜索中查找「\(searchQuery)」（应用与本地文件）",
-                                            "Search \"\(searchQuery)\" globally (apps & files)"))
+                                Text(OmniL10n.locf("在全局搜索中查找「%@」（应用与本地文件）", "\(searchQuery)"))
                                     .font(.system(size: 12.5, weight: .medium))
                                 Spacer()
                                 Image(systemName: "arrow.right")
@@ -354,7 +353,7 @@ struct MainWorkspaceView: View {
                         let devTiles = filteredTiles.filter { !$0.id.hasPrefix("hub_mod_") }
 
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(OmniL10n.tr("核心效率与系统模块 (\(moduleTiles.count))", "Core & System Modules (\(moduleTiles.count))", lang: lang))
+                            Text(OmniL10n.locf("核心效率与系统模块 (%@)", lang: lang, "\(moduleTiles.count)"))
                                 .font(OmniFont.secondaryMedium)
                                 .foregroundStyle(.secondary)
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 205, maximum: 260), spacing: 12)], spacing: 12) {
@@ -369,7 +368,7 @@ struct MainWorkspaceView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(OmniL10n.tr("开发者微工具 (\(devTiles.count))", "Developer Micro-Tools (\(devTiles.count))", lang: lang))
+                            Text(OmniL10n.locf("开发者微工具 (%@)", lang: lang, "\(devTiles.count)"))
                                 .font(OmniFont.secondaryMedium)
                                 .foregroundStyle(.secondary)
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 205, maximum: 260), spacing: 12)], spacing: 12) {
@@ -400,6 +399,8 @@ struct MainWorkspaceView: View {
         }
         .ignoresSafeArea(.container, edges: .top)
         .preferredColorScheme(appState.appearanceMode.colorScheme)
+        .environment(\.omniLanguage, appState.appLanguage)
+        .id("lang-\(appState.appLanguage.rawValue)-\(appState.languageRevision)")
     }
 
     private func categoryPill(_ title: String, category: ModuleCategory?) -> some View {
@@ -471,7 +472,7 @@ struct MainWorkspaceView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(6)
-                    .help(isPinned ? "取消置顶" : "置顶到顶部常用条")
+                    .help(isPinned ? OmniL10n.loc("取消置顶") : OmniL10n.loc("置顶到顶部常用条"))
                 }
             }
             .onHover { isHovered = $0 }

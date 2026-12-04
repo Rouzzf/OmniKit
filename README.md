@@ -18,7 +18,7 @@
 
 ---
 
-**OmniKit** brings **56 native macOS tools** into a single lightweight menu bar companion—replacing fragmented single-purpose apps with one cohesive, battery-friendly Swift binary. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
+**OmniKit** brings **57 native macOS tools** into a single lightweight menu bar companion—replacing fragmented single-purpose apps with one cohesive, battery-friendly Swift binary, **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), and a **built-in Ollama / BYOK AI Assistant**. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
 
 ## Screenshots
 
@@ -80,11 +80,11 @@ On first launch (or anytime in **Settings -> Modules & Presets**), choose a pres
 | **Minimal Daily** | Everyday office, students & battery-first users | System Monitor, Screenshot & OCR, Quick Translator, Clipboard History, Window Snap, Keep Awake, Scratchpad, Focus Timer, Cleaner, Uninstaller, PDF Tools, LAN Share, Mini Calendar, Disk Lens |
 | **Full-Stack Dev** | Backend, frontend, DevOps & QA engineers | Packet Proxy, API Client, Ports & Processes, Local Services (Brew/Docker), Hosts Switcher, SSH Tunnels & Cloudflare, Code Snippets, Finder Menu, App Updater, 20 Dev Micro-Tools |
 | **Designer & Creator** | UI designers, educators & content creators | Screenshot & Pins, MP4/GIF Screen Recorder, KeyCastr Keystroke HUD, Color Picker + WCAG Lab, Pixel Screen Ruler, Image Compressor, PDF Toolkit, Batch Rename, Drop Shelf |
-| **All-in-One Pro** | Power users who want the entire workbench | All **33 core modules**, **20 developer micro-tools**, plus Screen Ruler, AltTab Window Switcher & App Shortcut Cheatsheet (**56 total**) |
+| **All-in-One Pro** | Power users who want the entire workbench | All **34 core modules**, **20 developer micro-tools**, plus Screen Ruler, AltTab Window Switcher & App Shortcut Cheatsheet (**57 total**) |
 
 ---
 
-## Replacing Your Fragmented Utility Stack (56 Native Tools)
+## Replacing Your Fragmented Utility Stack (57 Native Tools)
 
 <details open>
 <summary><b>Click to expand full capability matrix by category</b></summary>
@@ -104,8 +104,9 @@ On first launch (or anytime in **Settings -> Modules & Presets**), choose a pres
 - **Streaming Screen Recorder (`⇧⌘G`)**: Optional 3-2-1 countdown, real-time disk streaming to **H.264 MP4 with system internal audio** (no virtual audio driver needed) + **macOS 15+ microphone narration**, bounded **GIF** export, KeyCastr keystroke overlay, top floating control HUD, and CleanShot-style bottom-right thumbnail preview card.
 - **Color Picker (`⇧⌘P`) & Pixel Screen Ruler (`⌥L`)**: Precision eyedropper + Tailwind shade/WCAG contrast lab and full-screen crosshair dimension ruler.
 
-### Productivity, Calendar & Workspace
-- **Smart Command Palette (`⌥Space`)**: Adaptive **Frecency** memory, smart clipboard parsing (JSON, timestamps, `0x` hex, JWT, Cron, colors, Base64, URLs, math), app launcher, Spotlight file search (`~ /` path & `f` file prefix), `:3000` port kill, user script runner, and split live preview.
+### Productivity, Calendar, AI & Workspace
+- **Native AI Assistant (`⇧⌘I`, Command Palette `ai <prompt>` / `? <question>`, Screenshot OCR → AI)**: Zero-cost local inference via **Ollama** & **LM Studio** or bring-your-own API keys for **OpenAI**, **DeepSeek**, **OpenRouter**, and custom OpenAI-compatible SSE streaming endpoints—with 6 built-in scenes (Q&A, Summarize, Debug Error, Polish, CLI/SQL/Regex, Code Review) and conversation history.
+- **Smart Command Palette (`⌥Space`)**: Adaptive **Frecency** memory, smart clipboard parsing (JSON, timestamps, `0x` hex, JWT, Cron, colors, Base64, URLs, math), app launcher, Spotlight file search (`~ /` path & `f` file prefix), `:3000` port kill, inline `ai ` prompts, interactive `list` extensions, and split live preview.
 - **Mini Calendar & Meeting Join (`⌥⌘C`)**: 6×7 month grid with week numbers, built-in **Chinese Lunar calendar & festivals**, EventKit agenda sync, menu bar countdown badge, **3-minute pre-meeting floating join card**, and 1-click links for Zoom, Google Meet, Teams, Tencent Meeting, Feishu, DingTalk, and Webex.
 - **Quick Translator (`⌥D` / `⌥S`)**: Global selection translate, Option-hover word lookup, macOS offline dictionary, and snapshot OCR translate.
 - **Clipboard History (`⇧⌘V`)**: Deduplication, privacy denylist (1Password, Bitwarden, Keychain, Apple Passwords), thumbnail previews, pinning, `⌘1~9` paste, and `⇧↩` plain-text paste.
@@ -186,8 +187,9 @@ open build/OmniKit.app
 
 ## Community Command Palette Extensions (`omnikit-extension.json`)
 
-Extend `⌥ Space` with lightweight Bash or Python scripts placed in `~/Library/Application Support/OmniKit/Extensions/<id>/` — zero Xcode rebuilds required. Three starter examples are included in [`examples/extensions/`](examples/extensions/):
+Extend `⌥ Space` with lightweight Bash or Python scripts placed in `~/Library/Application Support/OmniKit/Extensions/<id>/` — zero Xcode rebuilds required. Generate new templates directly from **Settings → Modules → Create Extension Template…** or inspect the four starter examples in [`examples/extensions/`](examples/extensions/):
 
+- `dev-cheatsheet` (`cheat`) — interactive filterable `list` cheatsheet for Git, Docker, lsof & Swift (`outputMode: "list"`)
 - `git-repo-pulse` (`gpulse`) — inspect branch, dirty file count, and recent commits
 - `port-health-check` (`probe`) — probe `127.0.0.1:<port>` & inspect owning `lsof` process
 - `url-slugify` (`slug`) — convert text to a clean kebab-case URL slug and copy to clipboard
@@ -221,11 +223,10 @@ OmniKit/
 ## Roadmap
 
 - [x] **v1.0.0**: 56 pure-native tools, 4 role presets, runtime ZH/EN UI, Frecency command palette, streaming MP4/GIF recorder, Lunar + 1-click meeting calendar, sleep low-power guards, Schema v2 backup/sync, GitHub CI & Universal DMG releases.
-- [x] **v1.1.0**:
-  - [x] Homebrew Cask distribution (`Casks/omnikit.rb` & auto-updated SHA-256 on Release)
-  - [x] Zero-cost (`$0`) persistent local self-signed signing helper (`scripts/setup_local_codesign.sh`) — optional paid Apple Developer ID remains supported via `OMNIKIT_CODESIGN_IDENTITY`
-  - [x] Expanded runtime English / Chinese bilingual UI coverage across Hub, Popover, Settings, Calendar, Recorder & main workspace toolbars
-  - [x] Community Command Palette extension manifest spec (`omnikit-extension.json`), 3 examples, inline `trigger arg`, and floating result HUD (`docs/EXTENSIONS.md`)
+- [x] **v1.2.0**:
+  - [x] Full 6-language runtime & native `.lproj` localization (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es` + System auto) with `scripts/check_i18n.py --strict` CI lint
+  - [x] Native AI Assistant (`⇧⌘I`, `⌥Space` `ai `/`?`, Screenshot OCR → AI) supporting local Ollama / LM Studio & BYOK SSE endpoints
+  - [x] Community Extensions 2.0 (`outputMode: "list"` interactive filtered Command Palette results, Settings template wizard + test runner, and `dev-cheatsheet` starter)
 
 ---
 

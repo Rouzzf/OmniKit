@@ -12,10 +12,10 @@ public enum RenameCaseMode: String, CaseIterable, Identifiable, Codable, Sendabl
 
     public var title: String {
         switch self {
-        case .unchanged: return "保持原样"
-        case .lowercase: return "全小写"
-        case .uppercase: return "全大写"
-        case .titleCase: return "首字母大写"
+        case .unchanged: return OmniL10n.loc("保持原样")
+        case .lowercase: return OmniL10n.loc("全小写")
+        case .uppercase: return OmniL10n.loc("全大写")
+        case .titleCase: return OmniL10n.loc("首字母大写")
         case .snakeCase: return "snake_case"
         case .kebabCase: return "kebab-case"
         }
@@ -30,8 +30,8 @@ public enum RenameNumberPosition: String, CaseIterable, Identifiable, Codable, S
 
     public var title: String {
         switch self {
-        case .suffix: return "后缀"
-        case .prefix: return "前缀"
+        case .suffix: return OmniL10n.loc("后缀")
+        case .prefix: return OmniL10n.loc("前缀")
         }
     }
 }
@@ -152,7 +152,7 @@ public enum BatchRenameEngine {
                         let range = NSRange(stem.startIndex..<stem.endIndex, in: stem)
                         stem = regex.stringByReplacingMatches(in: stem, options: [], range: range, withTemplate: rule.replaceText)
                     } else {
-                        itemError = "正则表达式语法错误"
+                        itemError = OmniL10n.loc("正则表达式语法错误")
                     }
                 } else {
                     let opts: String.CompareOptions = rule.caseInsensitive ? [.caseInsensitive] : []
@@ -184,7 +184,7 @@ public enum BatchRenameEngine {
             let newName = finalExt.isEmpty ? stem : "\(stem).\(finalExt)"
 
             if stem.isEmpty || newName.contains("/") || newName.contains(":") {
-                itemError = itemError ?? "文件名不能为空或包含 '/' ':'"
+                itemError = itemError ?? OmniL10n.loc("文件名不能为空或包含 '/' ':'")
             }
 
             let dest = url.deletingLastPathComponent().appendingPathComponent(newName)
@@ -210,7 +210,7 @@ public enum BatchRenameEngine {
                 destinationURL: d.dest,
                 isChanged: changed,
                 hasCollision: hasCollision,
-                errorMessage: hasCollision ? (d.err ?? "目标文件名冲突") : d.err
+                errorMessage: hasCollision ? (d.err ?? OmniL10n.loc("目标文件名冲突")) : d.err
             )
         }
     }

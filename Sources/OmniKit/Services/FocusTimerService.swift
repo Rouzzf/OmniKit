@@ -11,7 +11,7 @@ final class FocusTimerService {
     @ObservationIgnored private var lastTickDate: Date?
 
     var preset: FocusPreset = .pomodoro25
-    var activeLabel: String = "深度编码"
+    var activeLabel: String = OmniL10n.loc("深度编码")
     var customMinutes: Int = 15
     var totalSeconds: TimeInterval = 25 * 60
     var remainingSeconds: TimeInterval = 25 * 60
@@ -180,7 +180,7 @@ final class FocusTimerService {
                 logCompletion(duration: completedDuration)
                 NSSound(named: "Glass")?.play()
                 ToastHUDController.shared.show(
-                    message: preset.isBreak ? "休息结束，准备开始下一轮专注！" : "专注完成：「\(activeLabel.isEmpty ? preset.title : activeLabel)」",
+                    message: preset.isBreak ? OmniL10n.loc("休息结束，准备开始下一轮专注！") : OmniL10n.locf("专注完成：「%@」", "\(activeLabel.isEmpty ? preset.title : activeLabel)"),
                     symbol: "checkmark.seal.fill",
                     accent: .green
                 )

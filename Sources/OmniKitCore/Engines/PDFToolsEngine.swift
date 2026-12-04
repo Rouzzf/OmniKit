@@ -29,15 +29,15 @@ public enum PDFToolsError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .emptyInput:
-            return "请先选择至少一个输入文件"
+            return OmniL10n.loc("请先选择至少一个输入文件")
         case .unreadablePDF(let name):
-            return "无法读取 PDF 文件：\(name)"
+            return OmniL10n.locf("无法读取 PDF 文件：%@", "\(name)")
         case .invalidPageRange(let detail):
-            return "页码范围无效：\(detail)"
+            return OmniL10n.locf("页码范围无效：%@", "\(detail)")
         case .unreadableImage(let name):
-            return "无法读取图片文件：\(name)"
+            return OmniL10n.locf("无法读取图片文件：%@", "\(name)")
         case .writeFailed(let detail):
-            return "写入输出文件失败：\(detail)"
+            return OmniL10n.locf("写入输出文件失败：%@", "\(detail)")
         }
     }
 }
@@ -47,7 +47,7 @@ public enum PDFToolsEngine {
     /// Parses 1-based inclusive expressions such as "1-3, 5, 8-10". Empty returns all pages.
     public static func parsePageRange(_ expression: String, pageCount: Int) throws -> [Int] {
         guard pageCount > 0 else {
-            throw PDFToolsError.invalidPageRange("文档页数为 0")
+            throw PDFToolsError.invalidPageRange(OmniL10n.loc("文档页数为 0"))
         }
         let trimmed = expression.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
@@ -69,21 +69,21 @@ public enum PDFToolsEngine {
                       start >= 1,
                       end >= start,
                       end <= pageCount else {
-                    throw PDFToolsError.invalidPageRange("无效区间 '\(seg)'（总页数 \(pageCount)）")
+                    throw PDFToolsError.invalidPageRange(OmniL10n.locf("无效区间 '%@'（总页数 %@）", "\(seg)", "\(pageCount)"))
                 }
                 for p in start...end {
                     pages.append(p)
                 }
             } else {
                 guard let single = Int(seg), single >= 1, single <= pageCount else {
-                    throw PDFToolsError.invalidPageRange("无效页码 '\(seg)'（总页数 \(pageCount)）")
+                    throw PDFToolsError.invalidPageRange(OmniL10n.locf("无效页码 '%@'（总页数 %@）", "\(seg)", "\(pageCount)"))
                 }
                 pages.append(single)
             }
         }
 
         guard !pages.isEmpty else {
-            throw PDFToolsError.invalidPageRange("未解析出任何有效页码")
+            throw PDFToolsError.invalidPageRange(OmniL10n.loc("未解析出任何有效页码"))
         }
         return pages
     }
@@ -195,7 +195,7 @@ public enum PDFToolsEngine {
                     space: colorSpace,
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
                   ) else {
-                throw PDFToolsError.writeFailed("无法创建位图上下文")
+                throw PDFToolsError.writeFailed(OmniL10n.loc("无法创建位图上下文"))
             }
 
             ctx.setFillColor(NSColor.white.cgColor)
@@ -204,11 +204,11 @@ public enum PDFToolsEngine {
             page.draw(with: .mediaBox, to: ctx)
 
             guard let cgImg = ctx.makeImage() else {
-                throw PDFToolsError.writeFailed("渲染第 \(oneBased) 页失败")
+                throw PDFToolsError.writeFailed(OmniL10n.locf("渲染第 %@ 页失败", "\(oneBased)"))
             }
             let rep = NSBitmapImageRep(cgImage: cgImg)
             guard let pngData = rep.representation(using: .png, properties: [:]) else {
-                throw PDFToolsError.writeFailed("PNG 编码失败")
+                throw PDFToolsError.writeFailed(OmniL10n.loc("PNG 编码失败"))
             }
 
             let outFile = outputDirectory.appendingPathComponent("\(baseName)_page_\(String(format: "%03d", oneBased)).png")

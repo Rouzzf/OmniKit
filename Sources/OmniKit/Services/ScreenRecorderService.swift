@@ -104,7 +104,7 @@ private final class RecordingStreamCoordinator: NSObject, SCStreamOutput, SCStre
             }
 
             guard writer.startWriting() else {
-                throw ScreenRecorderError.writerFailed(writer.error?.localizedDescription ?? "AVAssetWriter 启动失败")
+                throw ScreenRecorderError.writerFailed(writer.error?.localizedDescription ?? OmniL10n.loc("AVAssetWriter 启动失败"))
             }
             self.assetWriter = writer
         }
@@ -193,7 +193,7 @@ private final class RecordingStreamCoordinator: NSObject, SCStreamOutput, SCStre
                 }
                 writer.finishWriting {
                     let status = self.assetWriter?.status
-                    let errorMessage = self.assetWriter?.error?.localizedDescription ?? "完成写入失败"
+                    let errorMessage = self.assetWriter?.error?.localizedDescription ?? OmniL10n.loc("完成写入失败")
                     if status == .failed {
                         continuation.resume(throwing: ScreenRecorderError.writerFailed(errorMessage))
                     } else {
@@ -246,7 +246,7 @@ final class ScreenRecorderService {
     func startRegionRecording(permissionManager: PermissionManager) {
         guard !isRecording && !isExporting else { return }
         guard CGPreflightScreenCaptureAccess() else {
-            ToastHUDController.shared.show(message: "需要屏幕录制权限以进行录屏", symbol: "record.circle", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("需要屏幕录制权限以进行录屏"), symbol: "record.circle", accent: .orange)
             permissionManager.request(.screenRecording)
             return
         }
@@ -272,7 +272,7 @@ final class ScreenRecorderService {
     func startFullScreenRecording(permissionManager: PermissionManager) {
         guard !isRecording && !isExporting else { return }
         guard CGPreflightScreenCaptureAccess() else {
-            ToastHUDController.shared.show(message: "需要屏幕录制权限以进行录屏", symbol: "record.circle", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("需要屏幕录制权限以进行录屏"), symbol: "record.circle", accent: .orange)
             permissionManager.request(.screenRecording)
             return
         }
@@ -312,7 +312,7 @@ final class ScreenRecorderService {
         let currentFormat = activeFormat
         let snapshotCfg = activeConfigSnapshot
         guard let outputURL = activeOutputURL, let currentCoordinator else {
-            lastError = "未采集到画面，请重试"
+            lastError = OmniL10n.loc("未采集到画面，请重试")
             return
         }
 
@@ -355,7 +355,7 @@ final class ScreenRecorderService {
                     pb.writeObjects([outputURL as NSURL])
                 }
                 ToastHUDController.shared.show(
-                    message: "录屏已导出 \(outputURL.lastPathComponent) (\(SystemMetricsFormatter.formatBytes(UInt64(max(0, size)))))",
+                    message: OmniL10n.locf("录屏已导出 %@ (%@)", "\(outputURL.lastPathComponent)", "\(SystemMetricsFormatter.formatBytes(UInt64(max(0, size))))"),
                     symbol: "checkmark.circle.fill",
                     accent: .green
                 )
@@ -363,7 +363,7 @@ final class ScreenRecorderService {
             } catch {
                 isExporting = false
                 lastError = error.localizedDescription
-                ToastHUDController.shared.show(message: "导出失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle", accent: .red)
+                ToastHUDController.shared.show(message: OmniL10n.locf("导出失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle", accent: .red)
             }
         }
     }
@@ -466,7 +466,7 @@ final class ScreenRecorderService {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 let screenNumber = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
                 guard let display = content.displays.first(where: { $0.displayID == screenNumber }) ?? content.displays.first else {
-                    self.lastError = "未找到显示器"
+                    self.lastError = OmniL10n.loc("未找到显示器")
                     self.stopRecording()
                     return
                 }
@@ -553,7 +553,7 @@ final class ScreenRecorderService {
                 self.durationTimer = nil
                 self.controlHUDPanel?.orderOut(nil)
                 self.controlHUDPanel = nil
-                ToastHUDController.shared.show(message: "录屏启动失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle", accent: .red)
+                ToastHUDController.shared.show(message: OmniL10n.locf("录屏启动失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle", accent: .red)
             }
         }
     }
@@ -584,7 +584,7 @@ final class ScreenRecorderService {
                 let pb = NSPasteboard.general
                 pb.clearContents()
                 pb.writeObjects([record.url as NSURL])
-                ToastHUDController.shared.show(message: "已复制 \(record.url.lastPathComponent)", symbol: "doc.on.doc", accent: .green)
+                ToastHUDController.shared.show(message: OmniL10n.locf("已复制 %@", "\(record.url.lastPathComponent)"), symbol: "doc.on.doc", accent: .green)
             },
             onOpen: {
                 NSWorkspace.shared.open(record.url)
@@ -671,7 +671,7 @@ private struct RecordingControlHUDView: View {
                 .foregroundStyle(.white)
                 .monospacedDigit()
 
-            Text("\(service.capturedFrameCount) 帧")
+            Text(OmniL10n.locf("%@ 帧", "\(service.capturedFrameCount)"))
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.72))
 
@@ -683,7 +683,7 @@ private struct RecordingControlHUDView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "stop.fill")
                         .font(.system(size: 10))
-                    Text("停止导出")
+                    Text(OmniL10n.loc("停止导出"))
                         .font(.system(size: 11.5, weight: .semibold))
                 }
                 .padding(.horizontal, 10)
@@ -785,7 +785,7 @@ private final class RegionSelectCanvasView: NSView {
             ctx.stroke(rect)
         }
 
-        let tip = "拖拽框选录屏区域（Esc / 右键取消）" as NSString
+        let tip = OmniL10n.loc("拖拽框选录屏区域（Esc / 右键取消）") as NSString
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
             .foregroundColor: NSColor.white
@@ -913,9 +913,9 @@ private struct RecordingResultOverlayView: View {
                     .font(OmniFont.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                OmniActionButton(title: "复制", role: .secondary, height: 22, action: onCopy)
-                OmniActionButton(title: "预览", role: .secondary, height: 22, action: onOpen)
-                OmniActionButton(title: "访达", role: .primary, height: 22, action: onReveal)
+                OmniActionButton(title: OmniL10n.loc("复制"), role: .secondary, height: 22, action: onCopy)
+                OmniActionButton(title: OmniL10n.loc("预览"), role: .secondary, height: 22, action: onOpen)
+                OmniActionButton(title: OmniL10n.loc("访达"), role: .primary, height: 22, action: onReveal)
             }
         }
         .padding(10)

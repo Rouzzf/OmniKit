@@ -51,6 +51,8 @@ final class CommandPaletteState {
     var appearanceMode: AppAppearanceMode = .system
     var appLanguage: AppLanguage = .system
     var installedExtensions: [InstalledOmniExtension] = []
+    var extensionListTitle: String? = nil
+    var extensionListItems: [ExtensionListItem] = []
     var topRecentIDs: [String] = []
     var frecencyBoostProvider: ((String) -> Int)?
     var focusToken: Int = 0
@@ -63,6 +65,31 @@ final class CommandPaletteState {
 
     var filteredActions: [CommandAction] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let listTitle = extensionListTitle {
+            let matching = FuzzySearch.filterAndRank(extensionListItems, query: trimmed) { item in
+                [item.title, item.subtitle, item.badge ?? ""]
+            }
+            return matching.map { item in
+                let actionPayload: String
+                if let urlStr = item.url, !urlStr.isEmpty {
+                    actionPayload = "extlist:url::\(urlStr)"
+                } else {
+                    actionPayload = "copy:\(item.value ?? item.title)"
+                }
+                return CommandAction(
+                    id: "extlist.\(item.id)",
+                    title: item.title,
+                    subtitle: item.subtitle.isEmpty ? OmniL10n.loc("回车复制内容", lang: appLanguage) : item.subtitle,
+                    category: item.badge ?? listTitle,
+                    sfSymbol: item.sfSymbol ?? "list.bullet.rectangle",
+                    shortcutLabel: item.url != nil ? "URL" : "COPY",
+                    payload: actionPayload,
+                    instantCopyValue: item.value ?? item.title
+                )
+            }
+        }
+
         let parsed = LocalSearchEngine.parseQuery(trimmed)
         let term = parsed.effectiveTerm
 
@@ -124,7 +151,7 @@ final class CommandPaletteState {
         }
 
         let liveQueryMatches = ClipboardIntentDetector.detect(from: trimmed)
-            .map { $0.asCommandAction(sourceLabel: "实时识别") }
+            .map { $0.asCommandAction(sourceLabel: OmniL10n.loc("实时识别")) }
         let dynamicActions = buildDynamicQueryActions(for: trimmed)
         let rankedActions = FuzzySearch.filterAndRank(actions, query: term.isEmpty ? trimmed : term) { action in
             [action.title, action.keywords.joined(separator: " "), action.subtitle, action.category]
@@ -157,7 +184,8 @@ final class CommandPaletteState {
                 mergedToolAndApp.append((action, s))
             }
             for app in appMatches.prefix(10) {
-                let titleClean = app.title.replacingOccurrences(of: "打开应用：", with: "")
+                let appLaunchPrefix = OmniL10n.loc("打开应用：")
+                let titleClean = app.title.replacingOccurrences(of: appLaunchPrefix, with: "")
                 let s = max(
                     FuzzySearch.score(query: mixedTerm, candidate: titleClean) ?? 1,
                     FuzzySearch.score(query: mixedTerm, candidate: app.keywords.joined(separator: " ")) ?? 0
@@ -192,24 +220,24 @@ final class CommandPaletteState {
             }
             for entry in matchedPorts.prefix(5) {
                 let preview = [
-                    "监听端口: :\(entry.port) (\(entry.protocolName))",
-                    "占用进程: \(entry.processName)",
+                    OmniL10n.locf("监听端口: :%@ (%@)", "\(entry.port)", "\(entry.protocolName)"),
+                    OmniL10n.locf("占用进程: %@", "\(entry.processName)"),
                     "PID:     \(entry.pid)",
-                    "用户:     \(entry.user)",
-                    "绑定地址: \(entry.address)",
-                    "本地 URL: \(entry.localURLString)"
+                    OmniL10n.locf("用户:     %@", "\(entry.user)"),
+                    OmniL10n.locf("绑定地址: %@", "\(entry.address)"),
+                    OmniL10n.locf("本地 URL: %@", "\(entry.localURLString)")
                 ].joined(separator: "\n")
                 result.append(CommandAction(
                     id: "live.killport.\(entry.pid).\(entry.port)",
-                    title: "结束端口 :\(entry.port) · \(entry.processName) (PID \(entry.pid))",
-                    subtitle: "↩ 结束进程 · ⌥↩ 复制 URL · ⌘O 打开端口管理",
-                    category: "端口快查",
+                    title: OmniL10n.locf("结束端口 :%@ · %@ (PID %@)", "\(entry.port)", "\(entry.processName)", "\(entry.pid)"),
+                    subtitle: OmniL10n.loc("↩ 结束进程 · ⌥↩ 复制 URL · ⌘O 打开端口管理"),
+                    category: OmniL10n.loc("端口快查"),
                     sfSymbol: "xmark.circle.fill",
                     shortcutLabel: ":\(entry.port)",
                     keywords: ["port", "kill", "\(entry.port)", entry.processName],
                     payload: "killport:\(entry.pid):\(entry.port):\(entry.processName)",
                     instantCopyValue: entry.localURLString,
-                    previewTitle: "端口 :\(entry.port) 进程详情",
+                    previewTitle: OmniL10n.locf("端口 :%@ 进程详情", "\(entry.port)"),
                     previewContent: preview,
                     previewLanguage: "kv",
                     secondaryToolPayload: "module:portManager"
@@ -222,15 +250,15 @@ final class CommandPaletteState {
             let uuid = cachedGeneratedUUID
             result.append(CommandAction(
                 id: "live.uuid",
-                title: "生成 UUID v4 → \(uuid)",
-                subtitle: "↩ 立即复制 UUID · ⌥↩ 直接粘贴 · ⌘O 批量生成",
-                category: "即时生成",
+                title: OmniL10n.locf("生成 UUID v4 → %@", "\(uuid)"),
+                subtitle: OmniL10n.loc("↩ 立即复制 UUID · ⌥↩ 直接粘贴 · ⌘O 批量生成"),
+                category: OmniL10n.loc("即时生成"),
                 sfSymbol: "die.face.5",
                 shortcutLabel: "UUID",
                 payload: "copy:\(uuid)",
                 instantCopyValue: uuid,
-                previewTitle: "随机 UUID v4",
-                previewContent: "小写: \(uuid)\n大写: \(uuid.uppercased())\n无连字符: \(uuid.replacingOccurrences(of: "-", with: ""))",
+                previewTitle: OmniL10n.loc("随机 UUID v4"),
+                previewContent: OmniL10n.locf("小写: %@\n大写: %@\n无连字符: %@", "\(uuid)", "\(uuid.uppercased())", "\(uuid.replacingOccurrences(of: "-", with: ""))"),
                 previewLanguage: "kv",
                 secondaryToolPayload: "tool:generator"
             ))
@@ -239,14 +267,14 @@ final class CommandPaletteState {
             let nid = cachedGeneratedNanoID
             result.append(CommandAction(
                 id: "live.nanoid",
-                title: "生成 NanoID → \(nid)",
-                subtitle: "↩ 立即复制 21 位 NanoID · ⌥↩ 直接粘贴",
-                category: "即时生成",
+                title: OmniL10n.locf("生成 NanoID → %@", "\(nid)"),
+                subtitle: OmniL10n.loc("↩ 立即复制 21 位 NanoID · ⌥↩ 直接粘贴"),
+                category: OmniL10n.loc("即时生成"),
                 sfSymbol: "die.face.5",
                 shortcutLabel: "NanoID",
                 payload: "copy:\(nid)",
                 instantCopyValue: nid,
-                previewTitle: "随机 NanoID (21位)",
+                previewTitle: OmniL10n.loc("随机 NanoID (21位)"),
                 previewContent: "NanoID: \(nid)",
                 previewLanguage: "kv",
                 secondaryToolPayload: "tool:generator"
@@ -262,16 +290,16 @@ final class CommandPaletteState {
             let utcStr = (try? DevToolsEngine.timestampToDate("\(sec)").iso8601UTC) ?? ""
             result.append(CommandAction(
                 id: "live.nowts",
-                title: "当前时间戳 → \(sec)",
-                subtitle: "↩ 复制 Unix 秒 · ⌥↩ 直接粘贴 · ⌘O 打开时间戳转换",
-                category: "即时时间",
+                title: OmniL10n.locf("当前时间戳 → %@", "\(sec)"),
+                subtitle: OmniL10n.loc("↩ 复制 Unix 秒 · ⌥↩ 直接粘贴 · ⌘O 打开时间戳转换"),
+                category: OmniL10n.loc("即时时间"),
                 sfSymbol: "clock.fill",
                 shortcutLabel: "NOW",
                 payload: "copy:\(sec)",
                 initialInput: "\(sec)",
                 instantCopyValue: "\(sec)",
-                previewTitle: "当前系统时间",
-                previewContent: "Unix 秒 (s):   \(sec)\nUnix 毫秒 (ms): \(ms)\n本地时间:       \(localStr)\nUTC (ISO):     \(utcStr)",
+                previewTitle: OmniL10n.loc("当前系统时间"),
+                previewContent: OmniL10n.locf("Unix 秒 (s):   %@\nUnix 毫秒 (ms): %@\n本地时间:       %@\nUTC (ISO):     %@", "\(sec)", "\(ms)", "\(localStr)", "\(utcStr)"),
                 previewLanguage: "kv",
                 secondaryToolPayload: "tool:timestamp"
             ))
@@ -279,22 +307,46 @@ final class CommandPaletteState {
 
         // "ip" instant network lookup
         if lower == "ip" || lower == "myip" {
-            let pubStr = publicIPInfo.map { "\($0.flagEmoji) \($0.ip) · \($0.locationDisplay)" } ?? "未获取（点击详情刷新）"
+            let pubStr = publicIPInfo.map { "\($0.flagEmoji) \($0.ip) · \($0.locationDisplay)" } ?? OmniL10n.loc("未获取（点击详情刷新）")
             let copyVal = publicIPInfo?.ip ?? localIP
             result.append(CommandAction(
                 id: "live.ip",
-                title: "本机与公网 IP → \(copyVal)",
-                subtitle: "↩ 复制 IP 地址 · ⌥↩ 直接粘贴 · ⌘O 打开流量监控",
-                category: "网络速查",
+                title: OmniL10n.locf("本机与公网 IP → %@", "\(copyVal)"),
+                subtitle: OmniL10n.loc("↩ 复制 IP 地址 · ⌥↩ 直接粘贴 · ⌘O 打开流量监控"),
+                category: OmniL10n.loc("网络速查"),
                 sfSymbol: "globe.asia.australia.fill",
                 shortcutLabel: "IP",
                 payload: "copy:\(copyVal)",
                 instantCopyValue: copyVal,
-                previewTitle: "本机与公网地址",
-                previewContent: "公网 IP:   \(pubStr)\n局域网 IP: \(localIP)",
+                previewTitle: OmniL10n.loc("本机与公网地址"),
+                previewContent: OmniL10n.locf("公网 IP:   %@\n局域网 IP: %@", "\(pubStr)", "\(localIP)"),
                 previewLanguage: "kv",
                 secondaryToolPayload: "module:trafficMonitor"
             ))
+        }
+
+        // Inline AI Assistant ("ai <prompt>" or "? <question>")
+        if lower.hasPrefix("ai ") || lower.hasPrefix("？") || lower.hasPrefix("? ") {
+            let promptText: String
+            if lower.hasPrefix("ai ") {
+                promptText = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if trimmed.hasPrefix("? ") || trimmed.hasPrefix("？ ") {
+                promptText = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                promptText = String(trimmed.dropFirst(1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if !promptText.isEmpty {
+                result.append(CommandAction(
+                    id: "live.ai.ask",
+                    title: "\(OmniL10n.loc("向 AI 提问", lang: appLanguage)) → \(promptText)",
+                    subtitle: OmniL10n.loc("↩ 打开 AI 智能助手并立即流式回答", lang: appLanguage),
+                    category: OmniL10n.loc("AI 助手", lang: appLanguage),
+                    sfSymbol: "sparkles",
+                    shortcutLabel: "AI",
+                    keywords: ["ai", "ask", "llm", "ollama"],
+                    payload: "ai:ask::\(promptText)"
+                ))
+            }
         }
 
         // Community Extensions trigger matching ("trigger argument")
@@ -326,9 +378,9 @@ final class CommandPaletteState {
             let mins = max(1, min(180, Int(rest) ?? 25))
             result.append(CommandAction(
                 id: "live.focus.\(mins)",
-                title: "立即开始 \(mins) 分钟专注倒计时",
-                subtitle: "↩ 启动 \(mins)m 番茄专注并开启状态栏倒计时",
-                category: "高效专注",
+                title: OmniL10n.locf("立即开始 %@ 分钟专注倒计时", "\(mins)"),
+                subtitle: OmniL10n.locf("↩ 启动 %@m 番茄专注并开启状态栏倒计时", "\(mins)"),
+                category: OmniL10n.loc("高效专注"),
                 sfSymbol: "timer",
                 shortcutLabel: "\(mins)m",
                 payload: "action:startFocus:\(mins)",
@@ -354,6 +406,23 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     init(appState: AppState) {
         self.appState = appState
         super.init()
+        appState.onShowExtensionListResults = { [weak self] title, items in
+            self?.showExtensionListResults(title: title, items: items)
+        }
+    }
+
+    func showExtensionListResults(title: String, items: [ExtensionListItem]) {
+        paletteState.extensionListTitle = title
+        paletteState.extensionListItems = items
+        paletteState.query = ""
+        paletteState.selectedIndex = 0
+        if panel?.isVisible != true {
+            show()
+            paletteState.extensionListTitle = title
+            paletteState.extensionListItems = items
+        } else {
+            updatePanelHeightIfNeeded()
+        }
     }
 
     func toggle() {
@@ -366,6 +435,8 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
 
     func show(initialQuery: String = "") {
         fileSearchTask?.cancel()
+        paletteState.extensionListTitle = nil
+        paletteState.extensionListItems = []
         paletteState.scope = .all
         paletteState.query = initialQuery
         paletteState.fileResults = []
@@ -543,7 +614,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             },
             onCopyValue: { [weak self] val in
                 self?.hide()
-                self?.appState.clipboardService.copyPlainText(val, toastMessage: "已复制路径/结果")
+                self?.appState.clipboardService.copyPlainText(val, toastMessage: OmniL10n.loc("已复制路径/结果"))
             },
             onOpenTool: { [weak self] action in
                 self?.openInStandaloneWindow(action)
@@ -584,12 +655,30 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     }
 
     private func performPrimaryExecute(_ action: CommandAction) {
+        if action.payload.hasPrefix("ext:") {
+            let rest = String(action.payload.dropFirst("ext:".count))
+            let extID = rest.components(separatedBy: "::").first ?? rest
+            if let ext = appState.installedExtensions.first(where: { $0.id == extID && $0.isEnabled }),
+               ext.manifest.outputMode == .list {
+                appState.commandFrecencyStore.recordUse(id: action.id)
+                appState.executeCommandAction(action)
+                return
+            }
+        }
+        if action.payload.hasPrefix("extlist:url::") {
+            let urlStr = String(action.payload.dropFirst("extlist:url::".count))
+            hide()
+            if let url = URL(string: urlStr) {
+                NSWorkspace.shared.open(url)
+            }
+            return
+        }
         hide()
         appState.commandFrecencyStore.recordUse(id: action.id)
         // For instant smart matches (not killport actions), Return copies the computed result directly!
         if (action.id.hasPrefix("smart.") || action.id.hasPrefix("live.")) && !action.payload.hasPrefix("killport:"),
            let copyVal = action.instantCopyValue {
-            appState.clipboardService.copyPlainText(copyVal, toastMessage: "已复制：\(previewToast(copyVal))")
+            appState.clipboardService.copyPlainText(copyVal, toastMessage: OmniL10n.locf("已复制：%@", "\(previewToast(copyVal))"))
             return
         }
         appState.executeCommandAction(action)
@@ -676,7 +765,15 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
 
             switch event.keyCode {
             case 53: // Esc
-                self.hide()
+                if self.paletteState.extensionListTitle != nil {
+                    self.paletteState.extensionListTitle = nil
+                    self.paletteState.extensionListItems = []
+                    self.paletteState.query = ""
+                    self.paletteState.selectedIndex = 0
+                    self.updatePanelHeightIfNeeded()
+                } else {
+                    self.hide()
+                }
                 return nil
             case 125: // Down arrow
                 if !list.isEmpty {
@@ -695,10 +792,10 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
                 if mods.contains(.option), let copyVal = chosen.instantCopyValue {
                     if chosen.payload.hasPrefix("killport:") {
                         self.hide()
-                        self.appState.clipboardService.copyPlainText(copyVal, toastMessage: "已复制端口 URL")
+                        self.appState.clipboardService.copyPlainText(copyVal, toastMessage: OmniL10n.loc("已复制端口 URL"))
                     } else if chosen.filePath != nil {
                         self.hide()
-                        self.appState.clipboardService.copyPlainText(copyVal, toastMessage: "已复制完整路径")
+                        self.appState.clipboardService.copyPlainText(copyVal, toastMessage: OmniL10n.loc("已复制完整路径"))
                     } else {
                         let targetApp = self.appState.windowManager.lastExternalApplication
                         self.hide()
@@ -734,16 +831,16 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         LocalSearchEngine.scanInstalledApplications().map { app in
             CommandAction(
                 id: "launch.\(app.path)",
-                title: "打开应用：\(app.displayName)",
+                title: "\(OmniL10n.loc("打开应用："))\(app.displayName)",
                 subtitle: app.path,
-                category: "应用程序",
+                category: OmniL10n.loc("应用程序"),
                 sfSymbol: "app.badge.checkmark",
                 shortcutLabel: "App",
                 keywords: app.keywords + ["app", "open"],
                 payload: "openapp:\(app.path)",
                 instantCopyValue: app.path,
-                previewTitle: "本机应用程序",
-                previewContent: "应用名称: \(app.displayName)\n安装路径: \(app.path)\nBundle ID: \(app.bundleIdentifier.isEmpty ? "—" : app.bundleIdentifier)",
+                previewTitle: OmniL10n.loc("本机应用程序"),
+                previewContent: OmniL10n.locf("应用名称: %@\n安装路径: %@\nBundle ID: %@", "\(app.displayName)", "\(app.path)", "\(app.bundleIdentifier.isEmpty ? "—" : app.bundleIdentifier)"),
                 previewLanguage: "app",
                 filePath: app.path
             )
@@ -758,20 +855,20 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd HH:mm"
         return results.map { item in
-            let sizeStr = item.isDirectory ? "文件夹" : SystemMetricsFormatter.formatBytes(item.fileSizeBytes)
+            let sizeStr = item.isDirectory ? OmniL10n.loc("文件夹") : SystemMetricsFormatter.formatBytes(item.fileSizeBytes)
             let modStr = item.modifiedAt.map { df.string(from: $0) } ?? "—"
             return CommandAction(
                 id: "file.\(item.path)",
                 title: item.name,
                 subtitle: item.parentDisplayPath,
-                category: item.isDirectory ? "本地文件夹" : "本地文件",
+                category: item.isDirectory ? OmniL10n.loc("本地文件夹") : OmniL10n.loc("本地文件"),
                 sfSymbol: item.isDirectory ? "folder.fill" : "doc.fill",
                 shortcutLabel: sizeStr,
                 keywords: [item.name, item.parentDisplayPath],
                 payload: "openfile:\(item.path)",
                 instantCopyValue: item.path,
-                previewTitle: item.isDirectory ? "本地文件夹" : "本地文件",
-                previewContent: "名称: \(item.name)\n位置: \(item.parentDisplayPath)\n完整路径: \(item.path)\n大小: \(sizeStr)\n修改时间: \(modStr)",
+                previewTitle: item.isDirectory ? OmniL10n.loc("本地文件夹") : OmniL10n.loc("本地文件"),
+                previewContent: OmniL10n.locf("名称: %@\n位置: %@\n完整路径: %@\n大小: %@\n修改时间: %@", "\(item.name)", "\(item.parentDisplayPath)", "\(item.path)", "\(sizeStr)", "\(modStr)"),
                 previewLanguage: "file",
                 filePath: item.path
             )

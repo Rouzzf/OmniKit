@@ -39,7 +39,7 @@ struct DiskLensView: View {
                 Spacer()
 
                 OmniActionButton(
-                    title: isScanning ? "分析磁盘树中…" : "重新扫描",
+                    title: isScanning ? OmniL10n.loc("分析磁盘树中…") : OmniL10n.loc("重新扫描"),
                     systemImage: "arrow.clockwise",
                     role: .primary,
                     height: 26
@@ -61,7 +61,7 @@ struct DiskLensView: View {
                             Button {
                                 navigationStack.removeLast()
                             } label: {
-                                Label("返回上级", systemImage: "chevron.left")
+                                Label(OmniL10n.loc("返回上级"), systemImage: "chevron.left")
                                     .font(.system(size: 12, weight: .semibold))
                             }
                             .buttonStyle(.bordered)
@@ -76,7 +76,7 @@ struct DiskLensView: View {
                         Spacer()
 
                         OmniBadge(
-                            text: "总计 \(SystemMetricsFormatter.formatBytes(node.sizeBytes)) · \(node.itemCount) 项",
+                            text: OmniL10n.locf("总计 %@ · %@ 项", "\(SystemMetricsFormatter.formatBytes(node.sizeBytes))", "\(node.itemCount)"),
                             color: .cyan,
                             showDot: true
                         )
@@ -104,8 +104,8 @@ struct DiskLensView: View {
                     if node.children.isEmpty {
                         OmniEmptyState(
                             icon: "folder.badge.questionmark",
-                            title: isScanning ? "正在扫描目录…" : "目录为空或受系统权限保护",
-                            subtitle: "可选择任意有权限的项目目录，或在「系统设置 → 隐私与安全性」授予磁盘访问权限"
+                            title: isScanning ? OmniL10n.loc("正在扫描目录…") : OmniL10n.loc("目录为空或受系统权限保护"),
+                            subtitle: OmniL10n.loc("可选择任意有权限的项目目录，或在「系统设置 → 隐私与安全性」授予磁盘访问权限")
                         )
                     } else {
                         ScrollView {
@@ -143,7 +143,7 @@ struct DiskLensView: View {
                                         .frame(width: 82, alignment: .trailing)
 
                                     if child.isDirectory {
-                                        OmniActionButton(title: "下钻", role: .secondary, height: 22) {
+                                        OmniActionButton(title: OmniL10n.loc("下钻"), role: .secondary, height: 22) {
                                             drillInto(child)
                                         }
                                     }
@@ -155,7 +155,7 @@ struct DiskLensView: View {
                                             .foregroundStyle(.secondary)
                                     }
                                     .buttonStyle(.plain)
-                                    .help("在访达中显示")
+                                    .help(OmniL10n.loc("在访达中显示"))
 
                                     Button {
                                         pendingTrashNode = child
@@ -164,7 +164,7 @@ struct DiskLensView: View {
                                             .foregroundStyle(.red)
                                     }
                                     .buttonStyle(.plain)
-                                    .help("移至废纸篓")
+                                    .help(OmniL10n.loc("移至废纸篓"))
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 7)
@@ -178,8 +178,8 @@ struct DiskLensView: View {
             } else {
                 OmniEmptyState(
                     icon: "chart.pie.fill",
-                    title: isScanning ? "正在扫描目录占用…" : "选择目录开始透视磁盘空间",
-                    subtitle: "支持任意深层子文件夹下钻排行，快速定位隐藏的大体积文件与目录"
+                    title: isScanning ? OmniL10n.loc("正在扫描目录占用…") : OmniL10n.loc("选择目录开始透视磁盘空间"),
+                    subtitle: OmniL10n.loc("支持任意深层子文件夹下钻排行，快速定位隐藏的大体积文件与目录")
                 )
             }
         }
@@ -189,27 +189,27 @@ struct DiskLensView: View {
             }
         }
         .alert(
-            "确认将「\(pendingTrashNode?.name ?? "")」移至废纸篓？",
+            OmniL10n.locf("确认将「%@」移至废纸篓？", "\(pendingTrashNode?.name ?? "")"),
             isPresented: Binding(
                 get: { pendingTrashNode != nil },
                 set: { if !$0 { pendingTrashNode = nil } }
             )
         ) {
-            Button("取消", role: .cancel) { pendingTrashNode = nil }
-            Button("移至废纸篓", role: .destructive) {
+            Button(OmniL10n.loc("取消"), role: .cancel) { pendingTrashNode = nil }
+            Button(OmniL10n.loc("移至废纸篓"), role: .destructive) {
                 if let target = pendingTrashNode {
                     do {
                         try FileManager.default.trashItem(at: target.url, resultingItemURL: nil)
                         pendingTrashNode = nil
                         scan(url: activeNode?.url ?? currentRootURL)
-                        ToastHUDController.shared.show(message: "已移至废纸篓：\(target.name)", symbol: "trash", accent: .orange)
+                        ToastHUDController.shared.show(message: OmniL10n.locf("已移至废纸篓：%@", "\(target.name)"), symbol: "trash", accent: .orange)
                     } catch {
-                        ToastHUDController.shared.show(message: "删除失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle", accent: .red)
+                        ToastHUDController.shared.show(message: OmniL10n.locf("删除失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle", accent: .red)
                     }
                 }
             }
         } message: {
-            Text("文件将被安全移入系统废纸篓，可在废纸篓中还原。")
+            Text(OmniL10n.loc("文件将被安全移入系统废纸篓，可在废纸篓中还原。"))
         }
     }
 

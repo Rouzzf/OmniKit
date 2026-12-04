@@ -5,6 +5,52 @@ public enum ExtensionOutputMode: String, Codable, Sendable, CaseIterable {
     case toast
     case preview
     case openURL
+    case list
+}
+
+public struct ExtensionListItem: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let title: String
+    public let subtitle: String
+    public let value: String?
+    public let url: String?
+    public let sfSymbol: String?
+    public let badge: String?
+
+    public init(
+        id: String = UUID().uuidString,
+        title: String,
+        subtitle: String = "",
+        value: String? = nil,
+        url: String? = nil,
+        sfSymbol: String? = nil,
+        badge: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.value = value
+        self.url = url
+        self.sfSymbol = sfSymbol
+        self.badge = badge
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, subtitle, value, url, sfSymbol, badge
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let titleVal = try c.decode(String.self, forKey: .title)
+        let subVal = try c.decodeIfPresent(String.self, forKey: .subtitle) ?? ""
+        self.id = try c.decodeIfPresent(String.self, forKey: .id) ?? "\(titleVal)-\(subVal)-\(UUID().uuidString.prefix(6))"
+        self.title = titleVal
+        self.subtitle = subVal
+        self.value = try c.decodeIfPresent(String.self, forKey: .value)
+        self.url = try c.decodeIfPresent(String.self, forKey: .url)
+        self.sfSymbol = try c.decodeIfPresent(String.self, forKey: .sfSymbol)
+        self.badge = try c.decodeIfPresent(String.self, forKey: .badge)
+    }
 }
 
 public struct ExtensionArgumentSpec: Codable, Sendable, Equatable {
@@ -142,10 +188,10 @@ public enum ExtensionManifestError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidManifest(let msg): return "扩展清单无效：\(msg)"
-        case .unsafeEntryScript(let path): return "不安全的入口脚本路径：\(path)"
-        case .missingEntryScript(let path): return "找不到入口脚本文件：\(path)"
-        case .extensionNotFound(let id): return "未找到扩展：\(id)"
+        case .invalidManifest(let msg): return OmniL10n.locf("扩展清单无效：%@", "\(msg)")
+        case .unsafeEntryScript(let path): return OmniL10n.locf("不安全的入口脚本路径：%@", "\(path)")
+        case .missingEntryScript(let path): return OmniL10n.locf("找不到入口脚本文件：%@", "\(path)")
+        case .extensionNotFound(let id): return OmniL10n.locf("未找到扩展：%@", "\(id)")
         }
     }
 }
@@ -169,10 +215,10 @@ public enum ExtensionManifestEngine {
         guard !cleanID.isEmpty,
               !cleanID.contains("/"),
               !cleanID.contains("..") else {
-            throw ExtensionManifestError.invalidManifest("id 不能为空且不能包含路径分隔符")
+            throw ExtensionManifestError.invalidManifest(OmniL10n.loc("id 不能为空且不能包含路径分隔符"))
         }
         guard !cleanName.isEmpty else {
-            throw ExtensionManifestError.invalidManifest("name 不能为空")
+            throw ExtensionManifestError.invalidManifest(OmniL10n.loc("name 不能为空"))
         }
         guard isSafeRelativeEntryScript(cleanEntry) else {
             throw ExtensionManifestError.unsafeEntryScript(cleanEntry)
@@ -246,7 +292,7 @@ public enum ExtensionManifestEngine {
         let fm = FileManager.default
         let manifestURL = sourceDirectory.appendingPathComponent(manifestFileName)
         guard fm.fileExists(atPath: manifestURL.path) else {
-            throw ExtensionManifestError.invalidManifest("目录中缺少 \(manifestFileName)")
+            throw ExtensionManifestError.invalidManifest(OmniL10n.locf("目录中缺少 %@", "\(manifestFileName)"))
         }
         let data = try Data(contentsOf: manifestURL)
         let manifest = try parseManifest(from: data)
@@ -292,6 +338,126 @@ public enum ExtensionManifestEngine {
             return
         }
         throw ExtensionManifestError.extensionNotFound(id)
+    }
+
+    public static func parseListOutput(from stdout: String) -> [ExtensionListItem] {
+        let trimmed = stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else { return [] }
+        if let direct = try? JSONDecoder().decode([ExtensionListItem].self, from: data) {
+            return direct
+        }
+        let lines = trimmed.components(separatedBy: .newlines)
+        if !lines.isEmpty {
+            return lines.compactMap { line in
+                let clean = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !clean.isEmpty else { return nil }
+                return ExtensionListItem(title: clean, subtitle: OmniL10n.loc("回车复制"), value: clean, sfSymbol: "terminal")
+            }
+        }
+        return []
+    }
+
+    @discardableResult
+    public static func createExtensionTemplate(
+        id rawID: String,
+        name rawName: String,
+        trigger rawTrigger: String,
+        outputMode: ExtensionOutputMode,
+        usePython: Bool,
+        in rootDirectory: URL
+    ) throws -> InstalledOmniExtension {
+        let cleanID = rawID
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: " ", with: "-")
+        guard !cleanID.isEmpty, !cleanID.contains("/"), !cleanID.contains("..") else {
+            throw ExtensionManifestError.invalidManifest(OmniL10n.loc("扩展 ID 不能为空且不能包含路径分隔符"))
+        }
+        let cleanName = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanName.isEmpty else {
+            throw ExtensionManifestError.invalidManifest(OmniL10n.loc("扩展名称不能为空"))
+        }
+        let cleanTrigger = rawTrigger.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scriptName = usePython ? "run.py" : "run.sh"
+
+        let manifest = OmniExtensionManifest(
+            id: cleanID,
+            name: cleanName,
+            version: "1.0.0",
+            author: "Local User",
+            description: "Custom OmniKit Command Palette extension",
+            entryScript: scriptName,
+            interpreter: usePython ? "/usr/bin/python3" : "/bin/bash",
+            trigger: cleanTrigger.isEmpty ? nil : cleanTrigger,
+            keywords: [cleanID, cleanName, cleanTrigger].filter { !$0.isEmpty },
+            sfSymbol: outputMode == .list ? "list.bullet.rectangle" : "puzzlepiece.extension.fill",
+            outputMode: outputMode,
+            argument: ExtensionArgumentSpec(name: "query", placeholder: "Optional argument", required: false)
+        )
+
+        let scriptBody: String
+        if usePython {
+            if outputMode == .list {
+                scriptBody = """
+                #!/usr/bin/env python3
+                import json, os
+
+                arg = os.environ.get("OMNIKIT_ARG", "").strip() or "hello"
+                items = [
+                    {
+                        "title": f"Upper: {arg.upper()}",
+                        "subtitle": "Press Enter to copy",
+                        "value": arg.upper(),
+                        "sfSymbol": "textformat",
+                        "badge": "sample"
+                    },
+                    {
+                        "title": f"Lower: {arg.lower()}",
+                        "subtitle": "Press Enter to copy",
+                        "value": arg.lower(),
+                        "sfSymbol": "textformat.abc",
+                        "badge": "sample"
+                    }
+                ]
+                print(json.dumps(items, ensure_ascii=False))
+                """
+            } else {
+                scriptBody = """
+                #!/usr/bin/env python3
+                import os
+
+                arg = os.environ.get("OMNIKIT_ARG", "").strip() or "OmniKit"
+                print(f"Hello from \(cleanName): {arg}")
+                """
+            }
+        } else {
+            scriptBody = """
+            #!/usr/bin/env bash
+            set -euo pipefail
+            ARG="${OMNIKIT_ARG:-OmniKit}"
+            echo "Hello from \(cleanName): $ARG"
+            """
+        }
+
+        let fm = FileManager.default
+        let dir = rootDirectory.appendingPathComponent(cleanID, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let manifestData = try encoder.encode(manifest)
+        try manifestData.write(to: dir.appendingPathComponent(manifestFileName), options: .atomic)
+
+        let scriptURL = dir.appendingPathComponent(scriptName)
+        try scriptBody.write(to: scriptURL, atomically: true, encoding: .utf8)
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        return InstalledOmniExtension(
+            manifest: manifest,
+            directoryPath: dir.path,
+            scriptPath: scriptURL.path,
+            isEnabled: true,
+            scriptSourcePreview: scriptBody
+        )
     }
 
     public static func runExtension(_ ext: InstalledOmniExtension, argument: String = "", timeoutSeconds: TimeInterval = 10.0) -> ExtensionRunResult {
@@ -378,7 +544,7 @@ public enum ExtensionManifestEngine {
                     description: "Inspect git branch, status & recent commits for a repository path",
                     entryScript: "run.sh",
                     trigger: "gpulse",
-                    keywords: ["git", "branch", "commit", "status", "仓库"],
+                    keywords: ["git", "branch", "commit", "status", OmniL10n.loc("仓库")],
                     sfSymbol: "arrow.triangle.branch",
                     outputMode: .preview,
                     argument: ExtensionArgumentSpec(name: "repo_path", placeholder: "~/Projects/MyApp", required: false)
@@ -417,7 +583,7 @@ public enum ExtensionManifestEngine {
                     description: "Test TCP reachability & latency for host:port targets",
                     entryScript: "run.py",
                     trigger: "probe",
-                    keywords: ["tcp", "port", "ping", "health", "端口探测"],
+                    keywords: ["tcp", "port", "ping", "health", OmniL10n.loc("端口探测")],
                     sfSymbol: "bolt.horizontal.circle",
                     outputMode: .preview,
                     argument: ExtensionArgumentSpec(name: "host:port", placeholder: "127.0.0.1:8080", required: false)
@@ -448,7 +614,7 @@ public enum ExtensionManifestEngine {
                     description: "Convert any title or phrase into a clean lowercase kebab-case slug",
                     entryScript: "run.py",
                     trigger: "slug",
-                    keywords: ["slug", "kebab", "url", "format", "短链格式"],
+                    keywords: ["slug", "kebab", "url", "format", OmniL10n.loc("短链格式")],
                     sfSymbol: "link",
                     outputMode: .clipboard,
                     argument: ExtensionArgumentSpec(name: "text", placeholder: "OmniKit Release Notes", required: false)
@@ -461,6 +627,36 @@ public enum ExtensionManifestEngine {
                 norm = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
                 slug = re.sub(r"[^a-zA-Z0-9]+", "-", norm).strip("-").lower() or "item"
                 print(slug)
+                """
+            ),
+            (
+                OmniExtensionManifest(
+                    id: "dev-cheatsheet",
+                    name: "Dev Cheatsheet (List)",
+                    version: "1.2.0",
+                    author: "OmniKit",
+                    description: "Interactive Command Palette list of Git, Docker, Swift & macOS commands",
+                    entryScript: "run.py",
+                    interpreter: "/usr/bin/python3",
+                    trigger: "cheat",
+                    keywords: ["cheat", "git", "docker", "swift", "commands"],
+                    sfSymbol: "list.bullet.rectangle.portrait",
+                    outputMode: .list,
+                    argument: ExtensionArgumentSpec(name: "filter", placeholder: "git / docker / port", required: false)
+                ),
+                """
+                #!/usr/bin/env python3
+                import json, os
+
+                items = [
+                    {"title": "Git: Undo last commit (keep staged)", "subtitle": "git reset --soft HEAD~1", "value": "git reset --soft HEAD~1", "sfSymbol": "arrow.uturn.backward", "badge": "git"},
+                    {"title": "Docker: Prune stopped containers", "subtitle": "docker system prune -f", "value": "docker system prune -f", "sfSymbol": "shippingbox", "badge": "docker"},
+                    {"title": "macOS: Check listening port 3000", "subtitle": "lsof -nP -iTCP:3000 -sTCP:LISTEN", "value": "lsof -nP -iTCP:3000 -sTCP:LISTEN", "sfSymbol": "network", "badge": "port"}
+                ]
+                q = os.environ.get("OMNIKIT_ARG", "").strip().lower()
+                if q:
+                    items = [i for i in items if q in i["title"].lower() or q in i["subtitle"].lower() or q in i["badge"].lower()]
+                print(json.dumps(items, ensure_ascii=False))
                 """
             )
         ]

@@ -30,7 +30,7 @@ struct LocalServicesView: View {
             HStack(spacing: 10) {
                 OmniSegmentedControl(
                     options: [
-                        (0, appState.t("全部 (\(services.count))", "All (\(services.count))")),
+                        (0, OmniL10n.locf("全部 (%@)", "\(services.count)")),
                         (1, "Homebrew"),
                         (2, appState.t("Docker 容器", "Docker"))
                     ],
@@ -62,8 +62,8 @@ struct LocalServicesView: View {
             if filteredServices.isEmpty {
                 OmniEmptyState(
                     icon: "server.rack",
-                    title: services.isEmpty ? "暂未发现本地后台服务或容器" : "无匹配服务",
-                    subtitle: "自动探测本机 `brew services`（MySQL / Redis / Postgres / Nginx）与 Docker / OrbStack 容器，支持一键启停与重启"
+                    title: services.isEmpty ? OmniL10n.loc("暂未发现本地后台服务或容器") : OmniL10n.loc("无匹配服务"),
+                    subtitle: OmniL10n.loc("自动探测本机 `brew services`（MySQL / Redis / Postgres / Nginx）与 Docker / OrbStack 容器，支持一键启停与重启")
                 )
             } else {
                 ScrollView {
@@ -106,17 +106,17 @@ struct LocalServicesView: View {
 
                                     let isBusy = busyID == svc.id
                                     if svc.isRunning {
-                                        OmniActionButton(title: isBusy ? "…" : "重启", role: .secondary, height: 26) {
+                                        OmniActionButton(title: isBusy ? "…" : OmniL10n.loc("重启"), role: .secondary, height: 26) {
                                             perform(svc, action: "restart")
                                         }
                                         .disabled(isBusy)
 
-                                        OmniActionButton(title: "停止", role: .destructive, height: 26) {
+                                        OmniActionButton(title: OmniL10n.loc("停止"), role: .destructive, height: 26) {
                                             perform(svc, action: "stop")
                                         }
                                         .disabled(isBusy)
                                     } else {
-                                        OmniActionButton(title: isBusy ? "启动中…" : "启动", systemImage: "play.fill", role: .primary, height: 26) {
+                                        OmniActionButton(title: isBusy ? OmniL10n.loc("启动中…") : OmniL10n.loc("启动"), systemImage: "play.fill", role: .primary, height: 26) {
                                             perform(svc, action: "start")
                                         }
                                         .disabled(isBusy)
@@ -156,7 +156,7 @@ struct LocalServicesView: View {
                 self.busyID = nil
                 self.services = refreshed.services
                 ToastHUDController.shared.show(
-                    message: res.ok ? "\(service.name) 已执行 \(action)" : "操作失败：\(res.message.prefix(60))",
+                    message: res.ok ? OmniL10n.locf("%@ 已执行 %@", "\(service.name)", "\(action)") : OmniL10n.locf("操作失败：%@", "\(res.message.prefix(60))"),
                     symbol: res.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
                     accent: res.ok ? .green : .red
                 )

@@ -33,7 +33,7 @@ struct ClipboardPickerView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.green)
 
-                TextField("搜索剪贴板历史…", text: $state.query)
+                TextField(OmniL10n.loc("搜索剪贴板历史…"), text: $state.query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
                     .focused($searchFocused)
@@ -54,7 +54,7 @@ struct ClipboardPickerView: View {
                             state.selectedFilter = option
                             state.selectedIndex = 0
                         } label: {
-                            Text(option.rawValue)
+                            Text(option.localizedTitle)
                                 .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 4)
@@ -74,7 +74,7 @@ struct ClipboardPickerView: View {
             Divider().opacity(0.6)
 
             if filtered.isEmpty {
-                OmniEmptyState(icon: "tray", title: "没有符合条件的剪贴记录", subtitle: "复制任意内容后将自动出现在这里")
+                OmniEmptyState(icon: "tray", title: OmniL10n.loc("没有符合条件的剪贴记录"), subtitle: OmniL10n.loc("复制任意内容后将自动出现在这里"))
             } else {
                 HStack(spacing: 0) {
                     ScrollViewReader { proxy in
@@ -118,12 +118,12 @@ struct ClipboardPickerView: View {
             Divider().opacity(0.6)
 
             HStack {
-                Text("⌘1~9 秒贴 · ↩ 粘贴 · ⇧↩ 纯文本粘贴 · 共 \(filtered.count) 条")
+                Text(OmniL10n.locf("⌘1~9 秒贴 · ↩ 粘贴 · ⇧↩ 纯文本粘贴 · 共 %@ 条", "\(filtered.count)"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                 Spacer()
-                Button("完整历史") {
+                Button(OmniL10n.loc("完整历史")) {
                     onClose()
                     appState.openWorkspace(destination: .module(.clipboard))
                 }
@@ -169,7 +169,7 @@ struct ClipboardPickerView: View {
                             .foregroundStyle(item.isPinned ? .orange : .secondary)
                     }
                     .buttonStyle(.plain)
-                    .help("置顶/取消置顶")
+                    .help(OmniL10n.loc("置顶/取消置顶"))
                 }
 
                 if item.kind == .color, let hex = item.hexColor {
@@ -203,7 +203,7 @@ struct ClipboardPickerView: View {
                             .foregroundStyle(.tertiary)
                     }
                     Spacer()
-                    OmniActionButton(title: "粘贴", systemImage: "doc.on.clipboard", role: .primary, height: 26) {
+                    OmniActionButton(title: OmniL10n.loc("粘贴"), systemImage: "doc.on.clipboard", role: .primary, height: 26) {
                         onPaste(item)
                     }
                 }
@@ -250,7 +250,7 @@ private struct ClipboardPickerRow: View {
             Spacer()
 
             if isHovered {
-                OmniActionButton(title: "粘贴", role: .secondary, height: 22, action: onQuickPaste)
+                OmniActionButton(title: OmniL10n.loc("粘贴"), role: .secondary, height: 22, action: onQuickPaste)
             } else if item.isPinned {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 11))

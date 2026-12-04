@@ -45,7 +45,7 @@ struct FocusTimerView: View {
                     Spacer()
 
                     OmniBadge(
-                        text: appState.t("今日已完成 \(timer.todayCompletedCount) 轮 · \(Int(timer.todayTotalSeconds / 60)) 分钟", "Today: \(timer.todayCompletedCount) rounds · \(Int(timer.todayTotalSeconds / 60)) min"),
+                        text: OmniL10n.locf("今日已完成 %@ 轮 · %@ 分钟", "\(timer.todayCompletedCount)", "\(Int(timer.todayTotalSeconds / 60))"),
                         color: accentColor,
                         showDot: timer.isRunning
                     )
@@ -80,11 +80,11 @@ struct FocusTimerView: View {
 
                         VStack(alignment: .leading, spacing: 12) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("当前专注任务")
+                                Text(OmniL10n.loc("当前专注任务"))
                                     .font(.system(size: 11.5, weight: .medium))
                                     .foregroundStyle(.secondary)
                                 OmniTextField(
-                                    placeholder: "例如：完成架构评审 / 联调支付接口…",
+                                    placeholder: OmniL10n.loc("例如：完成架构评审 / 联调支付接口…"),
                                     text: Bindable(timer).activeLabel,
                                     monospaced: false
                                 )
@@ -92,7 +92,7 @@ struct FocusTimerView: View {
 
                             if timer.preset == .custom {
                                 HStack(spacing: 10) {
-                                    Text("自定义时长：\(timer.customMinutes) 分钟")
+                                    Text(OmniL10n.locf("自定义时长：%@ 分钟", "\(timer.customMinutes)"))
                                         .font(.system(size: 12, weight: .medium))
                                         .monospacedDigit()
                                     Stepper("", value: Binding(
@@ -108,29 +108,29 @@ struct FocusTimerView: View {
                                 }
                             }
 
-                            Toggle("专注计时期间自动开启防休眠 (KeepAwake)", isOn: Bindable(timer).autoKeepAwake)
+                            Toggle(OmniL10n.loc("专注计时期间自动开启防休眠 (KeepAwake)"), isOn: Bindable(timer).autoKeepAwake)
                                 .font(.system(size: 12))
 
                             HStack(spacing: 10) {
                                 if timer.isRunning {
-                                    OmniActionButton(title: "暂停", systemImage: "pause.fill", role: .secondary, height: 32) {
+                                    OmniActionButton(title: OmniL10n.loc("暂停"), systemImage: "pause.fill", role: .secondary, height: 32) {
                                         timer.pause()
                                     }
                                     if timer.preset == .stopwatch {
-                                        OmniActionButton(title: "计圈", systemImage: "flag.fill", role: .primary, tint: .blue, height: 32) {
+                                        OmniActionButton(title: OmniL10n.loc("计圈"), systemImage: "flag.fill", role: .primary, tint: .blue, height: 32) {
                                             timer.recordLap()
                                         }
                                     } else {
-                                        OmniActionButton(title: "提前完成并记录", systemImage: "checkmark.circle", role: .secondary, height: 32) {
+                                        OmniActionButton(title: OmniL10n.loc("提前完成并记录"), systemImage: "checkmark.circle", role: .secondary, height: 32) {
                                             timer.finishEarlyAndLog()
                                         }
                                     }
-                                    OmniActionButton(title: "重置", systemImage: "arrow.counterclockwise", role: .destructive, height: 32) {
+                                    OmniActionButton(title: OmniL10n.loc("重置"), systemImage: "arrow.counterclockwise", role: .destructive, height: 32) {
                                         timer.stop()
                                     }
                                 } else {
                                     OmniActionButton(
-                                        title: timer.isPaused ? "继续" : "开始专注",
+                                        title: timer.isPaused ? OmniL10n.loc("继续") : OmniL10n.loc("开始专注"),
                                         systemImage: "play.fill",
                                         role: .primary,
                                         tint: accentColor,
@@ -139,10 +139,10 @@ struct FocusTimerView: View {
                                         timer.start()
                                     }
                                     if timer.isPaused {
-                                        OmniActionButton(title: "完成记录", systemImage: "checkmark", role: .secondary, height: 32) {
+                                        OmniActionButton(title: OmniL10n.loc("完成记录"), systemImage: "checkmark", role: .secondary, height: 32) {
                                             timer.finishEarlyAndLog()
                                         }
-                                        OmniActionButton(title: "重置", systemImage: "arrow.counterclockwise", role: .destructive, height: 32) {
+                                        OmniActionButton(title: OmniL10n.loc("重置"), systemImage: "arrow.counterclockwise", role: .destructive, height: 32) {
                                             timer.stop()
                                         }
                                     }
@@ -156,7 +156,7 @@ struct FocusTimerView: View {
                 if timer.preset == .stopwatch && !timer.laps.isEmpty {
                     OmniCard(padding: 13) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("计圈记录 (\(timer.laps.count))")
+                            Text(OmniL10n.locf("计圈记录 (%@)", "\(timer.laps.count)"))
                                 .font(OmniFont.cardTitle)
                             ForEach(Array(timer.laps.enumerated()), id: \.offset) { idx, lap in
                                 HStack {
@@ -177,18 +177,18 @@ struct FocusTimerView: View {
                 OmniCard(padding: 14) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Label("专注历史记录 (\(timer.sessions.count))", systemImage: "clock.arrow.circlepath")
+                            Label(OmniL10n.locf("专注历史记录 (%@)", "\(timer.sessions.count)"), systemImage: "clock.arrow.circlepath")
                                 .font(OmniFont.cardTitle)
                             Spacer()
                             if !timer.sessions.isEmpty {
-                                OmniActionButton(title: "清空记录", role: .destructive, height: 24) {
+                                OmniActionButton(title: OmniL10n.loc("清空记录"), role: .destructive, height: 24) {
                                     showClearConfirm = true
                                 }
                             }
                         }
 
                         if timer.sessions.isEmpty {
-                            Text("完成一轮番茄专注或提前结束记录后，将在此累计统计每天的专注时长。")
+                            Text(OmniL10n.loc("完成一轮番茄专注或提前结束记录后，将在此累计统计每天的专注时长。"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(.tertiary)
                                 .padding(.vertical, 8)
@@ -208,7 +208,7 @@ struct FocusTimerView: View {
                                             .font(.system(size: 12.5, weight: .medium))
                                         OmniBadge(text: rec.mode.title, color: rec.mode.isBreak ? .green : .pink)
                                         Spacer()
-                                        Text("\(max(1, Int(rec.durationSeconds / 60))) 分钟")
+                                        Text(OmniL10n.locf("%@ 分钟", "\(max(1, Int(rec.durationSeconds / 60)))"))
                                             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                             .foregroundStyle(.secondary)
                                         Text(df.string(from: rec.completedAt))
@@ -226,13 +226,13 @@ struct FocusTimerView: View {
             }
             .padding(16)
         }
-        .alert("确认清空所有专注记录？", isPresented: $showClearConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("清空", role: .destructive) {
+        .alert(OmniL10n.loc("确认清空所有专注记录？"), isPresented: $showClearConfirm) {
+            Button(OmniL10n.loc("取消"), role: .cancel) {}
+            Button(OmniL10n.loc("清空"), role: .destructive) {
                 timer.clearHistory()
             }
         } message: {
-            Text("所有历史专注统计数据将被清除。")
+            Text(OmniL10n.loc("所有历史专注统计数据将被清除。"))
         }
     }
 }
@@ -306,7 +306,7 @@ struct ScratchpadView: View {
                         .background(Circle().fill(OmniPalette.subtleSurface(colorScheme)))
                 }
                 .buttonStyle(.plain)
-                .help("新建标签页")
+                .help(OmniL10n.loc("新建标签页"))
 
                 if let note = activeNote {
                     Button {
@@ -321,7 +321,7 @@ struct ScratchpadView: View {
                             .background(Circle().fill(OmniPalette.subtleSurface(colorScheme)))
                     }
                     .buttonStyle(.plain)
-                    .help("重命名与配色")
+                    .help(OmniL10n.loc("重命名与配色"))
                 }
 
                 if appState.scratchpadNotes.count > 1, let note = activeNote {
@@ -335,7 +335,7 @@ struct ScratchpadView: View {
                             .background(Circle().fill(Color.red.opacity(0.10)))
                     }
                     .buttonStyle(.plain)
-                    .help("删除当前便签")
+                    .help(OmniL10n.loc("删除当前便签"))
                 }
             }
             .padding(.horizontal, 16)
@@ -357,11 +357,11 @@ struct ScratchpadView: View {
                 // Toolbar
                 HStack(spacing: 8) {
                     OmniSegmentedControl(
-                        options: [(0, "编辑"), (1, "分栏预览"), (2, "Markdown")],
+                        options: [(0, OmniL10n.loc("编辑")), (1, OmniL10n.loc("分栏预览")), (2, "Markdown")],
                         selection: $viewMode
                     )
 
-                    OmniActionButton(title: "行内算式计算", systemImage: "function", role: .secondary, height: 26) {
+                    OmniActionButton(title: OmniL10n.loc("行内算式计算"), systemImage: "function", role: .secondary, height: 26) {
                         evaluateLastNonEmptyLine(in: contentBinding)
                     }
 
@@ -371,13 +371,13 @@ struct ScratchpadView: View {
 
                     Spacer()
 
-                    CopyActionButton(title: "复制全文", valueToCopy: contentBinding.wrappedValue, compact: true)
+                    CopyActionButton(title: OmniL10n.loc("复制全文"), valueToCopy: contentBinding.wrappedValue, compact: true)
 
-                    OmniActionButton(title: "导出 .md", systemImage: "square.and.arrow.up", role: .secondary, height: 24) {
+                    OmniActionButton(title: OmniL10n.loc("导出 .md"), systemImage: "square.and.arrow.up", role: .secondary, height: 24) {
                         exportMarkdown(note: note)
                     }
 
-                    OmniActionButton(title: "送去翻译", systemImage: "character.book.closed", role: .secondary, height: 24) {
+                    OmniActionButton(title: OmniL10n.loc("送去翻译"), systemImage: "character.book.closed", role: .secondary, height: 24) {
                         appState.openStandaloneTool(.translator, initialInput: contentBinding.wrappedValue)
                     }
                 }
@@ -395,7 +395,7 @@ struct ScratchpadView: View {
                             .padding(14)
                     case 1:
                         HStack(spacing: 12) {
-                            OmniCodeEditor(title: "Markdown 源码", text: contentBinding, showPasteClear: false, language: .plain)
+                            OmniCodeEditor(title: OmniL10n.loc("Markdown 源码"), text: contentBinding, showPasteClear: false, language: .plain)
                             markdownPreviewCard(contentBinding.wrappedValue)
                         }
                         .padding(14)
@@ -413,11 +413,11 @@ struct ScratchpadView: View {
                 let linesCount = max(1, textVal.components(separatedBy: .newlines).count)
                 let wordsCount = textVal.split { $0.isWhitespace || $0.isNewline }.count
                 HStack(spacing: 16) {
-                    Text("\(linesCount) 行 · \(wordsCount) 词 · \(textVal.count) 字符")
+                    Text(OmniL10n.locf("%@ 行 · %@ 词 · %@ 字符", "\(linesCount)", "\(wordsCount)", "\(textVal.count)"))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("自动本地持久化 · 快捷键 \(appState.hotkeyManager.displayLabel(for: .scratchpad))")
+                    Text(OmniL10n.locf("自动本地持久化 · 快捷键 %@", "\(appState.hotkeyManager.displayLabel(for: .scratchpad))"))
                         .font(.system(size: 10.5))
                         .foregroundStyle(.tertiary)
                 }
@@ -432,11 +432,11 @@ struct ScratchpadView: View {
         }
         .sheet(isPresented: $showNewNoteSheet) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("新建灵感便签页")
+                Text(OmniL10n.loc("新建灵感便签页"))
                     .font(.system(size: 15, weight: .bold))
-                OmniTextField(placeholder: "例如：Docker 命令备忘", text: $newNoteTitle, monospaced: false)
+                OmniTextField(placeholder: OmniL10n.loc("例如：Docker 命令备忘"), text: $newNoteTitle, monospaced: false)
                 HStack(spacing: 8) {
-                    Text("标签颜色")
+                    Text(OmniL10n.loc("标签颜色"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     ForEach(paletteColors, id: \.self) { hex in
@@ -455,11 +455,11 @@ struct ScratchpadView: View {
                 }
                 HStack {
                     Spacer()
-                    OmniActionButton(title: "取消", role: .secondary) { showNewNoteSheet = false }
-                    OmniActionButton(title: "创建", role: .primary) {
+                    OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary) { showNewNoteSheet = false }
+                    OmniActionButton(title: OmniL10n.loc("创建"), role: .primary) {
                         let cleanTitle = newNoteTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         let created = appState.addScratchpadNote(
-                            title: cleanTitle.isEmpty ? "便签 \(appState.scratchpadNotes.count + 1)" : cleanTitle,
+                            title: cleanTitle.isEmpty ? OmniL10n.locf("便签 %@", "\(appState.scratchpadNotes.count + 1)") : cleanTitle,
                             content: "",
                             accentHex: newNoteHex
                         )
@@ -473,11 +473,11 @@ struct ScratchpadView: View {
         }
         .sheet(isPresented: $showEditNoteSheet) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("编辑便签标签")
+                Text(OmniL10n.loc("编辑便签标签"))
                     .font(.system(size: 15, weight: .bold))
-                OmniTextField(placeholder: "标签标题", text: $editNoteTitle, monospaced: false)
+                OmniTextField(placeholder: OmniL10n.loc("标签标题"), text: $editNoteTitle, monospaced: false)
                 HStack(spacing: 8) {
-                    Text("标签颜色")
+                    Text(OmniL10n.loc("标签颜色"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     ForEach(paletteColors, id: \.self) { hex in
@@ -496,8 +496,8 @@ struct ScratchpadView: View {
                 }
                 HStack {
                     Spacer()
-                    OmniActionButton(title: "取消", role: .secondary) { showEditNoteSheet = false }
-                    OmniActionButton(title: "保存", role: .primary) {
+                    OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary) { showEditNoteSheet = false }
+                    OmniActionButton(title: OmniL10n.loc("保存"), role: .primary) {
                         if var target = activeNote {
                             let cleanTitle = editNoteTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                             if !cleanTitle.isEmpty {
@@ -514,14 +514,14 @@ struct ScratchpadView: View {
             .frame(width: 380)
         }
         .alert(
-            "确认删除便签「\(pendingDeleteNote?.title ?? "")」？",
+            OmniL10n.locf("确认删除便签「%@」？", "\(pendingDeleteNote?.title ?? "")"),
             isPresented: Binding(
                 get: { pendingDeleteNote != nil },
                 set: { if !$0 { pendingDeleteNote = nil } }
             )
         ) {
-            Button("取消", role: .cancel) { pendingDeleteNote = nil }
-            Button("删除", role: .destructive) {
+            Button(OmniL10n.loc("取消"), role: .cancel) { pendingDeleteNote = nil }
+            Button(OmniL10n.loc("删除"), role: .destructive) {
                 if let target = pendingDeleteNote {
                     appState.deleteScratchpadNote(id: target.id)
                     selectedNoteID = appState.scratchpadNotes.first?.id
@@ -529,7 +529,7 @@ struct ScratchpadView: View {
                 }
             }
         } message: {
-            Text("该便签内容将从本地存储永久移除。")
+            Text(OmniL10n.loc("该便签内容将从本地存储永久移除。"))
         }
     }
 
@@ -569,7 +569,7 @@ struct ScratchpadView: View {
         let lines = contentBinding.wrappedValue.components(separatedBy: .newlines)
         guard let targetIdx = lines.lastIndex(where: { ScratchpadStore.evaluateInlineLine($0) != nil }),
               let value = ScratchpadStore.evaluateInlineLine(lines[targetIdx]) else {
-            ToastHUDController.shared.show(message: "未识别到可计算的算式或单位换算行", symbol: "function", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("未识别到可计算的算式或单位换算行"), symbol: "function", accent: .orange)
             return
         }
         inlineEvalOutput = value
@@ -581,7 +581,7 @@ struct ScratchpadView: View {
             mutableLines[targetIdx] = "\(lineTrimmed) = \(value)"
         }
         contentBinding.wrappedValue = mutableLines.joined(separator: "\n")
-        ToastHUDController.shared.show(message: "已计算：\(value)", symbol: "checkmark.circle.fill", accent: .green)
+        ToastHUDController.shared.show(message: OmniL10n.locf("已计算：%@", "\(value)"), symbol: "checkmark.circle.fill", accent: .green)
     }
 
     private func exportMarkdown(note: ScratchpadNote) {
@@ -591,9 +591,9 @@ struct ScratchpadView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try note.content.write(to: url, atomically: true, encoding: .utf8)
-            ToastHUDController.shared.show(message: "已导出 \(url.lastPathComponent)", symbol: "checkmark.circle.fill", accent: .green)
+            ToastHUDController.shared.show(message: OmniL10n.locf("已导出 %@", "\(url.lastPathComponent)"), symbol: "checkmark.circle.fill", accent: .green)
         } catch {
-            ToastHUDController.shared.show(message: "导出失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", accent: .red)
+            ToastHUDController.shared.show(message: OmniL10n.locf("导出失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle.fill", accent: .red)
         }
     }
 }
@@ -610,6 +610,7 @@ struct AppUpdaterView: View {
         case sparkle = "Sparkle 应用"
 
         var id: String { rawValue }
+        var localizedTitle: String { OmniL10n.loc(rawValue) }
     }
 
     @State private var candidates: [AppUpdateCandidate] = []
@@ -653,20 +654,20 @@ struct AppUpdaterView: View {
 
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 8) {
-                                Text("应用与 Homebrew 更新中心")
+                                Text(OmniL10n.loc("应用与 Homebrew 更新中心"))
                                     .font(.system(size: 16, weight: .bold))
                                 if hasScanned {
                                     OmniBadge(
-                                        text: candidates.isEmpty ? "全部为最新版" : "发现 \(candidates.count) 项可更新",
+                                        text: candidates.isEmpty ? OmniL10n.loc("全部为最新版") : OmniL10n.locf("发现 %@ 项可更新", "\(candidates.count)"),
                                         color: candidates.isEmpty ? .green : .orange,
                                         showDot: true
                                     )
                                 }
                                 if !brewAvailable {
-                                    OmniBadge(text: "未检测到 Homebrew", color: .secondary)
+                                    OmniBadge(text: OmniL10n.loc("未检测到 Homebrew"), color: .secondary)
                                 }
                             }
-                            Text("并发检查本机 Homebrew Formula/Cask（brew outdated）与安装应用的 Sparkle Appcast 更新源，支持一键升级 Brew 软件包。")
+                            Text(OmniL10n.loc("并发检查本机 Homebrew Formula/Cask（brew outdated）与安装应用的 Sparkle Appcast 更新源，支持一键升级 Brew 软件包。"))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                         }
@@ -676,7 +677,7 @@ struct AppUpdaterView: View {
                         HStack(spacing: 8) {
                             if !brewCandidates.isEmpty {
                                 OmniActionButton(
-                                    title: isUpgrading ? "升级中…" : "一键升级 Brew (\(brewCandidates.count))",
+                                    title: isUpgrading ? OmniL10n.loc("升级中…") : OmniL10n.locf("一键升级 Brew (%@)", "\(brewCandidates.count)"),
                                     systemImage: "bolt.fill",
                                     role: .secondary,
                                     height: 28
@@ -687,7 +688,7 @@ struct AppUpdaterView: View {
                             }
 
                             OmniActionButton(
-                                title: isScanning ? "扫描中…" : "扫描全部更新",
+                                title: isScanning ? OmniL10n.loc("扫描中…") : OmniL10n.loc("扫描全部更新"),
                                 systemImage: "arrow.clockwise",
                                 role: .primary,
                                 tint: Color(hex: "#10B981"),
@@ -707,7 +708,7 @@ struct AppUpdaterView: View {
                         Button {
                             filter = mode
                         } label: {
-                            Text(mode.rawValue)
+                            Text(mode.localizedTitle)
                                 .font(.system(size: 11.5, weight: active ? .semibold : .medium))
                                 .padding(.horizontal, 12)
                                 .frame(height: 26)
@@ -720,7 +721,7 @@ struct AppUpdaterView: View {
                     Spacer()
 
                     if !upgradeLog.isEmpty {
-                        OmniPillToggle(title: showLog ? "隐藏升级日志" : "查看升级日志", isOn: $showLog, systemImage: "terminal")
+                        OmniPillToggle(title: showLog ? OmniL10n.loc("隐藏升级日志") : OmniL10n.loc("查看升级日志"), isOn: $showLog, systemImage: "terminal")
                     }
                 }
 
@@ -737,16 +738,16 @@ struct AppUpdaterView: View {
                 }
 
                 if showLog && !upgradeLog.isEmpty {
-                    OmniCodeViewer(title: "Homebrew 升级执行输出", text: upgradeLog, language: .plain)
+                    OmniCodeViewer(title: OmniL10n.loc("Homebrew 升级执行输出"), text: upgradeLog, language: .plain)
                         .frame(height: 200)
                 }
 
                 if !hasScanned && !isScanning {
                     OmniEmptyState(
                         icon: "arrow.down.circle",
-                        title: "准备检查本机软件与包更新",
-                        subtitle: "点击「扫描全部更新」即可检测 Homebrew 过期包与本机桌面应用新版",
-                        actionTitle: "立即扫描"
+                        title: OmniL10n.loc("准备检查本机软件与包更新"),
+                        subtitle: OmniL10n.loc("点击「扫描全部更新」即可检测 Homebrew 过期包与本机桌面应用新版"),
+                        actionTitle: OmniL10n.loc("立即扫描")
                     ) {
                         scanUpdates()
                     }
@@ -754,7 +755,7 @@ struct AppUpdaterView: View {
                     OmniCard(padding: 32) {
                         HStack(spacing: 12) {
                             ProgressView()
-                            Text("正在检测 Homebrew 包与 Sparkle 应用 Appcast 更新源…")
+                            Text(OmniL10n.loc("正在检测 Homebrew 包与 Sparkle 应用 Appcast 更新源…"))
                                 .font(.system(size: 13))
                                 .foregroundStyle(.secondary)
                         }
@@ -763,8 +764,8 @@ struct AppUpdaterView: View {
                 } else if filteredCandidates.isEmpty {
                     OmniEmptyState(
                         icon: "checkmark.seal.fill",
-                        title: "当前分类下所有软件均已最新",
-                        subtitle: "如刚安装或升级过软件，可再次点击右上角重新扫描"
+                        title: OmniL10n.loc("当前分类下所有软件均已最新"),
+                        subtitle: OmniL10n.loc("如刚安装或升级过软件，可再次点击右上角重新扫描")
                     )
                 } else {
                     VStack(spacing: 8) {
@@ -820,13 +821,13 @@ struct AppUpdaterView: View {
 
                 if item.source == .brewFormula || item.source == .brewCask, let token = item.upgradeToken {
                     let cmd = item.source == .brewCask ? "brew upgrade --cask \(token)" : "brew upgrade \(token)"
-                    CopyActionButton(title: "命令", valueToCopy: cmd, compact: true)
-                    OmniActionButton(title: "升级", systemImage: "arrow.down.circle.fill", role: .primary, height: 26) {
+                    CopyActionButton(title: OmniL10n.loc("命令"), valueToCopy: cmd, compact: true)
+                    OmniActionButton(title: OmniL10n.loc("升级"), systemImage: "arrow.down.circle.fill", role: .primary, height: 26) {
                         upgradeSingleBrew(item)
                     }
                     .disabled(isUpgrading)
                 } else if let dl = item.downloadURL ?? item.homepageURL, let url = URL(string: dl) {
-                    OmniActionButton(title: "下载/详情", systemImage: "safari", role: .primary, height: 26) {
+                    OmniActionButton(title: OmniL10n.loc("下载/详情"), systemImage: "safari", role: .primary, height: 26) {
                         NSWorkspace.shared.open(url)
                     }
                 }
@@ -860,7 +861,7 @@ struct AppUpdaterView: View {
 
     private func upgradeAllBrew() {
         guard let brewPath = AppUpdaterEngine.findBrewExecutable() else { return }
-        runBrewUpgrade(brewPath: brewPath, arguments: ["upgrade"], label: "全部 Homebrew 包")
+        runBrewUpgrade(brewPath: brewPath, arguments: ["upgrade"], label: OmniL10n.loc("全部 Homebrew 包"))
     }
 
     private func runBrewUpgrade(brewPath: String, arguments: [String], label: String) {
@@ -885,13 +886,13 @@ struct AppUpdaterView: View {
                     p.waitUntilExit()
                     return String(data: data, encoding: .utf8) ?? ""
                 } catch {
-                    return "执行失败：\(error.localizedDescription)\n"
+                    return OmniL10n.locf("执行失败：%@\n", "\(error.localizedDescription)")
                 }
             }.value
 
             upgradeLog += output + "\n"
             isUpgrading = false
-            ToastHUDController.shared.show(message: "已完成「\(label)」升级", symbol: "checkmark.seal.fill", accent: .green)
+            ToastHUDController.shared.show(message: OmniL10n.locf("已完成「%@」升级", "\(label)"), symbol: "checkmark.seal.fill", accent: .green)
             scanUpdates()
         }
     }

@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Observation
 import SwiftUI
+import OmniKitCore
 
 private struct KeystrokeToken: Identifiable, Equatable {
     let id = UUID()
@@ -30,13 +31,13 @@ final class KeystrokeHUDController {
         if enabled {
             installMonitors()
             if showToast {
-                ToastHUDController.shared.show(message: "已开启屏幕按键回显 (KeyCastr)", symbol: "keyboard.badge.eye", accent: .cyan)
+                ToastHUDController.shared.show(message: OmniL10n.loc("已开启屏幕按键回显 (KeyCastr)"), symbol: "keyboard.badge.eye", accent: .cyan)
             }
         } else {
             removeMonitors()
             hidePanel()
             if showToast {
-                ToastHUDController.shared.show(message: "已关闭屏幕按键回显", symbol: "keyboard", accent: .secondary)
+                ToastHUDController.shared.show(message: OmniL10n.loc("已关闭屏幕按键回显"), symbol: "keyboard", accent: .secondary)
             }
         }
     }

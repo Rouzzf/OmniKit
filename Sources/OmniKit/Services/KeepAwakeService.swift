@@ -30,12 +30,12 @@ final class KeepAwakeService {
 
         var title: String {
             switch self {
-            case .indefinite: return "一直开启"
-            case .minutes15: return "15 分钟"
-            case .minutes30: return "30 分钟"
-            case .hour1: return "1 小时"
-            case .hours2: return "2 小时"
-            case .hours4: return "4 小时"
+            case .indefinite: return OmniL10n.loc("一直开启")
+            case .minutes15: return OmniL10n.loc("15 分钟")
+            case .minutes30: return OmniL10n.loc("30 分钟")
+            case .hour1: return OmniL10n.loc("1 小时")
+            case .hours2: return OmniL10n.loc("2 小时")
+            case .hours4: return OmniL10n.loc("4 小时")
             }
         }
 
@@ -88,14 +88,14 @@ final class KeepAwakeService {
             }
             if showToast {
                 ToastHUDController.shared.show(
-                    message: "防休眠已开启（\(preset.title)）",
+                    message: OmniL10n.locf("防休眠已开启（%@）", "\(preset.title)"),
                     symbol: "cup.and.saucer.fill",
                     accent: .orange
                 )
             }
         } else if showToast {
             ToastHUDController.shared.show(
-                message: "创建防休眠电源断言失败 (错误码 \(status))",
+                message: OmniL10n.locf("创建防休眠电源断言失败 (错误码 %@)", "\(status)"),
                 symbol: "exclamationmark.triangle.fill",
                 accent: .orange
             )
@@ -117,7 +117,7 @@ final class KeepAwakeService {
 
         if showToast && wasActive {
             ToastHUDController.shared.show(
-                message: "防休眠已关闭",
+                message: OmniL10n.loc("防休眠已关闭"),
                 symbol: "moon.zzz.fill",
                 accent: .secondary
             )

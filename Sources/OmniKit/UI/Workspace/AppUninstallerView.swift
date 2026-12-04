@@ -63,25 +63,25 @@ struct AppUninstallerView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 OmniSegmentedControl(
-                    options: [(.installed, "已安装应用"), (.orphans, "已卸载残留")],
+                    options: [(.installed, OmniL10n.loc("已安装应用")), (.orphans, OmniL10n.loc("已卸载残留"))],
                     selection: $mode
                 )
 
                 if mode == .installed {
-                    OmniBadge(text: "已安装 \(apps.count) 个应用", color: .secondary)
+                    OmniBadge(text: OmniL10n.locf("已安装 %@ 个应用", "\(apps.count)"), color: .secondary)
 
                     OmniSegmentedControl(
-                        options: [(false, "按名称"), (true, "按体积")],
+                        options: [(false, OmniL10n.loc("按名称")), (true, OmniL10n.loc("按体积"))],
                         selection: $sortBySize
                     )
 
                     Spacer()
-                    OmniActionButton(title: isScanningApps ? "扫描中…" : "重新扫描应用", systemImage: "arrow.clockwise", role: .secondary) {
+                    OmniActionButton(title: isScanningApps ? OmniL10n.loc("扫描中…") : OmniL10n.loc("重新扫描应用"), systemImage: "arrow.clockwise", role: .secondary) {
                         scanApps()
                     }
                     .disabled(isScanningApps)
                 } else {
-                    OmniBadge(text: "发现 \(orphanedLeftovers.count) 项孤立残留", color: .orange, showDot: !orphanedLeftovers.isEmpty)
+                    OmniBadge(text: OmniL10n.locf("发现 %@ 项孤立残留", "\(orphanedLeftovers.count)"), color: .orange, showDot: !orphanedLeftovers.isEmpty)
                     Spacer()
                     OmniActionButton(title: isScanningOrphans ? appState.t("扫描中…", "Scanning…") : appState.t("扫描孤立残留", "Scan Orphans"), systemImage: "magnifyingglass", role: .secondary) {
                         scanOrphans()
@@ -124,7 +124,7 @@ struct AppUninstallerView: View {
             }
         } message: { app in
             let selectedCount = associatedFiles.filter(\.isSelected).count
-            Text(appState.t("将先退出关联 LaunchAgent，再把「\(app.name)」及勾选的 \(selectedCount) 项关联文件移至废纸篓，共释放 \(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))。", "Quit linked LaunchAgents, then move \"\(app.name)\" and \(selectedCount) checked files to Trash (\(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes)))."))
+            Text(OmniL10n.locf("将先退出关联 LaunchAgent，再把「%@」及勾选的 %@ 项关联文件移至废纸篓，共释放 %@。", "\(app.name)", "\(selectedCount)", "\(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))"))
         }
         .alert(appState.t("仅重置应用配置与缓存？", "Reset App Data Only?"), isPresented: $showResetConfirmAlert, presenting: selectedApp) { app in
             Button(appState.t("取消", "Cancel"), role: .cancel) {}
@@ -133,7 +133,7 @@ struct AppUninstallerView: View {
             }
         } message: { app in
             let selectedCount = associatedFiles.filter(\.isSelected).count
-            Text(appState.t("保留「\(app.name).app」本体，仅将勾选的 \(selectedCount) 项偏好、缓存与沙盒数据移入废纸篓（释放 \(SystemMetricsFormatter.formatBytes(totalSelectedLeftoversBytes))）。", "Keep \"\(app.name).app\" and move \(selectedCount) selected preferences/caches to Trash (\(SystemMetricsFormatter.formatBytes(totalSelectedLeftoversBytes)))."))
+            Text(OmniL10n.locf("保留「%@.app」本体，仅将勾选的 %@ 项偏好、缓存与沙盒数据移入废纸篓（释放 %@）。", "\(app.name)", "\(selectedCount)", "\(SystemMetricsFormatter.formatBytes(totalSelectedLeftoversBytes))"))
         }
         .alert(appState.t("确认清理已卸载软件残留？", "Clean Orphaned Leftovers?"), isPresented: $showOrphanConfirmAlert) {
             Button(appState.t("取消", "Cancel"), role: .cancel) {}
@@ -142,7 +142,7 @@ struct AppUninstallerView: View {
             }
         } message: {
             let count = orphanedLeftovers.filter(\.isSelected).count
-            Text(appState.t("将把勾选的 \(count) 项孤立残留文件移至废纸篓，共释放 \(SystemMetricsFormatter.formatBytes(totalSelectedOrphanBytes))。", "Move \(count) orphaned files to Trash (\(SystemMetricsFormatter.formatBytes(totalSelectedOrphanBytes)))."))
+            Text(OmniL10n.locf("将把勾选的 %@ 项孤立残留文件移至废纸篓，共释放 %@。", "\(count)", "\(SystemMetricsFormatter.formatBytes(totalSelectedOrphanBytes))"))
         }
         .alert(appState.t("需要管理员权限移除系统级文件", "Admin Required for /Library Files"), isPresented: $showAdminPrompt) {
             Button(appState.t("跳过系统目录", "Skip"), role: .cancel) {
@@ -155,7 +155,7 @@ struct AppUninstallerView: View {
                     let ok = await AppUninstallerEngine.removePrivilegedPaths(paths)
                     ToastHUDController.shared.show(
                         message: ok
-                            ? appState.t("已彻底移除 \(paths.count) 项系统级残留", "Removed \(paths.count) system leftovers")
+                            ? OmniL10n.locf("已彻底移除 %@ 项系统级残留", "\(paths.count)")
                             : appState.t("未获取管理员授权，已跳过系统级目录", "Authorization denied; skipped system paths"),
                         symbol: ok ? "checkmark.shield.fill" : "exclamationmark.triangle",
                         accent: ok ? .green : .orange
@@ -166,7 +166,7 @@ struct AppUninstallerView: View {
                 }
             }
         } message: {
-            Text(appState.t("有 \(pendingPrivilegedPaths.count) 项位于 /Library 系统目录下，需要 macOS 管理员授权才能删除。", "\(pendingPrivilegedPaths.count) items reside under /Library and require administrator authorization."))
+            Text(OmniL10n.locf("有 %@ 项位于 /Library 系统目录下，需要 macOS 管理员授权才能删除。", "\(pendingPrivilegedPaths.count)"))
         }
     }
 
@@ -181,13 +181,13 @@ struct AppUninstallerView: View {
                 if isScanningApps && apps.isEmpty {
                     VStack(spacing: 10) {
                         ProgressView()
-                        Text("正在扫描已安装应用…")
+                        Text(OmniL10n.loc("正在扫描已安装应用…"))
                             .font(OmniFont.secondary)
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if filteredApps.isEmpty {
-                    OmniEmptyState(icon: "app.dashed", title: "未找到匹配的应用", subtitle: "尝试清除搜索关键词或重新扫描")
+                    OmniEmptyState(icon: "app.dashed", title: OmniL10n.loc("未找到匹配的应用"), subtitle: OmniL10n.loc("尝试清除搜索关键词或重新扫描"))
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 3) {
@@ -224,14 +224,14 @@ struct AppUninstallerView: View {
                                         .font(.system(size: 17, weight: .bold))
                                     OmniBadge(text: "v\(app.version)", color: .secondary)
                                     if runningInstance(for: app) != nil {
-                                        OmniBadge(text: "运行中", color: .green, showDot: true)
+                                        OmniBadge(text: OmniL10n.loc("运行中"), color: .green, showDot: true)
                                     }
                                 }
                                 Text(app.bundleIdentifier ?? app.appURL.path)
                                     .font(.system(size: 11.5, design: .monospaced))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
-                                Text("应用本体：\(SystemMetricsFormatter.formatBytes(app.bundleSizeBytes)) · 预计共释放 \(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))")
+                                Text(OmniL10n.locf("应用本体：%@ · 预计共释放 %@", "\(SystemMetricsFormatter.formatBytes(app.bundleSizeBytes))", "\(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))"))
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(.red)
                                     .monospacedDigit()
@@ -240,7 +240,7 @@ struct AppUninstallerView: View {
                             Spacer()
 
                             if let running = runningInstance(for: app) {
-                                OmniActionButton(title: "退出进程", systemImage: "power", role: .destructive, height: 26) {
+                                OmniActionButton(title: OmniL10n.loc("退出进程"), systemImage: "power", role: .destructive, height: 26) {
                                     if !running.terminate() {
                                         _ = running.forceTerminate()
                                     }
@@ -249,29 +249,29 @@ struct AppUninstallerView: View {
                                         try? await Task.sleep(for: .milliseconds(350))
                                         runningRefreshToken &+= 1
                                     }
-                                    ToastHUDController.shared.show(message: "已请求退出 \(app.name)", symbol: "power", accent: .orange)
+                                    ToastHUDController.shared.show(message: OmniL10n.locf("已请求退出 %@", "\(app.name)"), symbol: "power", accent: .orange)
                                 }
                             }
 
-                            OmniActionButton(title: "在访达显示", systemImage: "folder", role: .secondary, height: 26) {
+                            OmniActionButton(title: OmniL10n.loc("在访达显示"), systemImage: "folder", role: .secondary, height: 26) {
                                 NSWorkspace.shared.activateFileViewerSelecting([app.appURL])
                             }
                         }
                     }
 
                     HStack {
-                        Text("深度扫描关联文件（16 个用户目录 + 隐藏配置 + 系统 /Library：\(associatedFiles.count) 项）")
+                        Text(OmniL10n.locf("深度扫描关联文件（16 个用户目录 + 隐藏配置 + 系统 /Library：%@ 项）", "\(associatedFiles.count)"))
                             .font(.system(size: 13, weight: .semibold))
                         Spacer()
                         if !associatedFiles.isEmpty {
-                            Button("全选") {
+                            Button(OmniL10n.loc("全选")) {
                                 for i in associatedFiles.indices { associatedFiles[i].isSelected = true }
                             }
                             .buttonStyle(.plain)
                             .font(.system(size: 11.5))
                             .foregroundStyle(Color.accentColor)
 
-                            Button("全不选") {
+                            Button(OmniL10n.loc("全不选")) {
                                 for i in associatedFiles.indices { associatedFiles[i].isSelected = false }
                             }
                             .buttonStyle(.plain)
@@ -283,7 +283,7 @@ struct AppUninstallerView: View {
                     if isScanningFiles {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("正在深度检索 ~/Library、~/.config 与 /Library 关联残留…")
+                            Text(OmniL10n.loc("正在深度检索 ~/Library、~/.config 与 /Library 关联残留…"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                         }
@@ -291,8 +291,8 @@ struct AppUninstallerView: View {
                     } else if associatedFiles.isEmpty {
                         OmniEmptyState(
                             icon: "checkmark.seal",
-                            title: "未发现关联残留文件",
-                            subtitle: "可直接将应用本体移至废纸篓"
+                            title: OmniL10n.loc("未发现关联残留文件"),
+                            subtitle: OmniL10n.loc("可直接将应用本体移至废纸篓")
                         )
                     } else {
                         ScrollView {
@@ -311,7 +311,7 @@ struct AppUninstallerView: View {
                                                         .lineLimit(1)
                                                     OmniBadge(text: file.category, color: .blue)
                                                     if file.requiresAdmin {
-                                                        OmniBadge(text: "需管理员", color: .orange)
+                                                        OmniBadge(text: OmniL10n.loc("需管理员"), color: .orange)
                                                     }
                                                 }
                                                 Text(file.url.path)
@@ -335,7 +335,7 @@ struct AppUninstallerView: View {
                                                     .font(.system(size: 11.5))
                                             }
                                             .buttonStyle(.plain)
-                                            .help("在访达中查看")
+                                            .help(OmniL10n.loc("在访达中查看"))
                                         }
                                     }
                                 }
@@ -346,7 +346,7 @@ struct AppUninstallerView: View {
                     HStack(spacing: 10) {
                         if !associatedFiles.isEmpty {
                             OmniActionButton(
-                                title: "仅重置数据（保留应用）",
+                                title: OmniL10n.loc("仅重置数据（保留应用）"),
                                 systemImage: "arrow.counterclockwise",
                                 role: .secondary
                             ) {
@@ -356,7 +356,7 @@ struct AppUninstallerView: View {
                         }
                         Spacer()
                         OmniActionButton(
-                            title: "移至废纸篓彻底卸载（释放 \(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))）",
+                            title: OmniL10n.locf("移至废纸篓彻底卸载（释放 %@）", "\(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))"),
                             systemImage: "trash.fill",
                             role: .destructive
                         ) {
@@ -367,7 +367,7 @@ struct AppUninstallerView: View {
                 .padding(16)
                 .frame(minWidth: 380)
             } else {
-                OmniEmptyState(icon: "trash.square", title: "选择要卸载的应用", subtitle: "从左侧列表选择任意软件即可自动深度扫描全部残留")
+                OmniEmptyState(icon: "trash.square", title: OmniL10n.loc("选择要卸载的应用"), subtitle: OmniL10n.loc("从左侧列表选择任意软件即可自动深度扫描全部残留"))
             }
         }
     }
@@ -377,7 +377,7 @@ struct AppUninstallerView: View {
             if isScanningOrphans {
                 VStack(spacing: 10) {
                     ProgressView()
-                    Text("正在交叉比对已安装应用与 ~/Library，定位“已删 App 但还在占用磁盘”的孤立目录…")
+                    Text(OmniL10n.loc("正在交叉比对已安装应用与 ~/Library，定位“已删 App 但还在占用磁盘”的孤立目录…"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                 }
@@ -385,24 +385,24 @@ struct AppUninstallerView: View {
             } else if orphanedLeftovers.isEmpty {
                 OmniEmptyState(
                     icon: "checkmark.shield",
-                    title: "未发现孤立残留目录",
-                    subtitle: "已卸载应用在 ~/Library 中的残留目录很干净"
+                    title: OmniL10n.loc("未发现孤立残留目录"),
+                    subtitle: OmniL10n.loc("已卸载应用在 ~/Library 中的残留目录很干净")
                 )
             } else {
                 VStack(spacing: 12) {
                     OmniCard(padding: 12) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("已勾选释放空间：\(SystemMetricsFormatter.formatBytes(totalSelectedOrphanBytes))")
+                                Text(OmniL10n.locf("已勾选释放空间：%@", "\(SystemMetricsFormatter.formatBytes(totalSelectedOrphanBytes))"))
                                     .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(.orange)
                                     .monospacedDigit()
-                                Text("以下目录未匹配当前已安装 App（已排除 Apple 与常见共享框架目录），默认不勾选，请确认后清理")
+                                Text(OmniL10n.loc("以下目录未匹配当前已安装 App（已排除 Apple 与常见共享框架目录），默认不勾选，请确认后清理"))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            OmniActionButton(title: "清理选中残留", systemImage: "trash.fill", role: .destructive) {
+                            OmniActionButton(title: OmniL10n.loc("清理选中残留"), systemImage: "trash.fill", role: .destructive) {
                                 showOrphanConfirmAlert = true
                             }
                             .disabled(orphanedLeftovers.allSatisfy { !$0.isSelected })
@@ -446,7 +446,7 @@ struct AppUninstallerView: View {
                                                 .font(.system(size: 11.5))
                                         }
                                         .buttonStyle(.plain)
-                                        .help("在访达中查看")
+                                        .help(OmniL10n.loc("在访达中查看"))
                                     }
                                 }
                             }
@@ -535,7 +535,7 @@ struct AppUninstallerView: View {
                 let privileged = result.failedPaths.filter { $0.hasPrefix("/Library/") }
                 if result.failedPaths.isEmpty {
                     ToastHUDController.shared.show(
-                        message: "已彻底卸载 \(app.name)，释放 \(SystemMetricsFormatter.formatBytes(result.freedBytes))",
+                        message: OmniL10n.locf("已彻底卸载 %@，释放 %@", "\(app.name)", "\(SystemMetricsFormatter.formatBytes(result.freedBytes))"),
                         symbol: "trash.fill",
                         accent: .green
                     )
@@ -544,7 +544,7 @@ struct AppUninstallerView: View {
                     self.showAdminPrompt = true
                 } else {
                     ToastHUDController.shared.show(
-                        message: "已移入废纸篓 \(result.trashedCount) 项，\(result.failedPaths.count) 项被占用跳过",
+                        message: OmniL10n.locf("已移入废纸篓 %@ 项，%@ 项被占用跳过", "\(result.trashedCount)", "\(result.failedPaths.count)"),
                         symbol: "exclamationmark.triangle.fill",
                         accent: .orange
                     )
@@ -562,13 +562,13 @@ struct AppUninstallerView: View {
             Task { @MainActor in
                 if result.failedPaths.isEmpty {
                     ToastHUDController.shared.show(
-                        message: "已重置 \(app.name) 数据（清理 \(result.trashedCount) 项，释放 \(SystemMetricsFormatter.formatBytes(result.freedBytes))）",
+                        message: OmniL10n.locf("已重置 %@ 数据（清理 %@ 项，释放 %@）", "\(app.name)", "\(result.trashedCount)", "\(SystemMetricsFormatter.formatBytes(result.freedBytes))"),
                         symbol: "arrow.counterclockwise",
                         accent: .green
                     )
                 } else {
                     ToastHUDController.shared.show(
-                        message: "已清理 \(result.trashedCount) 项（释放 \(SystemMetricsFormatter.formatBytes(result.freedBytes))），\(result.failedPaths.count) 项失败或受保护",
+                        message: OmniL10n.locf("已清理 %@ 项（释放 %@），%@ 项失败或受保护", "\(result.trashedCount)", "\(SystemMetricsFormatter.formatBytes(result.freedBytes))", "\(result.failedPaths.count)"),
                         symbol: "exclamationmark.triangle.fill",
                         accent: .orange
                     )
@@ -585,13 +585,13 @@ struct AppUninstallerView: View {
             Task { @MainActor in
                 if res.failedPaths.isEmpty {
                     ToastHUDController.shared.show(
-                        message: "已清理 \(res.trashedCount) 项孤立残留，释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))",
+                        message: OmniL10n.locf("已清理 %@ 项孤立残留，释放 %@", "\(res.trashedCount)", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))"),
                         symbol: "sparkles",
                         accent: .green
                     )
                 } else {
                     ToastHUDController.shared.show(
-                        message: "已清理 \(res.trashedCount) 项（释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))），\(res.failedPaths.count) 项失败",
+                        message: OmniL10n.locf("已清理 %@ 项（释放 %@），%@ 项失败", "\(res.trashedCount)", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))", "\(res.failedPaths.count)"),
                         symbol: "exclamationmark.triangle.fill",
                         accent: .orange
                     )
@@ -625,7 +625,7 @@ private struct AppListRow: View {
 
             Spacer()
 
-            Text(app.bundleSizeBytes > 0 ? SystemMetricsFormatter.formatBytes(app.bundleSizeBytes) : "计算中…")
+            Text(app.bundleSizeBytes > 0 ? SystemMetricsFormatter.formatBytes(app.bundleSizeBytes) : OmniL10n.loc("计算中…"))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()

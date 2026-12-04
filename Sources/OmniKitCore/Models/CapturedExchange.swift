@@ -117,7 +117,7 @@ public struct CapturedExchange: Identifiable, Codable, Sendable, Equatable {
     private static func prettyPrintBody(_ data: Data) -> String {
         guard !data.isEmpty else { return "" }
         guard let raw = String(data: data, encoding: .utf8) else {
-            return "<二进制数据 · \(data.count) 字节>"
+            return OmniL10n.locf("<二进制数据 · %@ 字节>", "\(data.count)")
         }
         if let formatted = try? DevToolsEngine.formatJSON(raw, indentSpaces: 2, sortedKeys: true) {
             return formatted

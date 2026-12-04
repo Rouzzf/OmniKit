@@ -26,7 +26,7 @@ final class ShortcutCheatsheetController: NSObject {
         let targetApp = appState.windowManager.lastExternalApplication
             ?? NSWorkspace.shared.frontmostApplication
         let pid = targetApp?.processIdentifier ?? ProcessInfo.processInfo.processIdentifier
-        let appName = targetApp?.localizedName ?? "当前应用"
+        let appName = targetApp?.localizedName ?? OmniL10n.loc("当前应用")
 
         model.appName = appName
         model.appIcon = targetApp?.icon
@@ -124,9 +124,9 @@ private struct ShortcutCheatsheetHUDView: View {
                 if let icon = model.appIcon {
                     Image(nsImage: icon).resizable().frame(width: 24, height: 24)
                 }
-                Text("\(model.appName) 快捷键速查")
+                Text(OmniL10n.locf("%@ 快捷键速查", "\(model.appName)"))
                     .font(.system(size: 14, weight: .semibold))
-                OmniSearchField(placeholder: "过滤菜单快捷键名或按键… (Esc 关闭)", text: $model.query)
+                OmniSearchField(placeholder: OmniL10n.loc("过滤菜单快捷键名或按键… (Esc 关闭)"), text: $model.query)
                 Button {
                     onClose()
                 } label: {
@@ -143,14 +143,14 @@ private struct ShortcutCheatsheetHUDView: View {
             if !model.hasAccessibility {
                 OmniEmptyState(
                     icon: "hand.raised.fill",
-                    title: "需要「辅助功能」权限以读取应用菜单快捷键",
-                    subtitle: "授权后可在任意软件中按下快捷键实时速查完整菜单键位"
+                    title: OmniL10n.loc("需要「辅助功能」权限以读取应用菜单快捷键"),
+                    subtitle: OmniL10n.loc("授权后可在任意软件中按下快捷键实时速查完整菜单键位")
                 )
             } else if model.filteredGroups.isEmpty {
                 OmniEmptyState(
                     icon: "command",
-                    title: "未读取到匹配的菜单快捷键",
-                    subtitle: "部分跨平台自绘界面软件可能不暴露标准 macOS AX 菜单树"
+                    title: OmniL10n.loc("未读取到匹配的菜单快捷键"),
+                    subtitle: OmniL10n.loc("部分跨平台自绘界面软件可能不暴露标准 macOS AX 菜单树")
                 )
             } else {
                 ScrollView {

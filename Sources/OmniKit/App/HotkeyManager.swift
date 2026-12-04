@@ -132,6 +132,7 @@ enum HotkeyAction: UInt32, CaseIterable {
     case screenRecorder = 25
     case toggleKeystrokeHUD = 26
     case miniCalendar = 27
+    case aiAssistant = 28
 
     var requiredModule: ModuleID? {
         switch self {
@@ -149,6 +150,7 @@ enum HotkeyAction: UInt32, CaseIterable {
         case .scratchpad: return .scratchpad
         case .focusTimer: return .focusTimer
         case .miniCalendar: return .miniCalendar
+        case .aiAssistant: return .aiAssistant
         case .windowLeftHalf, .windowRightHalf, .windowTopHalf, .windowBottomHalf, .windowMaximize, .windowCenter:
             return .windowManager
         }
@@ -196,6 +198,8 @@ enum HotkeyAction: UInt32, CaseIterable {
             return HotkeyCombo(keyCode: UInt32(kVK_ANSI_K), carbonModifiers: UInt32(optionKey))
         case .miniCalendar:
             return HotkeyCombo(keyCode: UInt32(kVK_ANSI_C), carbonModifiers: UInt32(optionKey | cmdKey))
+        case .aiAssistant:
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_I), carbonModifiers: UInt32(cmdKey | shiftKey))
         case .windowLeftHalf:
             return HotkeyCombo(keyCode: UInt32(kVK_LeftArrow), carbonModifiers: UInt32(controlKey | optionKey))
         case .windowRightHalf:
@@ -213,32 +217,33 @@ enum HotkeyAction: UInt32, CaseIterable {
 
     var title: String {
         switch self {
-        case .commandPalette: return "打开命令面板"
-        case .screenshotInteractive: return "区域截图与标注"
-        case .screenshotOCR: return "截屏文字识别 (OCR)"
-        case .clipboardPicker: return "剪贴板快速拾取"
-        case .colorPicker: return "屏幕取色"
-        case .dropShelf: return "文件拖拽中转站"
-        case .trafficMonitor: return "打开流量监控"
-        case .packetCapture: return "打开简易抓包"
-        case .windowLeftHalf: return "窗口左半屏"
-        case .windowRightHalf: return "窗口右半屏"
-        case .windowTopHalf: return "窗口上半屏"
-        case .windowBottomHalf: return "窗口下半屏"
-        case .windowMaximize: return "窗口最大化"
-        case .windowCenter: return "窗口居中"
-        case .translateSelection: return "划词翻译"
-        case .screenshotTranslate: return "一步截图直译"
-        case .rightClickMenu: return "访达超级右键菜单"
-        case .tunnelManager: return "打开内网穿透 & 隧道"
-        case .scratchpad: return "悬浮灵感便签"
-        case .focusTimer: return "番茄专注计时器"
-        case .screenRuler: return "屏幕像素标尺"
-        case .windowSwitcher: return "窗口级切换器 (AltTab)"
-        case .shortcutCheatsheet: return "当前 App 快捷键速查"
-        case .screenRecorder: return "区域录屏面板 (GIF / MP4)"
-        case .toggleKeystrokeHUD: return "屏幕按键回显开关 (KeyCastr)"
-        case .miniCalendar: return "极简日历 & 会议提醒"
+        case .commandPalette: return OmniL10n.loc("打开命令面板")
+        case .screenshotInteractive: return OmniL10n.loc("区域截图与标注")
+        case .screenshotOCR: return OmniL10n.loc("截屏文字识别 (OCR)")
+        case .clipboardPicker: return OmniL10n.loc("剪贴板快速拾取")
+        case .colorPicker: return OmniL10n.loc("屏幕取色")
+        case .dropShelf: return OmniL10n.loc("文件拖拽中转站")
+        case .trafficMonitor: return OmniL10n.loc("打开流量监控")
+        case .packetCapture: return OmniL10n.loc("打开简易抓包")
+        case .windowLeftHalf: return OmniL10n.loc("窗口左半屏")
+        case .windowRightHalf: return OmniL10n.loc("窗口右半屏")
+        case .windowTopHalf: return OmniL10n.loc("窗口上半屏")
+        case .windowBottomHalf: return OmniL10n.loc("窗口下半屏")
+        case .windowMaximize: return OmniL10n.loc("窗口最大化")
+        case .windowCenter: return OmniL10n.loc("窗口居中")
+        case .translateSelection: return OmniL10n.loc("划词翻译")
+        case .screenshotTranslate: return OmniL10n.loc("一步截图直译")
+        case .rightClickMenu: return OmniL10n.loc("访达超级右键菜单")
+        case .tunnelManager: return OmniL10n.loc("打开内网穿透 & 隧道")
+        case .scratchpad: return OmniL10n.loc("悬浮灵感便签")
+        case .focusTimer: return OmniL10n.loc("番茄专注计时器")
+        case .screenRuler: return OmniL10n.loc("屏幕像素标尺")
+        case .windowSwitcher: return OmniL10n.loc("窗口级切换器 (AltTab)")
+        case .shortcutCheatsheet: return OmniL10n.loc("当前 App 快捷键速查")
+        case .screenRecorder: return OmniL10n.loc("区域录屏面板 (GIF / MP4)")
+        case .toggleKeystrokeHUD: return OmniL10n.loc("屏幕按键回显开关 (KeyCastr)")
+        case .miniCalendar: return OmniL10n.loc("极简日历 & 会议提醒")
+        case .aiAssistant: return OmniL10n.loc("AI 智能助手")
         }
     }
 }
@@ -303,7 +308,7 @@ final class HotkeyManager {
             if isDisabled(other) { continue }
             if let mod = other.requiredModule, !isModuleEnabled(mod) { continue }
             if self.combo(for: other) == combo {
-                return "快捷键 \(combo.displayLabel) 已被「\(other.title)」占用"
+                return OmniL10n.locf("快捷键 %@ 已被「%@」占用", "\(combo.displayLabel)", "\(other.title)")
             }
         }
 
@@ -319,7 +324,7 @@ final class HotkeyManager {
                 customOverrides.removeValue(forKey: action.rawValue)
             }
             _ = syncRegistrations(isModuleEnabled: isModuleEnabled)
-            return "快捷键 \(combo.displayLabel) 已被系统或其他应用占用，注册失败"
+            return OmniL10n.locf("快捷键 %@ 已被系统或其他应用占用，注册失败", "\(combo.displayLabel)")
         }
 
         saveOverrides()

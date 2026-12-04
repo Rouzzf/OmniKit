@@ -77,7 +77,7 @@ struct MiniCalendarView: View {
                 // Weekday headers
                 let weekdayLabels = OmniL10n.resolvedLanguage(for: appState.appLanguage) == .en
                     ? ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
-                    : ["一", "二", "三", "四", "五", "六", "日"]
+                    : [OmniL10n.loc("一"), OmniL10n.loc("二"), OmniL10n.loc("三"), OmniL10n.loc("四"), OmniL10n.loc("五"), OmniL10n.loc("六"), OmniL10n.loc("日")]
                 HStack(spacing: 4) {
                     Text(appState.t("周", "Wk"))
                         .font(.system(size: 10.5, weight: .semibold))
@@ -296,14 +296,14 @@ struct MiniCalendarView: View {
                 return df.string(from: d)
             }
         }
-        return "\(String(displayedYear))年 \(displayedMonth)月"
+        return OmniL10n.locf("%@年 %@月", "\(String(displayedYear))", "\(displayedMonth)")
     }
 
     private var selectedDateTitle: String {
         let isEn = OmniL10n.resolvedLanguage(for: appState.appLanguage) == .en
         let df = DateFormatter()
         df.locale = Locale(identifier: isEn ? "en_US" : "zh_CN")
-        df.dateFormat = isEn ? "EEEE, MMM d" : "M月d日 EEEE"
+        df.dateFormat = isEn ? "EEEE, MMM d" : OmniL10n.loc("M月d日 EEEE")
         return df.string(from: selectedDate)
     }
 

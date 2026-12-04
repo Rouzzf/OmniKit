@@ -17,25 +17,25 @@ public final class SnippetStore {
 
     public static let defaultSnippets: [SnippetItem] = [
         SnippetItem(
-            title: "Git 撤销最近一次提交 (保留改动)",
+            title: OmniL10n.loc("Git 撤销最近一次提交 (保留改动)"),
             keyword: "git-undo",
             category: "Git",
             content: "git reset --soft HEAD~1"
         ),
         SnippetItem(
-            title: "Git 清理已合并本地分支",
+            title: OmniL10n.loc("Git 清理已合并本地分支"),
             keyword: "git-clean",
             category: "Git",
             content: "git branch --merged | egrep -v \"(^\\*|main|master|dev)\" | xargs git branch -d"
         ),
         SnippetItem(
-            title: "Docker 清理悬空镜像与容器",
+            title: OmniL10n.loc("Docker 清理悬空镜像与容器"),
             keyword: "docker-prune",
             category: "Docker",
             content: "docker system prune -af --volumes"
         ),
         SnippetItem(
-            title: "cURL 发送 JSON POST 请求",
+            title: OmniL10n.loc("cURL 发送 JSON POST 请求"),
             keyword: "curl-json",
             category: "HTTP",
             content: """
@@ -45,13 +45,13 @@ public final class SnippetStore {
             """
         ),
         SnippetItem(
-            title: "生成 Ed25519 SSH 密钥",
+            title: OmniL10n.loc("生成 Ed25519 SSH 密钥"),
             keyword: "ssh-keygen",
             category: "SSH",
             content: "ssh-keygen -t ed25519 -C \"dev@example.com\""
         ),
         SnippetItem(
-            title: "查找当前目录大于 100MB 的文件",
+            title: OmniL10n.loc("查找当前目录大于 100MB 的文件"),
             keyword: "find-large",
             category: "Shell",
             content: "find . -type f -size +100M -exec ls -lh {} +"

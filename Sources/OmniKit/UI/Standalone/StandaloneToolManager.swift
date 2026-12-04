@@ -55,62 +55,64 @@ enum StandaloneToolID: Hashable {
     case diskLens
     case privacyGuard
     case miniCalendar
+    case aiAssistant
     case settings(Int)
 
     var title: String {
         switch self {
-        case .devJSON: return "JSON 格式化"
-        case .devEncoder: return "编码转换 (Base64 / URL / HTML / Unicode)"
-        case .devJWT: return "JWT 解码器"
-        case .devTimestamp: return "时间戳转换"
-        case .devGenerator: return "UUID / NanoID / 强密码"
-        case .devHash: return "Hash 摘要与 HMAC / 文件校验"
-        case .devRegex: return "正则表达式测试与替换"
-        case .devDiff: return "文本 Diff 对比"
-        case .devCron: return "Cron 表达式解析"
-        case .devNumberBase: return "进制转换 (2/8/10/16)"
-        case .devFormatConvert: return "格式转换 (JSON ↔ YAML ↔ Properties)"
-        case .devQRCode: return "二维码生成与离线识别"
-        case .devColorLab: return "调色板与色阶生成"
-        case .devTextInspector: return "文本统计与命名转换"
-        case .devSubnet: return "CIDR 子网计算器"
-        case .devChmod: return "Unix 权限计算器"
-        case .devSQL: return "SQL 格式化与压缩"
-        case .devMockData: return "测试假数据生成"
-        case .devJSONPath: return "JSONPath 查询提取"
-        case .devCertInspector: return "SSL / PEM 证书解析"
-        case .systemMonitor: return "系统监控"
-        case .trafficMonitor: return "流量监控与公网诊断"
-        case .packetCapture: return "简易抓包"
-        case .portManager: return "端口进程管理"
-        case .hostsManager: return "Hosts 配置切换"
-        case .clipboard: return "剪贴板历史"
-        case .windowManager: return "窗口分屏管理"
-        case .colorPicker: return "屏幕取色器"
-        case .keepAwake: return "防休眠咖啡"
-        case .imageOptimizer: return "图片压缩与转换"
-        case .snippets: return "常用代码片段"
-        case .appUninstaller: return "软件彻底卸载"
-        case .systemCleaner: return "系统缓存清理"
-        case .tunnelManager: return "内网穿透与 SSH 隧道"
-        case .translator: return "划词与截图翻译"
-        case .rightClickHelper: return "访达右键助手"
-        case .screenshotHub: return "截图贴图 & OCR"
-        case .focusTimer: return "番茄专注 & 计时器"
-        case .scratchpad: return "悬浮灵感便签"
-        case .appUpdater: return "应用与 Brew 更新"
-        case .apiClient: return "API 请求调试器"
-        case .pdfTools: return "PDF 工具箱"
-        case .batchRename: return "文件批量重命名"
-        case .lanShare: return "局域网扫码快传"
-        case .localServices: return "本地服务管理 (Brew / Docker)"
-        case .screenRecorder: return "区域录屏 (GIF / MP4)"
-        case .inputPeripherals: return "输入法 / 滚轮 / 缩写展开"
-        case .usbInspector: return "USB / 雷电线缆速率检测"
-        case .diskLens: return "磁盘空间透视分析"
-        case .privacyGuard: return "摄像头 / 麦克风隐私卫士"
-        case .miniCalendar: return "极简日历 & 会议提醒"
-        case .settings: return "OmniKit 设置"
+        case .devJSON: return OmniL10n.loc("JSON 格式化")
+        case .devEncoder: return OmniL10n.loc("编码转换 (Base64 / URL / HTML / Unicode)")
+        case .devJWT: return OmniL10n.loc("JWT 解码器")
+        case .devTimestamp: return OmniL10n.loc("时间戳转换")
+        case .devGenerator: return OmniL10n.loc("UUID / NanoID / 强密码")
+        case .devHash: return OmniL10n.loc("Hash 摘要与 HMAC / 文件校验")
+        case .devRegex: return OmniL10n.loc("正则表达式测试与替换")
+        case .devDiff: return OmniL10n.loc("文本 Diff 对比")
+        case .devCron: return OmniL10n.loc("Cron 表达式解析")
+        case .devNumberBase: return OmniL10n.loc("进制转换 (2/8/10/16)")
+        case .devFormatConvert: return OmniL10n.loc("格式转换 (JSON ↔ YAML ↔ Properties)")
+        case .devQRCode: return OmniL10n.loc("二维码生成与离线识别")
+        case .devColorLab: return OmniL10n.loc("调色板与色阶生成")
+        case .devTextInspector: return OmniL10n.loc("文本统计与命名转换")
+        case .devSubnet: return OmniL10n.loc("CIDR 子网计算器")
+        case .devChmod: return OmniL10n.loc("Unix 权限计算器")
+        case .devSQL: return OmniL10n.loc("SQL 格式化与压缩")
+        case .devMockData: return OmniL10n.loc("测试假数据生成")
+        case .devJSONPath: return OmniL10n.loc("JSONPath 查询提取")
+        case .devCertInspector: return OmniL10n.loc("SSL / PEM 证书解析")
+        case .systemMonitor: return OmniL10n.loc("系统监控")
+        case .trafficMonitor: return OmniL10n.loc("流量监控与公网诊断")
+        case .packetCapture: return OmniL10n.loc("简易抓包")
+        case .portManager: return OmniL10n.loc("端口进程管理")
+        case .hostsManager: return OmniL10n.loc("Hosts 配置切换")
+        case .clipboard: return OmniL10n.loc("剪贴板历史")
+        case .windowManager: return OmniL10n.loc("窗口分屏管理")
+        case .colorPicker: return OmniL10n.loc("屏幕取色器")
+        case .keepAwake: return OmniL10n.loc("防休眠咖啡")
+        case .imageOptimizer: return OmniL10n.loc("图片压缩与转换")
+        case .snippets: return OmniL10n.loc("常用代码片段")
+        case .appUninstaller: return OmniL10n.loc("软件彻底卸载")
+        case .systemCleaner: return OmniL10n.loc("系统缓存清理")
+        case .tunnelManager: return OmniL10n.loc("内网穿透与 SSH 隧道")
+        case .translator: return OmniL10n.loc("划词与截图翻译")
+        case .rightClickHelper: return OmniL10n.loc("访达右键助手")
+        case .screenshotHub: return OmniL10n.loc("截图贴图 & OCR")
+        case .focusTimer: return OmniL10n.loc("番茄专注 & 计时器")
+        case .scratchpad: return OmniL10n.loc("悬浮灵感便签")
+        case .appUpdater: return OmniL10n.loc("应用与 Brew 更新")
+        case .apiClient: return OmniL10n.loc("API 请求调试器")
+        case .pdfTools: return OmniL10n.loc("PDF 工具箱")
+        case .batchRename: return OmniL10n.loc("文件批量重命名")
+        case .lanShare: return OmniL10n.loc("局域网扫码快传")
+        case .localServices: return OmniL10n.loc("本地服务管理 (Brew / Docker)")
+        case .screenRecorder: return OmniL10n.loc("区域录屏 (GIF / MP4)")
+        case .inputPeripherals: return OmniL10n.loc("输入法 / 滚轮 / 缩写展开")
+        case .usbInspector: return OmniL10n.loc("USB / 雷电线缆速率检测")
+        case .diskLens: return OmniL10n.loc("磁盘空间透视分析")
+        case .privacyGuard: return OmniL10n.loc("摄像头 / 麦克风隐私卫士")
+        case .miniCalendar: return OmniL10n.loc("极简日历 & 会议提醒")
+        case .aiAssistant: return OmniL10n.loc("AI 智能助手")
+        case .settings: return OmniL10n.loc("OmniKit 设置")
         }
     }
 
@@ -167,6 +169,7 @@ enum StandaloneToolID: Hashable {
         case .diskLens: return "diskLens"
         case .privacyGuard: return "privacyGuard"
         case .miniCalendar: return "miniCalendar"
+        case .aiAssistant: return "aiAssistant"
         case .settings: return "settings"
         }
     }
@@ -224,6 +227,7 @@ enum StandaloneToolID: Hashable {
         case .diskLens: return "chart.pie.fill"
         case .privacyGuard: return "eye.trianglebadge.exclamationmark"
         case .miniCalendar: return "calendar.badge.clock"
+        case .aiAssistant: return "sparkles"
         case .settings: return "gearshape.fill"
         }
     }
@@ -264,6 +268,7 @@ enum StandaloneToolID: Hashable {
         case .diskLens: return Color(hex: "#F59E0B")
         case .privacyGuard: return Color(hex: "#EC4899")
         case .miniCalendar: return Color(hex: "#F43F5E")
+        case .aiAssistant: return Color(hex: "#A855F7")
         case .settings: return .gray
         }
     }
@@ -283,7 +288,7 @@ enum StandaloneToolID: Hashable {
         case .systemMonitor, .trafficMonitor, .packetCapture, .portManager, .hostsManager,
              .clipboard, .windowManager, .colorPicker, .keepAwake, .imageOptimizer, .snippets,
              .appUninstaller, .systemCleaner, .tunnelManager, .rightClickHelper, .screenshotHub,
-             .focusTimer, .scratchpad, .appUpdater, .pdfTools, .batchRename, .lanShare, .localServices, .screenRecorder, .inputPeripherals, .usbInspector, .diskLens, .privacyGuard, .miniCalendar, .settings:
+             .focusTimer, .scratchpad, .appUpdater, .pdfTools, .batchRename, .lanShare, .localServices, .screenRecorder, .inputPeripherals, .usbInspector, .diskLens, .privacyGuard, .miniCalendar, .aiAssistant, .settings:
             return true
         case .translator, .apiClient:
             return true
@@ -311,7 +316,7 @@ enum StandaloneToolID: Hashable {
             return NSSize(width: 900, height: 620)
         case .packetCapture, .trafficMonitor, .systemMonitor, .appUninstaller, .tunnelManager, .apiClient:
             return NSSize(width: 1020, height: 680)
-        case .systemCleaner, .hostsManager, .portManager, .clipboard, .snippets, .imageOptimizer, .colorPicker, .translator, .rightClickHelper, .appUpdater, .pdfTools, .batchRename, .lanShare, .localServices, .screenRecorder, .inputPeripherals, .usbInspector, .diskLens, .privacyGuard, .miniCalendar, .settings:
+        case .systemCleaner, .hostsManager, .portManager, .clipboard, .snippets, .imageOptimizer, .colorPicker, .translator, .rightClickHelper, .appUpdater, .pdfTools, .batchRename, .lanShare, .localServices, .screenRecorder, .inputPeripherals, .usbInspector, .diskLens, .privacyGuard, .miniCalendar, .aiAssistant, .settings:
             return NSSize(width: 880, height: 600)
         }
     }
@@ -351,6 +356,7 @@ enum StandaloneToolID: Hashable {
         case .diskLens: return .diskLens
         case .privacyGuard: return .privacyGuard
         case .miniCalendar: return .miniCalendar
+        case .aiAssistant: return .aiAssistant
         }
     }
 }
@@ -537,7 +543,7 @@ private final class StandaloneToolPanelController: NSObject, NSWindowDelegate {
             applyWindowLevelAndCollectionBehavior(to: window)
         }
         ToastHUDController.shared.show(
-            message: chromeState.isPinned ? "已置顶浮窗（切换应用不消失，始终位于最前）" : "已取消置顶",
+            message: chromeState.isPinned ? OmniL10n.loc("已置顶浮窗（切换应用不消失，始终位于最前）") : OmniL10n.loc("已取消置顶"),
             symbol: chromeState.isPinned ? "pin.fill" : "pin.slash",
             accent: chromeState.isPinned ? .orange : .secondary
         )
@@ -720,6 +726,8 @@ enum StandaloneToolBodyFactory {
             PrivacyGuardView(appState: appState)
         case .miniCalendar:
             MiniCalendarView(appState: appState)
+        case .aiAssistant:
+            AIAssistantView(appState: appState, initialInput: initialInput)
         case .settings:
             SettingsView(appState: appState)
         }
@@ -748,7 +756,7 @@ struct StandaloneToolChromeView<BodyContent: View>: View {
                         .foregroundStyle(tool.accentColor)
                 }
 
-                Text(OmniL10n.standaloneTitle(key: tool.autosaveKey, fallbackZh: tool.title, lang: appState.appLanguage))
+                Text(tool.title)
                     .font(.system(size: 13.5, weight: .semibold))
 
                 Spacer()
@@ -797,5 +805,7 @@ struct StandaloneToolChromeView<BodyContent: View>: View {
         }
         .ignoresSafeArea(.container, edges: .top)
         .preferredColorScheme(appState.appearanceMode.colorScheme)
+        .environment(\.omniLanguage, appState.appLanguage)
+        .id("lang-\(appState.appLanguage.rawValue)-\(appState.languageRevision)")
     }
 }

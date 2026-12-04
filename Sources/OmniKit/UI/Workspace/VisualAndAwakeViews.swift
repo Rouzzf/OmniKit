@@ -82,12 +82,12 @@ struct ScreenshotHubView: View {
 
                 OmniCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("贴图交互说明 (Snipaste 风格)")
+                        Text(OmniL10n.loc("贴图交互说明 (Snipaste 风格)"))
                             .font(.system(size: 13.5, weight: .semibold))
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("• 在悬浮贴图任意位置按住鼠标左键即可顺滑拖拽移动")
-                            Text("• 鼠标滚轮直接缩放贴图尺寸 (25%~300%)，右键菜单可调 100%/75%/50% 透明度与保存 PNG")
-                            Text("• 双击贴图、按 Esc 或 ⌘W 即可快速销毁")
+                            Text(OmniL10n.loc("• 在悬浮贴图任意位置按住鼠标左键即可顺滑拖拽移动"))
+                            Text(OmniL10n.loc("• 鼠标滚轮直接缩放贴图尺寸 (25%~300%)，右键菜单可调 100%/75%/50% 透明度与保存 PNG"))
+                            Text(OmniL10n.loc("• 双击贴图、按 Esc 或 ⌘W 即可快速销毁"))
                         }
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
@@ -119,7 +119,7 @@ struct ColorPickerView: View {
                     )
                     Spacer()
 
-                    OmniActionButton(title: "取色 (\(appState.hotkeyManager.displayLabel(for: .colorPicker)))", systemImage: "eyedropper.halffull", role: .primary, tint: .purple) {
+                    OmniActionButton(title: OmniL10n.locf("取色 (%@)", "\(appState.hotkeyManager.displayLabel(for: .colorPicker))"), systemImage: "eyedropper.halffull", role: .primary, tint: .purple) {
                         appState.triggerColorPicker()
                     }
                 }
@@ -130,9 +130,9 @@ struct ColorPickerView: View {
                             Image(systemName: "eyedropper")
                                 .font(.system(size: 32))
                                 .foregroundStyle(.secondary)
-                            Text("还没有取色记录")
+                            Text(OmniL10n.loc("还没有取色记录"))
                                 .font(.headline)
-                            Text("点击右上角按钮或按下 \(appState.hotkeyManager.displayLabel(for: .colorPicker)) 从屏幕任意位置拾取颜色")
+                            Text(OmniL10n.locf("点击右上角按钮或按下 %@ 从屏幕任意位置拾取颜色", "\(appState.hotkeyManager.displayLabel(for: .colorPicker))"))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.secondary)
                         }
@@ -152,7 +152,7 @@ struct ColorPickerView: View {
                                     )
 
                                 VStack(alignment: .leading, spacing: 8) {
-                                    Text("最新采样 \(latest.hexString)")
+                                    Text(OmniL10n.locf("最新采样 %@", "\(latest.hexString)"))
                                         .font(.system(size: 16, weight: .semibold, design: .monospaced))
 
                                     FlowLayout(spacing: 8) {
@@ -160,14 +160,14 @@ struct ColorPickerView: View {
                                         CopyActionButton(title: latest.rgbString, valueToCopy: latest.rgbString)
                                         CopyActionButton(title: latest.hslString, valueToCopy: latest.hslString)
                                         CopyActionButton(title: "SwiftUI", valueToCopy: latest.swiftUIString)
-                                        OmniActionButton(title: "打开色阶实验室", systemImage: "swatchpalette", role: .secondary, height: 26) {
+                                        OmniActionButton(title: OmniL10n.loc("打开色阶实验室"), systemImage: "swatchpalette", role: .secondary, height: 26) {
                                             appState.openStandaloneTool(.devColorLab, initialInput: latest.hexString)
                                         }
                                     }
 
                                     HStack(spacing: 14) {
-                                        Text(String(format: "白底对比度: %.2f:1", latest.contrastAgainstWhite))
-                                        Text(String(format: "黑底对比度: %.2f:1", latest.contrastAgainstBlack))
+                                        Text(String(format: OmniL10n.loc("白底对比度: %.2f:1"), latest.contrastAgainstWhite))
+                                        Text(String(format: OmniL10n.loc("黑底对比度: %.2f:1"), latest.contrastAgainstBlack))
                                     }
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(.secondary)
@@ -179,10 +179,10 @@ struct ColorPickerView: View {
                     }
 
                     HStack {
-                        Text("历史色板 (\(appState.colorPickerService.history.count))")
+                        Text(OmniL10n.locf("历史色板 (%@)", "\(appState.colorPickerService.history.count)"))
                             .font(.system(size: 13.5, weight: .semibold))
                         Spacer()
-                        Button("清空历史", role: .destructive) {
+                        Button(OmniL10n.loc("清空历史"), role: .destructive) {
                             showClearHistoryConfirm = true
                         }
                         .buttonStyle(.plain)
@@ -205,7 +205,7 @@ struct ColorPickerView: View {
                                         Spacer()
                                         Button {
                                             let val = appState.colorPickerService.formattedString(for: record, format: appState.colorPickerService.preferredFormat)
-                                            appState.clipboardService.copyPlainText(val, toastMessage: "已复制 \(val)")
+                                            appState.clipboardService.copyPlainText(val, toastMessage: OmniL10n.locf("已复制 %@", "\(val)"))
                                         } label: {
                                             Image(systemName: "doc.on.doc")
                                                 .font(.system(size: 12))
@@ -226,13 +226,13 @@ struct ColorPickerView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             appState.permissionManager.refresh()
         }
-        .alert("确认清空所有取色历史？", isPresented: $showClearHistoryConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("清空历史", role: .destructive) {
+        .alert(OmniL10n.loc("确认清空所有取色历史？"), isPresented: $showClearHistoryConfirm) {
+            Button(OmniL10n.loc("取消"), role: .cancel) {}
+            Button(OmniL10n.loc("清空历史"), role: .destructive) {
                 appState.colorPickerService.clearHistory()
             }
         } message: {
-            Text("历史采样色卡将全部清除。")
+            Text(OmniL10n.loc("历史采样色卡将全部清除。"))
         }
     }
 }
@@ -255,21 +255,21 @@ struct KeepAwakeView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(appState.keepAwake.isActive ? "系统防休眠运行中" : "防休眠当前未开启")
+                            Text(appState.keepAwake.isActive ? OmniL10n.loc("系统防休眠运行中") : OmniL10n.loc("防休眠当前未开启"))
                                 .font(.system(size: 18, weight: .semibold))
                             if appState.keepAwake.isActive {
                                 if let rem = appState.keepAwake.remainingSeconds {
-                                    Text("剩余倒计时：\(SystemMetricsFormatter.formatCountdown(rem))")
+                                    Text(OmniL10n.locf("剩余倒计时：%@", "\(SystemMetricsFormatter.formatCountdown(rem))"))
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(.orange)
                                         .monospacedDigit()
                                 } else {
-                                    Text("模式：一直开启，直到手动关闭或退出 OmniKit")
+                                    Text(OmniL10n.loc("模式：一直开启，直到手动关闭或退出 OmniKit"))
                                         .font(.system(size: 13))
                                         .foregroundStyle(.secondary)
                                 }
                             } else {
-                                Text("点击下方任意预设时长即可立即唤醒保持")
+                                Text(OmniL10n.loc("点击下方任意预设时长即可立即唤醒保持"))
                                     .font(.system(size: 13))
                                     .foregroundStyle(.secondary)
                             }
@@ -278,7 +278,7 @@ struct KeepAwakeView: View {
                         Spacer()
 
                         if appState.keepAwake.isActive {
-                            OmniActionButton(title: "停止防休眠", systemImage: "stop.circle", role: .destructive) {
+                            OmniActionButton(title: OmniL10n.loc("停止防休眠"), systemImage: "stop.circle", role: .destructive) {
                                 appState.keepAwake.deactivate(showToast: true)
                             }
                         }
@@ -287,7 +287,7 @@ struct KeepAwakeView: View {
 
                 OmniCard {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("选择持续时长")
+                        Text(OmniL10n.loc("选择持续时长"))
                             .font(.system(size: 13.5, weight: .semibold))
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 130, maximum: 180), spacing: 10)], spacing: 10) {
                             ForEach(KeepAwakeService.DurationPreset.allCases) { preset in

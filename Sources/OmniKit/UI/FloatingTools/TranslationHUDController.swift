@@ -18,7 +18,7 @@ private final class HUDMonitorBag {
 @MainActor
 private final class TranslationHUDState {
     var sourceText: String = ""
-    var sourceBadge: String = "划词"
+    var sourceBadge: String = OmniL10n.loc("划词")
     var result: TranslationResult?
     var isLoading: Bool = false
     var isPinned: Bool = false
@@ -59,22 +59,22 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
             guard let text = targetText, !text.isEmpty else {
                 appState.openStandaloneTool(.translator, initialInput: nil)
                 let msg = AXIsProcessTrusted()
-                    ? "未获取到选中文本，已打开完整翻译窗口"
-                    : "需要「辅助功能」权限以读取选中文本，已打开翻译窗口"
+                    ? OmniL10n.loc("未获取到选中文本，已打开完整翻译窗口")
+                    : OmniL10n.loc("需要「辅助功能」权限以读取选中文本，已打开翻译窗口")
                 ToastHUDController.shared.show(message: msg, symbol: "character.book.closed", accent: .indigo)
                 return
             }
 
             let axMissing = (grabbed == nil) && !AXIsProcessTrusted()
             if axMissing {
-                ToastHUDController.shared.show(message: "未开启「辅助功能」权限无法划词取词，已回退翻译剪贴板", symbol: "hand.raised.fill", accent: .orange)
+                ToastHUDController.shared.show(message: OmniL10n.loc("未开启「辅助功能」权限无法划词取词，已回退翻译剪贴板"), symbol: "hand.raised.fill", accent: .orange)
             }
-            let sourceLabel = grabbed != nil ? "划词取词" : (axMissing ? "剪贴板(缺权限)" : "剪贴板")
+            let sourceLabel = grabbed != nil ? OmniL10n.loc("划词取词") : (axMissing ? OmniL10n.loc("剪贴板(缺权限)") : OmniL10n.loc("剪贴板"))
             presentHUD(for: text, at: anchorPoint ?? NSEvent.mouseLocation, sourceLabel: sourceLabel)
         }
     }
 
-    func presentHUD(for text: String, at anchorPoint: NSPoint = NSEvent.mouseLocation, sourceLabel: String = "划词") {
+    func presentHUD(for text: String, at anchorPoint: NSPoint = NSEvent.mouseLocation, sourceLabel: String = OmniL10n.loc("划词")) {
         hideSelectionBadge()
         translationTask?.cancel()
         activeRequestID &+= 1
@@ -142,12 +142,12 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
                 guard let self else { return }
                 let captured = self.pendingBadgeText
                 let loc = NSEvent.mouseLocation
-                self.presentHUD(for: captured, at: loc, sourceLabel: "划词气泡")
+                self.presentHUD(for: captured, at: loc, sourceLabel: OmniL10n.loc("划词气泡"))
             } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "character.book.closed.fill")
                         .font(.system(size: 11, weight: .semibold))
-                    Text("译")
+                    Text(OmniL10n.loc("译"))
                         .font(.system(size: 11.5, weight: .bold))
                 }
                 .foregroundStyle(.white)
@@ -325,7 +325,7 @@ private struct TranslationHUDView: View {
             // Sleek borderless draggable header
             HStack(spacing: 7) {
                 OmniBadge(text: state.sourceBadge, color: state.sourceBadge.contains("OCR") ? .orange : .cyan)
-                OmniBadge(text: state.result?.engineName ?? "翻译中", color: .indigo)
+                OmniBadge(text: state.result?.engineName ?? OmniL10n.loc("翻译中"), color: .indigo)
 
                 Spacer()
 
@@ -351,7 +351,7 @@ private struct TranslationHUDView: View {
                         .background(Circle().fill(Color.primary.opacity(state.isPinned ? 0.14 : 0.06)))
                 }
                 .buttonStyle(.plain)
-                .help(state.isPinned ? "取消置顶" : "置顶固定卡片")
+                .help(state.isPinned ? OmniL10n.loc("取消置顶") : OmniL10n.loc("置顶固定卡片"))
 
                 Button(action: onClose) {
                     Image(systemName: "xmark")
@@ -361,7 +361,7 @@ private struct TranslationHUDView: View {
                         .background(Circle().fill(Color.primary.opacity(0.06)))
                 }
                 .buttonStyle(.plain)
-                .help("关闭 (Esc)")
+                .help(OmniL10n.loc("关闭 (Esc)"))
             }
             .padding(.horizontal, 12)
             .frame(height: 40)
@@ -374,7 +374,7 @@ private struct TranslationHUDView: View {
                     OmniCard(padding: 10) {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
-                                Text("原文")
+                                Text(OmniL10n.loc("原文"))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.secondary)
                                 Spacer()
@@ -388,7 +388,7 @@ private struct TranslationHUDView: View {
                                         .font(.system(size: 11))
                                 }
                                 .buttonStyle(.plain)
-                                .help("朗读原文")
+                                .help(OmniL10n.loc("朗读原文"))
                             }
                             Text(state.sourceText)
                                 .font(.system(size: 12.5))
@@ -400,7 +400,7 @@ private struct TranslationHUDView: View {
                     OmniCard(padding: 11) {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text("译文")
+                                Text(OmniL10n.loc("译文"))
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(.indigo)
                                 if let phonetic = state.result?.phonetic, !phonetic.isEmpty {
@@ -425,14 +425,14 @@ private struct TranslationHUDView: View {
                                             .font(.system(size: 11))
                                     }
                                     .buttonStyle(.plain)
-                                    .help("朗读译文")
+                                    .help(OmniL10n.loc("朗读译文"))
                                 }
                             }
 
                             if state.isLoading {
                                 HStack(spacing: 8) {
                                     ProgressView().controlSize(.small)
-                                    Text("正在识别与翻译…")
+                                    Text(OmniL10n.loc("正在识别与翻译…"))
                                         .font(OmniFont.secondary)
                                         .foregroundStyle(.secondary)
                                 }
@@ -450,7 +450,7 @@ private struct TranslationHUDView: View {
                             if let dict = state.result?.dictionaryDefinitions,
                                dict != state.result?.translatedText {
                                 Divider().opacity(0.4)
-                                Text("系统词典：\(dict)")
+                                Text(OmniL10n.locf("系统词典：%@", "\(dict)"))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(3)
@@ -465,10 +465,10 @@ private struct TranslationHUDView: View {
             Divider().opacity(0.45)
 
             HStack(spacing: 8) {
-                OmniActionButton(title: "完整窗口", systemImage: "macwindow", role: .secondary, height: 24, action: onOpenFullWindow)
+                OmniActionButton(title: OmniL10n.loc("完整窗口"), systemImage: "macwindow", role: .secondary, height: 24, action: onOpenFullWindow)
                 Spacer()
                 if let translated = state.result?.translatedText, !translated.isEmpty {
-                    CopyActionButton(title: "复制译文", valueToCopy: translated, toastMessage: "已复制译文", compact: true)
+                    CopyActionButton(title: OmniL10n.loc("复制译文"), valueToCopy: translated, toastMessage: OmniL10n.loc("已复制译文"), compact: true)
                 }
             }
             .padding(.horizontal, 12)

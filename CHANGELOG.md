@@ -5,6 +5,21 @@ All notable changes to **OmniKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-04
+
+### Added
+- **Full 6-Language Localization + System Auto (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`)**:
+  - Added standard Apple `.lproj` localization bundles (`Localizable.strings` + native macOS permission `InfoPlist.strings`) packaged into `OmniKit_OmniKitCore.bundle` and `OmniKit.app/Contents/Resources/` with 2,388 verified keys across all 6 languages.
+  - Added instant hot-switching across Hub, Popover, Onboarding, Settings, Command Palette, Standalone Windows, and Menu Bar without restarting the app, plus a strict CI verification script (`scripts/check_i18n.py --strict`).
+  - Decoupled core telemetry, network route badges (`ConnectionRouteKind`), cleaner safety levels (`CleanerSafetyLevel`), and LAN transfer logs from localized UI display strings.
+- **Native AI Assistant (`⇧⌘I`, Command Palette `ai <prompt>` / `? <question>`, Screenshot OCR → AI)**:
+  - Supports zero-cost local models via **Ollama** (`/api/tags` discovery + `/v1/chat/completions`) and **LM Studio**, plus BYOK **OpenAI**, **DeepSeek**, **OpenRouter**, and custom OpenAI-compatible SSE streaming endpoints with zero third-party SwiftPM packages.
+  - Includes 6 built-in quick actions (`Free Q&A`, `Summarize`, `Debug Error`, `Polish Text`, `Command / SQL / Regex`, `Code Review`), screenshot OCR-to-AI shortcut (`ocrToAI`), persistent conversation history, and clipboard integration.
+- **Community Extensions 2.0 (`outputMode: "list"` & Template Wizard)**:
+  - Added interactive JSON array `list` output mode inside the `⌥ Space` Command Palette with inline filtering, keyboard selection (`↩` to copy/open URL), and subtitle/badge rows.
+  - Added an in-app **Create Extension Template…** generator and one-click **Run** test button inside Settings → Modules → Community Extensions.
+  - Added the 4th built-in example extension [`examples/extensions/dev-cheatsheet/`](examples/extensions/dev-cheatsheet/) (trigger `cheat`) alongside `git-repo-pulse`, `port-health-check`, and `url-slugify`.
+
 ## [1.1.0] - 2026-12-04
 
 ### Added

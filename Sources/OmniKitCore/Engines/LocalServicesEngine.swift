@@ -133,13 +133,13 @@ public enum LocalServicesEngine {
         switch service.provider {
         case .homebrew:
             guard let brew = discoverBrewExecutable() else {
-                return (false, "未找到 brew 可执行文件")
+                return (false, OmniL10n.loc("未找到 brew 可执行文件"))
             }
             let res = runCommand(executable: brew, arguments: ["services", action, service.name])
             return (res.exitCode == 0, res.output.isEmpty ? "brew services \(action) \(service.name)" : res.output)
         case .docker:
             guard let docker = discoverDockerExecutable() else {
-                return (false, "未找到 docker 可执行文件")
+                return (false, OmniL10n.loc("未找到 docker 可执行文件"))
             }
             let res = runCommand(executable: docker, arguments: [action, service.name])
             return (res.exitCode == 0, res.output.isEmpty ? "docker \(action) \(service.name)" : res.output)

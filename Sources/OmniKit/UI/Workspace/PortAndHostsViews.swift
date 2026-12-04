@@ -15,6 +15,7 @@ struct PortManagerView: View {
         case tcp = "TCP"
         case udp = "UDP"
         var id: String { rawValue }
+        var localizedTitle: String { self == .all ? OmniL10n.loc(rawValue) : rawValue }
     }
 
     enum PortSortMode: String, CaseIterable, Identifiable {
@@ -25,6 +26,7 @@ struct PortManagerView: View {
         case memory = "内存"
 
         var id: String { rawValue }
+        var localizedTitle: String { OmniL10n.loc(rawValue) }
         var defaultAscending: Bool {
             switch self {
             case .port, .process, .pid: return true
@@ -99,7 +101,7 @@ struct PortManagerView: View {
                 OmniSearchField(placeholder: appState.t("按端口号 (如 3000)、进程名 (node/python) 或 PID 过滤…", "Filter by port (3000), process, or PID…"), text: $query)
 
                 OmniSegmentedControl(
-                    options: ProtocolFilter.allCases.map { ($0, $0 == .all ? appState.t("全部", "All") : $0.rawValue) },
+                    options: ProtocolFilter.allCases.map { ($0, $0.localizedTitle) },
                     selection: $protocolFilter
                 )
 
@@ -114,7 +116,7 @@ struct PortManagerView: View {
                             }
                         } label: {
                             HStack {
-                                Text(mode.rawValue)
+                                Text(mode.localizedTitle)
                                 if sortMode == mode {
                                     Image(systemName: sortAscending ? "chevron.up" : "chevron.down")
                                 }
@@ -125,7 +127,7 @@ struct PortManagerView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.up.arrow.down")
                             .font(.system(size: 10.5))
-                        Text(appState.t("按\(sortMode.rawValue)", "Sort: \(sortMode.rawValue)"))
+                        Text(OmniL10n.locf("按 %@ 排序", sortMode.localizedTitle))
                         Image(systemName: sortAscending ? "chevron.up" : "chevron.down")
                             .font(.system(size: 8.5, weight: .bold))
                     }
@@ -137,7 +139,7 @@ struct PortManagerView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
 
-                OmniBadge(text: appState.t("\(filteredPorts.count) 个监听端口", "\(filteredPorts.count) Listening"), color: .cyan)
+                OmniBadge(text: OmniL10n.locf("%@ 个监听端口", "\(filteredPorts.count)"), color: .cyan)
                 OmniActionButton(title: appState.isScanningPorts ? appState.t("扫描中…", "Scanning…") : appState.t("刷新", "Refresh"), systemImage: "arrow.clockwise", role: .secondary) {
                     appState.refreshProcessTopLists()
                     Task { await appState.refreshPorts() }
@@ -194,14 +196,14 @@ struct PortManagerView: View {
             }
         }
         .alert(
-            pendingKill?.force == true ? "确认强杀端口进程？" : "确认结束端口进程？",
+            pendingKill?.force == true ? OmniL10n.loc("确认强杀端口进程？") : OmniL10n.loc("确认结束端口进程？"),
             isPresented: Binding(
                 get: { pendingKill != nil },
                 set: { if !$0 { pendingKill = nil } }
             )
         ) {
-            Button("取消", role: .cancel) { pendingKill = nil }
-            Button(pendingKill?.force == true ? "强杀进程" : "结束进程", role: .destructive) {
+            Button(OmniL10n.loc("取消"), role: .cancel) { pendingKill = nil }
+            Button(pendingKill?.force == true ? OmniL10n.loc("强杀进程") : OmniL10n.loc("结束进程"), role: .destructive) {
                 if let target = pendingKill {
                     pendingKill = nil
                     Task { await appState.killPortProcess(target.entry, force: target.force) }
@@ -209,7 +211,11 @@ struct PortManagerView: View {
             }
         } message: {
             if let target = pendingKill {
-                Text("将\(target.force ? "强制" : "")终止监听 :\(target.entry.port) 的进程「\(target.entry.processName)」(PID \(target.entry.pid))。")
+                Text(
+                    target.force
+                        ? OmniL10n.locf("将强制终止监听 :%@ 的进程「%@」(PID %@)。", "\(target.entry.port)", "\(target.entry.processName)", "\(target.entry.pid)")
+                        : OmniL10n.locf("将终止监听 :%@ 的进程「%@」(PID %@)。", "\(target.entry.port)", "\(target.entry.processName)", "\(target.entry.pid)")
+                )
             }
         }
     }
@@ -249,7 +255,7 @@ private struct PortEntryRow: View {
                             )
                         }
                     }
-                    Text("PID \(entry.pid) · 用户 \(entry.user) · \(entry.address)")
+                    Text(OmniL10n.locf("PID %@ · 用户 %@ · %@", "\(entry.pid)", "\(entry.user)", "\(entry.address)"))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -257,16 +263,16 @@ private struct PortEntryRow: View {
 
                 Spacer()
 
-                OmniActionButton(title: "进程详情", systemImage: "info.circle", role: .secondary, height: 26, action: onInspect)
+                OmniActionButton(title: OmniL10n.loc("进程详情"), systemImage: "info.circle", role: .secondary, height: 26, action: onInspect)
 
                 if entry.protocolName == "TCP" {
-                    OmniActionButton(title: "打开", systemImage: "safari", role: .secondary, height: 26) {
+                    OmniActionButton(title: OmniL10n.loc("打开"), systemImage: "safari", role: .secondary, height: 26) {
                         if let url = URL(string: entry.localURLString) {
                             NSWorkspace.shared.open(url)
                         }
                     }
 
-                    CopyActionButton(title: "URL", valueToCopy: entry.localURLString, toastMessage: "已复制 \(entry.localURLString)")
+                    CopyActionButton(title: "URL", valueToCopy: entry.localURLString, toastMessage: OmniL10n.locf("已复制 %@", "\(entry.localURLString)"))
                 }
 
                 if entry.pid != ProcessInfo.processInfo.processIdentifier {
@@ -274,7 +280,7 @@ private struct PortEntryRow: View {
                         onKill(false)
                     }
 
-                    OmniActionButton(title: "强杀", role: .destructive, height: 26) {
+                    OmniActionButton(title: OmniL10n.loc("强杀"), role: .destructive, height: 26) {
                         onKill(true)
                     }
                 }
@@ -304,14 +310,14 @@ struct HostsManagerView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                OmniBadge(text: "\(appState.hostsProfiles.count) 套环境方案", color: .purple)
+                OmniBadge(text: OmniL10n.locf("%@ 套环境方案", "\(appState.hostsProfiles.count)"), color: .purple)
                 Spacer()
-                OmniActionButton(title: "新建方案", systemImage: "plus", role: .secondary) {
+                OmniActionButton(title: OmniL10n.loc("新建方案"), systemImage: "plus", role: .secondary) {
                     newProfileName = ""
                     showNewProfileSheet = true
                 }
 
-                OmniActionButton(title: isApplying ? "应用中…" : "应用到系统 Hosts", systemImage: "checkmark.shield", role: .primary) {
+                OmniActionButton(title: isApplying ? OmniL10n.loc("应用中…") : OmniL10n.loc("应用到系统 Hosts"), systemImage: "checkmark.shield", role: .primary) {
                     applyToSystem()
                 }
                 .disabled(isApplying)
@@ -363,16 +369,16 @@ struct HostsManagerView: View {
                     VStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text("编辑方案：\(profile.name)")
+                                Text(OmniL10n.locf("编辑方案：%@", "\(profile.name)"))
                                     .font(OmniFont.cardTitle)
                                 Spacer()
-                                OmniActionButton(title: "删除方案", systemImage: "trash", role: .destructive, height: 26) {
+                                OmniActionButton(title: OmniL10n.loc("删除方案"), systemImage: "trash", role: .destructive, height: 26) {
                                     pendingDeleteProfile = profile
                                 }
                             }
 
                             OmniCodeEditor(
-                                title: "规则条目",
+                                title: OmniL10n.loc("规则条目"),
                                 text: Binding(
                                     get: { appState.hostsProfiles.first(where: { $0.id == profileID })?.content ?? "" },
                                     set: { updatedText in
@@ -386,11 +392,11 @@ struct HostsManagerView: View {
                             )
                         }
 
-                        OmniCodeViewer(title: "最终合成预览 (/etc/hosts)", text: composedHostsPreviewText, language: .properties)
+                        OmniCodeViewer(title: OmniL10n.loc("最终合成预览 (/etc/hosts)"), text: composedHostsPreviewText, language: .properties)
                     }
                     .padding(16)
                 } else {
-                    OmniEmptyState(icon: "server.rack", title: "暂无 Hosts 方案", subtitle: "点击右上角「新建方案」开始配置")
+                    OmniEmptyState(icon: "server.rack", title: OmniL10n.loc("暂无 Hosts 方案"), subtitle: OmniL10n.loc("点击右上角「新建方案」开始配置"))
                 }
             }
         }
@@ -399,28 +405,28 @@ struct HostsManagerView: View {
                 HostsStore.readSystemHosts()
             }.value
         }
-        .alert("确认删除 Hosts 方案？", isPresented: Binding(
+        .alert(OmniL10n.loc("确认删除 Hosts 方案？"), isPresented: Binding(
             get: { pendingDeleteProfile != nil },
             set: { if !$0 { pendingDeleteProfile = nil } }
         ), presenting: pendingDeleteProfile) { item in
-            Button("取消", role: .cancel) { pendingDeleteProfile = nil }
-            Button("删除", role: .destructive) {
+            Button(OmniL10n.loc("取消"), role: .cancel) { pendingDeleteProfile = nil }
+            Button(OmniL10n.loc("删除"), role: .destructive) {
                 appState.deleteHostsProfile(id: item.id)
                 selectedProfileID = appState.hostsProfiles.first?.id
                 pendingDeleteProfile = nil
             }
         } message: { item in
-            Text("将删除方案「\(item.name)」（需再次点击「应用到系统 Hosts」才会更新 /etc/hosts）。")
+            Text(OmniL10n.locf("将删除方案「%@」（需再次点击「应用到系统 Hosts」才会更新 /etc/hosts）。", "\(item.name)"))
         }
         .sheet(isPresented: $showNewProfileSheet) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("新建 Hosts 环境方案")
+                Text(OmniL10n.loc("新建 Hosts 环境方案"))
                     .font(.system(size: 15, weight: .semibold))
-                OmniTextField(placeholder: "例如：Staging 测试环境", text: $newProfileName, monospaced: false)
+                OmniTextField(placeholder: OmniL10n.loc("例如：Staging 测试环境"), text: $newProfileName, monospaced: false)
                 HStack {
                     Spacer()
-                    OmniActionButton(title: "取消", role: .secondary) { showNewProfileSheet = false }
-                    OmniActionButton(title: "创建", role: .primary) {
+                    OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary) { showNewProfileSheet = false }
+                    OmniActionButton(title: OmniL10n.loc("创建"), role: .primary) {
                         let name = newProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !name.isEmpty {
                             appState.addHostsProfile(name: name)
@@ -447,7 +453,7 @@ struct HostsManagerView: View {
                 baseSystemHosts = freshBase
                 let content = HostsStore.composeHostsContent(baseSystemHosts: freshBase, profiles: profilesSnapshot)
                 try await HostsStore.applyToSystemHosts(content)
-                ToastHUDController.shared.show(message: "已更新 /etc/hosts 并刷新 DNS 缓存", symbol: "checkmark.shield.fill", accent: .green)
+                ToastHUDController.shared.show(message: OmniL10n.loc("已更新 /etc/hosts 并刷新 DNS 缓存"), symbol: "checkmark.shield.fill", accent: .green)
             } catch {
                 ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle.fill", accent: .orange)
             }

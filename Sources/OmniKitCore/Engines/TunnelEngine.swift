@@ -10,10 +10,10 @@ public enum TunnelMode: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .remoteForward: return "内网穿透 (-R)"
-        case .localForward: return "远程端口映射 (-L)"
-        case .dynamicSocks: return "SOCKS5 代理 (-D)"
-        case .cloudflareQuick: return "Cloudflare 临时 HTTPS"
+        case .remoteForward: return OmniL10n.loc("内网穿透 (-R)")
+        case .localForward: return OmniL10n.loc("远程端口映射 (-L)")
+        case .dynamicSocks: return OmniL10n.loc("SOCKS5 代理 (-D)")
+        case .cloudflareQuick: return OmniL10n.loc("Cloudflare 临时 HTTPS")
         }
     }
 
@@ -29,13 +29,13 @@ public enum TunnelMode: String, CaseIterable, Codable, Sendable, Identifiable {
     public var description: String {
         switch self {
         case .remoteForward:
-            return "将本机本地服务端口映射暴露到你的公网服务器端口，用于外网回调、Webhook 与远程联调"
+            return OmniL10n.loc("将本机本地服务端口映射暴露到你的公网服务器端口，用于外网回调、Webhook 与远程联调")
         case .localForward:
-            return "将公网/跳板机内网数据库、Redis 等服务安全映射到本地回环端口调试"
+            return OmniL10n.loc("将公网/跳板机内网数据库、Redis 等服务安全映射到本地回环端口调试")
         case .dynamicSocks:
-            return "通过公网 SSH 跳板机在本地建立加密 SOCKS5 代理通道"
+            return OmniL10n.loc("通过公网 SSH 跳板机在本地建立加密 SOCKS5 代理通道")
         case .cloudflareQuick:
-            return "免公网服务器，一键通过 cloudflared 生成临时公网 HTTPS 二级域名并转发到本地端口"
+            return OmniL10n.loc("免公网服务器，一键通过 cloudflared 生成临时公网 HTTPS 二级域名并转发到本地端口")
         }
     }
 
@@ -317,7 +317,7 @@ public enum TunnelEngine {
     public static var sampleProfiles: [TunnelProfile] {
         [
             TunnelProfile(
-                name: "本地后端接口穿透 (Webhook)",
+                name: OmniL10n.loc("本地后端接口穿透 (Webhook)"),
                 mode: .remoteForward,
                 sshHost: "your-vps.example.com",
                 sshPort: 22,
@@ -328,13 +328,13 @@ public enum TunnelEngine {
                 remotePort: 9000
             ),
             TunnelProfile(
-                name: "Cloudflare 免服务器临时 HTTPS",
+                name: OmniL10n.loc("Cloudflare 免服务器临时 HTTPS"),
                 mode: .cloudflareQuick,
                 localHost: "127.0.0.1",
                 localPort: 3000
             ),
             TunnelProfile(
-                name: "线上数据库端口映射 (-L)",
+                name: OmniL10n.loc("线上数据库端口映射 (-L)"),
                 mode: .localForward,
                 sshHost: "bastion.example.com",
                 sshPort: 22,

@@ -1,6 +1,18 @@
 import AppKit
+import OmniKitCore
 import SwiftUI
 import UniformTypeIdentifiers
+
+private struct OmniLanguageEnvironmentKey: EnvironmentKey {
+    static let defaultValue: AppLanguage = .system
+}
+
+extension EnvironmentValues {
+    var omniLanguage: AppLanguage {
+        get { self[OmniLanguageEnvironmentKey.self] }
+        set { self[OmniLanguageEnvironmentKey.self] = newValue }
+    }
+}
 
 enum AppAppearanceMode: String, CaseIterable, Identifiable {
     case system
@@ -11,9 +23,9 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .system: return "系统"
-        case .dark: return "深色"
-        case .light: return "浅色"
+        case .system: return OmniL10n.loc("系统")
+        case .dark: return OmniL10n.loc("深色")
+        case .light: return OmniL10n.loc("浅色")
         }
     }
 
@@ -392,7 +404,7 @@ struct CopyActionButton: View {
     @Environment(\.colorScheme) private var colorScheme
     let title: String
     let valueToCopy: String
-    var toastMessage: String = "已复制到剪贴板"
+    var toastMessage: String = OmniL10n.loc("已复制到剪贴板")
     var compact: Bool = false
 
     @State private var copied = false
@@ -412,7 +424,7 @@ struct CopyActionButton: View {
             HStack(spacing: 4) {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
                     .font(.system(size: compact ? 10.5 : 11, weight: .medium))
-                Text(copied ? "已复制" : title)
+                Text(copied ? OmniL10n.loc("已复制") : title)
                     .font(.system(size: compact ? 11 : 12, weight: .medium))
             }
             .foregroundStyle(copied ? Color.green : Color.primary)
@@ -628,7 +640,7 @@ struct OmniCodeEditor: View {
                     .font(OmniFont.secondaryMedium)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("\(lineCount) 行 · \(text.count) 字符")
+                Text(OmniL10n.locf("%@ 行 · %@ 字符", "\(lineCount)", "\(text.count)"))
                     .font(OmniFont.caption)
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
@@ -639,7 +651,7 @@ struct OmniCodeEditor: View {
                             text = clip
                         }
                     } label: {
-                        Text("粘贴")
+                        Text(OmniL10n.loc("粘贴"))
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Color.accentColor)
                             .padding(.horizontal, 8)
@@ -652,7 +664,7 @@ struct OmniCodeEditor: View {
                         Button {
                             text = ""
                         } label: {
-                            Text("清空")
+                            Text(OmniL10n.loc("清空"))
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 8)
@@ -706,11 +718,11 @@ struct OmniCodeViewer: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 if !text.isEmpty {
-                    Text("\(lineCount) 行 · \(text.count) 字符")
+                    Text(OmniL10n.locf("%@ 行 · %@ 字符", "\(lineCount)", "\(text.count)"))
                         .font(OmniFont.caption)
                         .foregroundStyle(.tertiary)
                         .monospacedDigit()
-                    CopyActionButton(title: "复制", valueToCopy: text, compact: true)
+                    CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: text, compact: true)
                 }
             }
             .padding(.horizontal, 12)

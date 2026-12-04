@@ -16,6 +16,20 @@ public struct CleanableSubItem: Identifiable, Hashable, Sendable {
     }
 }
 
+public enum CleanerSafetyLevel: String, Codable, Sendable, Equatable {
+    case safe
+    case caution
+    case irreversible
+
+    public static func infer(from safetyTag: String) -> CleanerSafetyLevel {
+        switch safetyTag {
+        case "不可恢复": return .irreversible
+        case "需重编译", "需重下": return .caution
+        default: return .safe
+        }
+    }
+}
+
 public struct CleanableCategory: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
@@ -23,6 +37,7 @@ public struct CleanableCategory: Identifiable, Hashable, Sendable {
     public let sfSymbol: String
     public let accentHex: String
     public let safetyTag: String
+    public let safetyLevel: CleanerSafetyLevel
     public let paths: [URL]
     public var totalBytes: UInt64
     public var itemCount: Int
@@ -36,6 +51,7 @@ public struct CleanableCategory: Identifiable, Hashable, Sendable {
         sfSymbol: String,
         accentHex: String,
         safetyTag: String = "安全",
+        safetyLevel: CleanerSafetyLevel? = nil,
         paths: [URL],
         totalBytes: UInt64 = 0,
         itemCount: Int = 0,
@@ -48,6 +64,7 @@ public struct CleanableCategory: Identifiable, Hashable, Sendable {
         self.sfSymbol = sfSymbol
         self.accentHex = accentHex
         self.safetyTag = safetyTag
+        self.safetyLevel = safetyLevel ?? CleanerSafetyLevel.infer(from: safetyTag)
         self.paths = paths
         self.totalBytes = totalBytes
         self.itemCount = itemCount

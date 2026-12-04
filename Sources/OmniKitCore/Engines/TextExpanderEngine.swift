@@ -25,11 +25,11 @@ public struct TextExpansionRule: Identifiable, Codable, Sendable, Equatable {
 /// Espanso-style trigger & dynamic macro engine (`{{date}}`, `{{datetime}}`, `{{timestamp}}`, `{{uuid}}`, `{{clipboard}}`).
 public enum TextExpanderEngine {
     public static let defaultRules: [TextExpansionRule] = [
-        TextExpansionRule(trigger: ";date", expansion: "{{date}}", note: "插入今日日期 (yyyy-MM-dd)"),
-        TextExpansionRule(trigger: ";now", expansion: "{{datetime}}", note: "插入当前精确日期时间"),
-        TextExpansionRule(trigger: ";ts", expansion: "{{timestamp}}", note: "插入当前 Unix 秒时间戳"),
-        TextExpansionRule(trigger: ";uuid", expansion: "{{uuid}}", note: "生成随机 UUID (小写)"),
-        TextExpansionRule(trigger: ";shrug", expansion: "¯\\_(ツ)_/¯", note: "摊手表情")
+        TextExpansionRule(trigger: ";date", expansion: "{{date}}", note: OmniL10n.loc("插入今日日期 (yyyy-MM-dd)")),
+        TextExpansionRule(trigger: ";now", expansion: "{{datetime}}", note: OmniL10n.loc("插入当前精确日期时间")),
+        TextExpansionRule(trigger: ";ts", expansion: "{{timestamp}}", note: OmniL10n.loc("插入当前 Unix 秒时间戳")),
+        TextExpansionRule(trigger: ";uuid", expansion: "{{uuid}}", note: OmniL10n.loc("生成随机 UUID (小写)")),
+        TextExpansionRule(trigger: ";shrug", expansion: "¯\\_(ツ)_/¯", note: OmniL10n.loc("摊手表情"))
     ]
 
     public static func resolveMacros(

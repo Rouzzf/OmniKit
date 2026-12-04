@@ -91,9 +91,7 @@ struct OnboardingView: View {
                          ? OmniL10n.tr("挑选最贴合你工作流的角色预设（随时可在「设置」自由开关全部 56 项能力）",
                                        "Pick a role preset tailored to your workflow (toggle all 56 tools anytime in Settings).",
                                        lang: lang)
-                         : OmniL10n.tr("已配置「\(OmniL10n.presetTitle(selectedPreset, lang: lang))」托盘面板，点击下方授权即可开箱即用",
-                                       "Configured「\(OmniL10n.presetTitle(selectedPreset, lang: lang))」preset. Grant optional permissions below.",
-                                       lang: lang))
+                         : OmniL10n.locf("已配置「%@」托盘面板，点击下方授权即可开箱即用", lang: lang, "\(OmniL10n.presetTitle(selectedPreset, lang: lang))"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -103,13 +101,17 @@ struct OnboardingView: View {
                 .padding(.bottom, 18)
                 .padding(.horizontal, 28)
 
-                OmniSegmentedControl(
-                    options: [(AppLanguage.zhHans, "中文"), (AppLanguage.en, "EN")],
-                    selection: Binding(
-                        get: { OmniL10n.resolvedLanguage(for: appState.appLanguage) },
-                        set: { appState.appLanguage = $0 }
-                    )
-                )
+                Picker("", selection: Binding(
+                    get: { appState.appLanguage },
+                    set: { appState.appLanguage = $0 }
+                )) {
+                    ForEach(AppLanguage.allCases) { item in
+                        Text(item.title).tag(item)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 170)
                 .padding(.top, 14)
                 .padding(.trailing, 18)
             }
@@ -138,7 +140,7 @@ struct OnboardingView: View {
                                         .font(.system(size: 14.5, weight: .semibold))
                                     Spacer()
                                     OmniBadge(
-                                        text: OmniL10n.tr("\(spec.enabledModules.count) 模块", "\(spec.enabledModules.count) modules", lang: lang),
+                                        text: OmniL10n.locf("%@ 模块", lang: lang, "\(spec.enabledModules.count)"),
                                         color: Color(hex: kind.accentHex)
                                     )
                                 }
@@ -260,9 +262,7 @@ struct OnboardingView: View {
 
                 if step == 0 {
                     OmniActionButton(
-                        title: OmniL10n.tr("应用「\(OmniL10n.presetTitle(selectedPreset, lang: lang))」并继续",
-                                           "Apply \"\(OmniL10n.presetTitle(selectedPreset, lang: lang))\" & Continue",
-                                           lang: lang),
+                        title: OmniL10n.locf("应用「%@」并继续", lang: lang, "\(OmniL10n.presetTitle(selectedPreset, lang: lang))"),
                         systemImage: "arrow.right",
                         role: .primary
                     ) {
@@ -281,6 +281,8 @@ struct OnboardingView: View {
         .frame(width: 720, height: 560)
         .background(OmniPalette.windowBackground(colorScheme))
         .preferredColorScheme(appState.appearanceMode.colorScheme)
+        .environment(\.omniLanguage, appState.appLanguage)
+        .id("lang-\(appState.appLanguage.rawValue)-\(appState.languageRevision)")
     }
 
     private func quickTipCard(icon: String, accent: String, shortcut: String, title: String, detail: String) -> some View {

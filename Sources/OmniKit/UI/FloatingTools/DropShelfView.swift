@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import OmniKitCore
 
 struct DropShelfView: View {
     let appState: AppState
@@ -16,12 +17,12 @@ struct DropShelfView: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                Label("文件中转站", systemImage: "tray.and.arrow.down.fill")
+                Label(OmniL10n.loc("文件中转站"), systemImage: "tray.and.arrow.down.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.primary)
                 Spacer()
                 if !appState.dropShelfURLs.isEmpty {
-                    Button("清空") {
+                    Button(OmniL10n.loc("清空")) {
                         appState.clearDropShelf()
                     }
                     .font(.system(size: 11.5))
@@ -42,9 +43,9 @@ struct DropShelfView: View {
                     Image(systemName: "arrow.down.doc")
                         .font(.system(size: 28))
                         .foregroundStyle(isDropTargeted ? Color.accentColor : Color.secondary)
-                    Text("将任意文件拖拽到此处暂存")
+                    Text(OmniL10n.loc("将任意文件拖拽到此处暂存"))
                         .font(.system(size: 12.5, weight: .medium))
-                    Text("拖拽文件左右晃动鼠标也可自动呼出 · 可直接拖出")
+                    Text(OmniL10n.loc("拖拽文件左右晃动鼠标也可自动呼出 · 可直接拖出"))
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -76,7 +77,7 @@ struct DropShelfView: View {
             if !appState.dropShelfURLs.isEmpty {
                 VStack(spacing: 6) {
                     if !imageURLs.isEmpty && appState.isEnabled(.imageOptimizer) {
-                        OmniActionButton(title: "压缩这 \(imageURLs.count) 张图片", systemImage: "photo.stack.fill", role: .primary, height: 26) {
+                        OmniActionButton(title: OmniL10n.locf("压缩这 %@ 张图片", "\(imageURLs.count)"), systemImage: "photo.stack.fill", role: .primary, height: 26) {
                             appState.pendingImageOptimizerURLs = imageURLs
                             onClose()
                             appState.openStandaloneTool(.imageOptimizer)
@@ -84,12 +85,12 @@ struct DropShelfView: View {
                     }
 
                     HStack(spacing: 8) {
-                        OmniActionButton(title: "复制路径", systemImage: "doc.on.doc", role: .secondary, height: 26) {
+                        OmniActionButton(title: OmniL10n.loc("复制路径"), systemImage: "doc.on.doc", role: .secondary, height: 26) {
                             let paths = appState.dropShelfURLs.map(\.path).joined(separator: "\n")
-                            appState.clipboardService.copyPlainText(paths, toastMessage: "已复制 \(appState.dropShelfURLs.count) 个路径")
+                            appState.clipboardService.copyPlainText(paths, toastMessage: OmniL10n.locf("已复制 %@ 个路径", "\(appState.dropShelfURLs.count)"))
                         }
 
-                        OmniActionButton(title: "在访达显示", systemImage: "folder", role: .secondary, height: 26) {
+                        OmniActionButton(title: OmniL10n.loc("在访达显示"), systemImage: "folder", role: .secondary, height: 26) {
                             NSWorkspace.shared.activateFileViewerSelecting(appState.dropShelfURLs)
                         }
                     }

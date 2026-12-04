@@ -74,7 +74,7 @@ final class PacketCaptureService {
                         self.isRunning = true
                         self.lastError = nil
                         ToastHUDController.shared.show(
-                            message: "抓包代理已监听 127.0.0.1:\(self.port)",
+                            message: OmniL10n.locf("抓包代理已监听 127.0.0.1:%@", "\(self.port)"),
                             symbol: "dot.radiowaves.left.and.right",
                             accent: .orange
                         )
@@ -120,7 +120,7 @@ final class PacketCaptureService {
             newListener.start(queue: proxyQueue)
         } catch {
             isStarting = false
-            lastError = "无法启动代理端口 \(port)：\(error.localizedDescription)"
+            lastError = OmniL10n.locf("无法启动代理端口 %@：%@", "\(port)", "\(error.localizedDescription)")
             isRunning = false
         }
     }
@@ -209,7 +209,7 @@ final class PacketCaptureService {
 
     func replayExchange(_ exchange: CapturedExchange) {
         guard !exchange.isTunnel else {
-            ToastHUDController.shared.show(message: "HTTPS 隧道连接不支持直接明文重放", symbol: "lock.fill", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("HTTPS 隧道连接不支持直接明文重放"), symbol: "lock.fill", accent: .orange)
             return
         }
         if !isRunning {
@@ -275,7 +275,7 @@ final class PacketCaptureService {
             conn.start(queue: DispatchQueue.global(qos: .utility))
         }
 
-        ToastHUDController.shared.show(message: "已重放 \(exchange.method) \(exchange.path)", symbol: "arrow.clockwise", accent: .blue)
+        ToastHUDController.shared.show(message: OmniL10n.locf("已重放 %@ %@", "\(exchange.method)", "\(exchange.path)"), symbol: "arrow.clockwise", accent: .blue)
     }
 
     func setSystemProxy(enabled: Bool, silent: Bool = false) {
@@ -314,14 +314,14 @@ final class PacketCaptureService {
                     }
                     if !silent {
                         ToastHUDController.shared.show(
-                            message: enabled ? "已开启系统代理 (\(serviceName))" : "已关闭系统代理 (\(serviceName))",
+                            message: enabled ? OmniL10n.locf("已开启系统代理 (%@)", "\(serviceName)") : OmniL10n.locf("已关闭系统代理 (%@)", "\(serviceName)"),
                             symbol: enabled ? "network.badge.shield.half.filled" : "network.slash",
                             accent: enabled ? .green : .secondary
                         )
                     }
                 } else if !silent {
-                    self.lastError = "设置系统代理失败（需要网络配置权限或未检测到可用服务）"
-                    ToastHUDController.shared.show(message: "设置系统代理失败，请使用终端代理命令", symbol: "exclamationmark.triangle", accent: .orange)
+                    self.lastError = OmniL10n.loc("设置系统代理失败（需要网络配置权限或未检测到可用服务）")
+                    ToastHUDController.shared.show(message: OmniL10n.loc("设置系统代理失败，请使用终端代理命令"), symbol: "exclamationmark.triangle", accent: .orange)
                 }
             }
         }
@@ -659,7 +659,7 @@ private final class ProxyRelaySession: @unchecked Sendable {
             path: "/",
             fullURL: head.fullURL,
             statusCode: nil,
-            statusText: "隧道建立中",
+            statusText: OmniL10n.loc("隧道建立中"),
             requestHeaders: head.headers,
             contentType: "TLS Tunnel",
             requestBytes: requestBuffer.count,

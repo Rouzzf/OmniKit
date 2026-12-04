@@ -159,7 +159,7 @@ final class InputPeripheralsService {
                     if current != rule.inputSourceID {
                         if InputSourceEngine.selectInputSource(id: rule.inputSourceID), self.showSwitchToast {
                             ToastHUDController.shared.show(
-                                message: "输入法已切换为「\(rule.inputSourceName)」",
+                                message: OmniL10n.locf("输入法已切换为「%@」", "\(rule.inputSourceName)"),
                                 symbol: "keyboard",
                                 accent: .blue
                             )
@@ -191,7 +191,7 @@ final class InputPeripheralsService {
         if scrollTapBox.tap != nil { return }
 
         guard AXIsProcessTrusted() else {
-            tapError = "需要「辅助功能」权限以接管外接鼠标滚轮事件"
+            tapError = OmniL10n.loc("需要「辅助功能」权限以接管外接鼠标滚轮事件")
             return
         }
 
@@ -242,7 +242,7 @@ final class InputPeripheralsService {
             callback: callback,
             userInfo: refcon
         ) else {
-            tapError = "创建鼠标滚轮监听器失败，请在系统设置确认「辅助功能」授权"
+            tapError = OmniL10n.loc("创建鼠标滚轮监听器失败，请在系统设置确认「辅助功能」授权")
             return
         }
 

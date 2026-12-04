@@ -84,7 +84,7 @@ public enum DevToolsExtrasEngine {
         switch source {
         case .json:
             guard let data = input.data(using: .utf8) else {
-                throw DevToolsEngine.ToolError.invalidJSON("无法读取 UTF-8")
+                throw DevToolsEngine.ToolError.invalidJSON(OmniL10n.loc("无法读取 UTF-8"))
             }
             object = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
         case .yaml:
@@ -938,11 +938,11 @@ public enum DevToolsExtrasEngine {
         let firstOctet = (ipVal >> 24) & 0xFF
         let secondOctet = (ipVal >> 16) & 0xFF
         let ipClass: String
-        if firstOctet < 128 { ipClass = "A 类" }
-        else if firstOctet < 192 { ipClass = "B 类" }
-        else if firstOctet < 224 { ipClass = "C 类" }
-        else if firstOctet < 240 { ipClass = "D 类 (组播)" }
-        else { ipClass = "E 类 (保留)" }
+        if firstOctet < 128 { ipClass = OmniL10n.loc("A 类") }
+        else if firstOctet < 192 { ipClass = OmniL10n.loc("B 类") }
+        else if firstOctet < 224 { ipClass = OmniL10n.loc("C 类") }
+        else if firstOctet < 240 { ipClass = OmniL10n.loc("D 类 (组播)") }
+        else { ipClass = OmniL10n.loc("E 类 (保留)") }
 
         let isPrivate = firstOctet == 10
             || (firstOctet == 172 && (16...31).contains(secondOctet))
@@ -1450,7 +1450,7 @@ public enum DevToolsExtrasEngine {
     private static func tokenizeJSONPath(_ raw: String) throws -> [JSONPathToken] {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            throw DevToolsEngine.ToolError.invalidJSON("JSONPath 表达式不能为空")
+            throw DevToolsEngine.ToolError.invalidJSON(OmniL10n.loc("JSONPath 表达式不能为空"))
         }
         var tokens: [JSONPathToken] = []
         let chars = Array(trimmed)
@@ -1530,7 +1530,7 @@ public enum DevToolsExtrasEngine {
                     if let parsedFilter = parseJSONPathFilter(body) {
                         tokens.append(parsedFilter)
                     } else {
-                        throw DevToolsEngine.ToolError.invalidJSON("无法解析过滤条件：\(expr)")
+                        throw DevToolsEngine.ToolError.invalidJSON(OmniL10n.locf("无法解析过滤条件：%@", "\(expr)"))
                     }
                 } else if expr.contains(":") {
                     let parts = expr.split(separator: ":", omittingEmptySubsequences: false).map {
@@ -1754,7 +1754,7 @@ public enum DevToolsExtrasEngine {
         proc.waitUntilExit()
         let outText = String(data: outData, encoding: .utf8) ?? ""
         guard proc.terminationStatus == 0 else {
-            throw DevToolsEngine.ToolError.invalidJSON("无法解析 PEM 证书：\(outText.trimmingCharacters(in: .whitespacesAndNewlines))")
+            throw DevToolsEngine.ToolError.invalidJSON(OmniL10n.locf("无法解析 PEM 证书：%@", "\(outText.trimmingCharacters(in: .whitespacesAndNewlines))"))
         }
         return parseCertificateOpenSSLOutput(outText)
     }
@@ -1800,7 +1800,7 @@ public enum DevToolsExtrasEngine {
         x509.waitUntilExit()
         let outText = String(data: outData, encoding: .utf8) ?? ""
         guard x509.terminationStatus == 0 else {
-            throw DevToolsEngine.ToolError.invalidJSON("获取 \(cleanHost):\(port) 证书失败：\(outText.trimmingCharacters(in: .whitespacesAndNewlines))")
+            throw DevToolsEngine.ToolError.invalidJSON(OmniL10n.locf("获取 %@:%@ 证书失败：%@", "\(cleanHost)", "\(port)", "\(outText.trimmingCharacters(in: .whitespacesAndNewlines))"))
         }
         return parseCertificateOpenSSLOutput(outText)
     }

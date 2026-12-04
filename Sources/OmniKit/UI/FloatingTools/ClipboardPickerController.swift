@@ -19,6 +19,7 @@ final class ClipboardPickerState {
         case pinned = "置顶"
 
         var id: String { rawValue }
+        var localizedTitle: String { OmniL10n.loc(rawValue) }
     }
 }
 

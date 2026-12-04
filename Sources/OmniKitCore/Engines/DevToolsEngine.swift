@@ -16,15 +16,15 @@ public enum DevToolKind: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .json: return "JSON 格式化"
+        case .json: return OmniL10n.loc("JSON 格式化")
         case .encoder: return "Base64 / URL"
-        case .jwt: return "JWT 解码"
-        case .timestamp: return "时间戳转换"
-        case .generator: return "UUID / 密码"
-        case .hash: return "Hash 摘要"
-        case .regex: return "正则测试"
-        case .diff: return "文本对比"
-        case .cron: return "Cron 解析"
+        case .jwt: return OmniL10n.loc("JWT 解码")
+        case .timestamp: return OmniL10n.loc("时间戳转换")
+        case .generator: return OmniL10n.loc("UUID / 密码")
+        case .hash: return OmniL10n.loc("Hash 摘要")
+        case .regex: return OmniL10n.loc("正则测试")
+        case .diff: return OmniL10n.loc("文本对比")
+        case .cron: return OmniL10n.loc("Cron 解析")
         }
     }
 
@@ -56,14 +56,14 @@ public enum DevToolsEngine {
 
         public var errorDescription: String? {
             switch self {
-            case .invalidJSON(let detail): return "JSON 格式无效：\(detail)"
-            case .invalidBase64: return "Base64 字符串格式无效"
-            case .invalidURLPercentEncoding: return "URL 编码格式无效"
-            case .invalidJWT(let detail): return "JWT 格式无效：\(detail)"
-            case .invalidTimestamp: return "无法识别的时间戳"
-            case .invalidDateString: return "无法识别的日期格式（支持 ISO8601 或 yyyy-MM-dd HH:mm:ss）"
-            case .invalidRegex(let detail): return "正则表达式语法错误：\(detail)"
-            case .invalidCron(let detail): return "Cron 表达式无效：\(detail)"
+            case .invalidJSON(let detail): return OmniL10n.locf("JSON 格式无效：%@", "\(detail)")
+            case .invalidBase64: return OmniL10n.loc("Base64 字符串格式无效")
+            case .invalidURLPercentEncoding: return OmniL10n.loc("URL 编码格式无效")
+            case .invalidJWT(let detail): return OmniL10n.locf("JWT 格式无效：%@", "\(detail)")
+            case .invalidTimestamp: return OmniL10n.loc("无法识别的时间戳")
+            case .invalidDateString: return OmniL10n.loc("无法识别的日期格式（支持 ISO8601 或 yyyy-MM-dd HH:mm:ss）")
+            case .invalidRegex(let detail): return OmniL10n.locf("正则表达式语法错误：%@", "\(detail)")
+            case .invalidCron(let detail): return OmniL10n.locf("Cron 表达式无效：%@", "\(detail)")
             }
         }
     }
@@ -205,12 +205,12 @@ public enum DevToolsEngine {
         mutating func parseDocument() throws -> ExactJSONValue {
             skipWhitespace()
             guard !isAtEnd else {
-                throw ToolError.invalidJSON("输入为空")
+                throw ToolError.invalidJSON(OmniL10n.loc("输入为空"))
             }
             let value = try parseValue()
             skipWhitespace()
             if !isAtEnd {
-                throw ToolError.invalidJSON("末尾存在多余字符 '\(scalars[index])'")
+                throw ToolError.invalidJSON(OmniL10n.locf("末尾存在多余字符 '%@'", "\(scalars[index])"))
             }
             return value
         }
@@ -218,7 +218,7 @@ public enum DevToolsEngine {
         private mutating func parseValue() throws -> ExactJSONValue {
             skipWhitespace()
             guard let ch = current else {
-                throw ToolError.invalidJSON("意外结束")
+                throw ToolError.invalidJSON(OmniL10n.loc("意外结束"))
             }
             switch ch {
             case "{": return try parseObject()
@@ -236,7 +236,7 @@ public enum DevToolsEngine {
             case "-", "0"..."9":
                 return .number(try parseNumberLexeme())
             default:
-                throw ToolError.invalidJSON("非法字符 '\(ch)'")
+                throw ToolError.invalidJSON(OmniL10n.locf("非法字符 '%@'", "\(ch)"))
             }
         }
 
@@ -251,12 +251,12 @@ public enum DevToolsEngine {
             while true {
                 skipWhitespace()
                 guard current == "\"" else {
-                    throw ToolError.invalidJSON("对象键必须为双引号字符串")
+                    throw ToolError.invalidJSON(OmniL10n.loc("对象键必须为双引号字符串"))
                 }
                 let key = try parseString()
                 skipWhitespace()
                 guard current == ":" else {
-                    throw ToolError.invalidJSON("对象键后缺少冒号 ':'")
+                    throw ToolError.invalidJSON(OmniL10n.loc("对象键后缺少冒号 ':'"))
                 }
                 advance()
                 let val = try parseValue()
@@ -269,7 +269,7 @@ public enum DevToolsEngine {
                     advance()
                     return .object(pairs)
                 } else {
-                    throw ToolError.invalidJSON("对象中缺少 ',' 或 '}'")
+                    throw ToolError.invalidJSON(OmniL10n.loc("对象中缺少 ',' 或 '}'"))
                 }
             }
         }
@@ -293,7 +293,7 @@ public enum DevToolsEngine {
                     advance()
                     return .array(items)
                 } else {
-                    throw ToolError.invalidJSON("数组中缺少 ',' 或 ']'")
+                    throw ToolError.invalidJSON(OmniL10n.loc("数组中缺少 ',' 或 ']'"))
                 }
             }
         }
@@ -309,7 +309,7 @@ public enum DevToolsEngine {
                 if ch == "\\" {
                     advance()
                     guard let esc = current else {
-                        throw ToolError.invalidJSON("字符串转义未结束")
+                        throw ToolError.invalidJSON(OmniL10n.loc("字符串转义未结束"))
                     }
                     switch esc {
                     case "\"": result.append("\""); advance()
@@ -325,45 +325,45 @@ public enum DevToolsEngine {
                         let high = try readHex4()
                         if (0xD800...0xDBFF).contains(high) {
                             guard current == "\\" else {
-                                throw ToolError.invalidJSON("无效的 Unicode 代理对")
+                                throw ToolError.invalidJSON(OmniL10n.loc("无效的 Unicode 代理对"))
                             }
                             advance()
                             guard current == "u" else {
-                                throw ToolError.invalidJSON("无效的 Unicode 代理对")
+                                throw ToolError.invalidJSON(OmniL10n.loc("无效的 Unicode 代理对"))
                             }
                             advance()
                             let low = try readHex4()
                             guard (0xDC00...0xDFFF).contains(low) else {
-                                throw ToolError.invalidJSON("无效的 Unicode 低位代理项")
+                                throw ToolError.invalidJSON(OmniL10n.loc("无效的 Unicode 低位代理项"))
                             }
                             let combined = 0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)
                             guard let scalar = UnicodeScalar(combined) else {
-                                throw ToolError.invalidJSON("无效的 Unicode 码点")
+                                throw ToolError.invalidJSON(OmniL10n.loc("无效的 Unicode 码点"))
                             }
                             result.unicodeScalars.append(scalar)
                         } else if let scalar = UnicodeScalar(high) {
                             result.unicodeScalars.append(scalar)
                         } else {
-                            throw ToolError.invalidJSON("无效的 Unicode 转义")
+                            throw ToolError.invalidJSON(OmniL10n.loc("无效的 Unicode 转义"))
                         }
                     default:
-                        throw ToolError.invalidJSON("不支持的转义字符 '\\\(esc)'")
+                        throw ToolError.invalidJSON(OmniL10n.locf("不支持的转义字符 '\\%@'", "\(esc)"))
                     }
                 } else if ch.value < 0x20 {
-                    throw ToolError.invalidJSON("字符串包含未转义控制字符")
+                    throw ToolError.invalidJSON(OmniL10n.loc("字符串包含未转义控制字符"))
                 } else {
                     result.unicodeScalars.append(ch)
                     advance()
                 }
             }
-            throw ToolError.invalidJSON("字符串缺少闭合引号")
+            throw ToolError.invalidJSON(OmniL10n.loc("字符串缺少闭合引号"))
         }
 
         private mutating func readHex4() throws -> UInt32 {
             var value: UInt32 = 0
             for _ in 0..<4 {
                 guard let ch = current, let digit = hexDigitValue(ch) else {
-                    throw ToolError.invalidJSON("\\u 转义后需要 4 位十六进制字符")
+                    throw ToolError.invalidJSON(OmniL10n.loc("\\u 转义后需要 4 位十六进制字符"))
                 }
                 value = (value << 4) | digit
                 advance()
@@ -386,25 +386,25 @@ public enum DevToolsEngine {
                 advance()
             }
             guard let firstDigit = current else {
-                throw ToolError.invalidJSON("数字格式无效")
+                throw ToolError.invalidJSON(OmniL10n.loc("数字格式无效"))
             }
             if firstDigit == "0" {
                 advance()
                 if let next = current, isDigit(next) {
-                    throw ToolError.invalidJSON("JSON 数字不允许前导零")
+                    throw ToolError.invalidJSON(OmniL10n.loc("JSON 数字不允许前导零"))
                 }
             } else if isDigit1to9(firstDigit) {
                 while let d = current, isDigit(d) {
                     advance()
                 }
             } else {
-                throw ToolError.invalidJSON("数字格式无效")
+                throw ToolError.invalidJSON(OmniL10n.loc("数字格式无效"))
             }
 
             if current == "." {
                 advance()
                 guard let fracFirst = current, isDigit(fracFirst) else {
-                    throw ToolError.invalidJSON("小数点后缺少数字")
+                    throw ToolError.invalidJSON(OmniL10n.loc("小数点后缺少数字"))
                 }
                 while let d = current, isDigit(d) {
                     advance()
@@ -417,7 +417,7 @@ public enum DevToolsEngine {
                     advance()
                 }
                 guard let expFirst = current, isDigit(expFirst) else {
-                    throw ToolError.invalidJSON("指数部分缺少数字")
+                    throw ToolError.invalidJSON(OmniL10n.loc("指数部分缺少数字"))
                 }
                 while let d = current, isDigit(d) {
                     advance()
@@ -430,7 +430,7 @@ public enum DevToolsEngine {
         private mutating func expectLiteral(_ literal: String) throws {
             for expected in literal.unicodeScalars {
                 guard current == expected else {
-                    throw ToolError.invalidJSON("期望 '\(literal)'")
+                    throw ToolError.invalidJSON(OmniL10n.locf("期望 '%@'", "\(literal)"))
                 }
                 advance()
             }
@@ -512,7 +512,7 @@ public enum DevToolsEngine {
     public static func decodeJWT(_ token: String) throws -> DecodedJWT {
         let parts = token.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3 else {
-            throw ToolError.invalidJWT("JWT 必须包含 Header.Payload.Signature 三段")
+            throw ToolError.invalidJWT(OmniL10n.loc("JWT 必须包含 Header.Payload.Signature 三段"))
         }
 
         let headerData = try decodeBase64URLData(String(parts[0]))
@@ -551,7 +551,7 @@ public enum DevToolsEngine {
             base64 += String(repeating: "=", count: 4 - mod)
         }
         guard let data = Data(base64Encoded: base64) else {
-            throw ToolError.invalidJWT("无法解析 Base64URL 分段")
+            throw ToolError.invalidJWT(OmniL10n.loc("无法解析 Base64URL 分段"))
         }
         return data
     }
@@ -851,7 +851,7 @@ public enum DevToolsEngine {
             .split(whereSeparator: { $0.isWhitespace })
             .map(String.init)
         guard fields.count == 5 else {
-            throw ToolError.invalidCron("需要 5 个字段：分 时 日 月 周")
+            throw ToolError.invalidCron(OmniL10n.loc("需要 5 个字段：分 时 日 月 周"))
         }
 
         let minutes = try parseCronField(fields[0], min: 0, max: 59)
@@ -929,15 +929,15 @@ public enum DevToolsEngine {
         for segment in field.split(separator: ",", omittingEmptySubsequences: false) {
             let part = String(segment)
             guard !part.isEmpty else {
-                throw ToolError.invalidCron("空字段段: \(field)")
+                throw ToolError.invalidCron(OmniL10n.locf("空字段段: %@", "\(field)"))
             }
             let stepParts = part.split(separator: "/", omittingEmptySubsequences: false)
-            guard stepParts.count <= 2 else { throw ToolError.invalidCron("字段语法错误: \(part)") }
+            guard stepParts.count <= 2 else { throw ToolError.invalidCron(OmniL10n.locf("字段语法错误: %@", "\(part)")) }
 
             let step: Int
             if stepParts.count == 2 {
                 guard let s = Int(stepParts[1]), s > 0 else {
-                    throw ToolError.invalidCron("步长无效: \(part)")
+                    throw ToolError.invalidCron(OmniL10n.locf("步长无效: %@", "\(part)"))
                 }
                 step = s
             } else {
@@ -955,14 +955,14 @@ public enum DevToolsEngine {
                       let start = Int(bounds[0]),
                       let end = Int(bounds[1]),
                       start >= min, end <= max, start <= end else {
-                    throw ToolError.invalidCron("范围无效: \(part)")
+                    throw ToolError.invalidCron(OmniL10n.locf("范围无效: %@", "\(part)"))
                 }
                 for v in stride(from: start, through: end, by: step) {
                     values.insert(v)
                 }
             } else {
                 guard let exact = Int(rangeToken), exact >= min, exact <= max else {
-                    throw ToolError.invalidCron("数值越界: \(part)")
+                    throw ToolError.invalidCron(OmniL10n.locf("数值越界: %@", "\(part)"))
                 }
                 if stepParts.count == 2 {
                     for v in stride(from: exact, through: max, by: step) {
@@ -974,7 +974,7 @@ public enum DevToolsEngine {
             }
         }
         guard !values.isEmpty else {
-            throw ToolError.invalidCron("空字段: \(field)")
+            throw ToolError.invalidCron(OmniL10n.locf("空字段: %@", "\(field)"))
         }
         return values
     }
@@ -982,21 +982,21 @@ public enum DevToolsEngine {
     private static func buildCronSummary(fields: [String]) -> String {
         let minF = fields[0], hourF = fields[1], dayF = fields[2], monthF = fields[3], weekF = fields[4]
         var parts: [String] = []
-        if monthF != "*" { parts.append("第 \(monthF) 月") }
-        if dayF != "*" { parts.append("每月 \(dayF) 日") }
-        if weekF != "*" { parts.append("周 \(weekF)") }
+        if monthF != "*" { parts.append(OmniL10n.locf("第 %@ 月", "\(monthF)")) }
+        if dayF != "*" { parts.append(OmniL10n.locf("每月 %@ 日", "\(dayF)")) }
+        if weekF != "*" { parts.append(OmniL10n.locf("周 %@", "\(weekF)")) }
         if hourF == "*" && minF.hasPrefix("*/") {
-            parts.append("每隔 \(minF.dropFirst(2)) 分钟")
+            parts.append(OmniL10n.locf("每隔 %@ 分钟", "\(minF.dropFirst(2))"))
         } else if hourF == "*" && minF == "*" {
-            parts.append("每分钟")
+            parts.append(OmniL10n.loc("每分钟"))
         } else if hourF.hasPrefix("*/") && minF == "0" {
-            parts.append("每隔 \(hourF.dropFirst(2)) 小时整点")
+            parts.append(OmniL10n.locf("每隔 %@ 小时整点", "\(hourF.dropFirst(2))"))
         } else {
-            let hStr = hourF == "*" ? "每小时" : "\(hourF) 点"
-            let mStr = minF == "*" ? "每分钟" : "\(minF) 分"
+            let hStr = hourF == "*" ? OmniL10n.loc("每小时") : OmniL10n.locf("%@ 点", "\(hourF)")
+            let mStr = minF == "*" ? OmniL10n.loc("每分钟") : OmniL10n.locf("%@ 分", "\(minF)")
             parts.append("\(hStr) \(mStr)")
         }
-        return parts.joined(separator: " · ") + " 执行"
+        return parts.joined(separator: " · ") + OmniL10n.loc(" 执行")
     }
 
     // MARK: - Extended Utilities (HTML, Unicode, JSON Escape, HMAC, File Hash, NanoID, Claims, Regex Replace)
@@ -1078,7 +1078,7 @@ public enum DevToolsEngine {
         let candidate = isQuoted ? trimmed : input
         if isQuoted {
             guard let data = candidate.data(using: .utf8) else {
-                throw ToolError.invalidJSON("无法读取 UTF-8")
+                throw ToolError.invalidJSON(OmniL10n.loc("无法读取 UTF-8"))
             }
             do {
                 return try JSONDecoder().decode(String.self, from: data)
@@ -1088,13 +1088,13 @@ public enum DevToolsEngine {
         }
         guard let jsonEncoded = try? JSONEncoder().encode(candidate),
               let wrappedStr = String(data: jsonEncoded, encoding: .utf8) else {
-            throw ToolError.invalidJSON("转义字符串解析失败")
+            throw ToolError.invalidJSON(OmniL10n.loc("转义字符串解析失败"))
         }
         _ = wrappedStr
         // Unquoted escaped text such as line1\nline2 -> interpret JSON escape sequences
         let manualWrapped = "\"\(candidate.replacingOccurrences(of: "\"", with: "\\\""))\""
         guard let manualData = manualWrapped.data(using: .utf8) else {
-            throw ToolError.invalidJSON("无法读取 UTF-8")
+            throw ToolError.invalidJSON(OmniL10n.loc("无法读取 UTF-8"))
         }
         do {
             return try JSONDecoder().decode(String.self, from: manualData)
@@ -1154,10 +1154,10 @@ public enum DevToolsEngine {
         if password.contains(where: { !$0.isLetter && !$0.isNumber }) { score += 1 }
 
         switch score {
-        case 0...1: return (score, "较弱")
-        case 2...3: return (score, "中等")
-        case 4: return (score, "强")
-        default: return (score, "极强")
+        case 0...1: return (score, OmniL10n.loc("较弱"))
+        case 2...3: return (score, OmniL10n.loc("中等"))
+        case 4: return (score, OmniL10n.loc("强"))
+        default: return (score, OmniL10n.loc("极强"))
         }
     }
 
@@ -1184,11 +1184,11 @@ public enum DevToolsEngine {
     public static func relativeTimeDescription(from date: Date, now: Date = Date()) -> String {
         let delta = now.timeIntervalSince(date)
         let absDelta = abs(delta)
-        let suffix = delta >= 0 ? "前" : "后"
-        if absDelta < 60 { return "刚刚" }
-        if absDelta < 3600 { return "\(Int(absDelta / 60)) 分钟\(suffix)" }
-        if absDelta < 86400 { return "\(Int(absDelta / 3600)) 小时\(suffix)" }
-        return "\(Int(absDelta / 86400)) 天\(suffix)"
+        let suffix = delta >= 0 ? OmniL10n.loc("前") : OmniL10n.loc("后")
+        if absDelta < 60 { return OmniL10n.loc("刚刚") }
+        if absDelta < 3600 { return OmniL10n.locf("%@ 分钟%@", "\(Int(absDelta / 60))", "\(suffix)") }
+        if absDelta < 86400 { return OmniL10n.locf("%@ 小时%@", "\(Int(absDelta / 3600))", "\(suffix)") }
+        return OmniL10n.locf("%@ 天%@", "\(Int(absDelta / 86400))", "\(suffix)")
     }
 
     public struct JWTClaimRow: Identifiable, Equatable, Sendable {

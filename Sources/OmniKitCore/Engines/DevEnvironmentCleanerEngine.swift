@@ -303,7 +303,7 @@ public enum DevEnvironmentCleanerEngine {
             for url in directoryChildren(jvmDir) where url.pathExtension.lowercased() == "jdk" {
                 let ver = url.deletingPathExtension().lastPathComponent
                 appendRuntime(DevRuntimeItem(
-                    ecosystem: .java, manager: needsAdmin ? "系统 JVM" : "用户 JVM", version: ver,
+                    ecosystem: .java, manager: needsAdmin ? OmniL10n.loc("系统 JVM") : OmniL10n.loc("用户 JVM"), version: ver,
                     displayName: "JDK \(ver)", path: url,
                     sizeBytes: AppUninstallerEngine.directorySize(at: url),
                     requiresAdmin: needsAdmin

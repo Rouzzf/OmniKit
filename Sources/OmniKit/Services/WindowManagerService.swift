@@ -51,7 +51,7 @@ final class WindowManagerService {
     func snapFrontmostWindow(_ action: WindowSnapAction, gap: CGFloat = 0, permissionManager: PermissionManager) {
         guard AXIsProcessTrusted() else {
             ToastHUDController.shared.show(
-                message: "需要辅助功能权限才能控制窗口",
+                message: OmniL10n.loc("需要辅助功能权限才能控制窗口"),
                 symbol: "hand.raised.fill",
                 accent: .orange
             )
@@ -61,12 +61,12 @@ final class WindowManagerService {
 
         let screens = NSScreen.screens
         if (action == .nextDisplay || action == .previousDisplay) && screens.count <= 1 {
-            ToastHUDController.shared.show(message: "当前仅连接单个显示器", symbol: "display", accent: .secondary)
+            ToastHUDController.shared.show(message: OmniL10n.loc("当前仅连接单个显示器"), symbol: "display", accent: .secondary)
             return
         }
 
         guard let targetApp = resolveTargetApplication() else {
-            ToastHUDController.shared.show(message: "未找到可调整的活动窗口", symbol: "macwindow", accent: .secondary)
+            ToastHUDController.shared.show(message: OmniL10n.loc("未找到可调整的活动窗口"), symbol: "macwindow", accent: .secondary)
             return
         }
 
@@ -77,7 +77,7 @@ final class WindowManagerService {
             err = AXUIElementCopyAttributeValue(appElement, kAXMainWindowAttribute as CFString, &focusedValue)
         }
         guard err == .success, let windowCF = focusedValue else {
-            ToastHUDController.shared.show(message: "当前应用没有可调整的聚焦窗口", symbol: "macwindow", accent: .secondary)
+            ToastHUDController.shared.show(message: OmniL10n.loc("当前应用没有可调整的聚焦窗口"), symbol: "macwindow", accent: .secondary)
             return
         }
         let windowElement = windowCF as! AXUIElement
@@ -126,7 +126,7 @@ final class WindowManagerService {
         if applied {
             ToastHUDController.shared.show(message: action.title, symbol: action.sfSymbol, accent: .indigo)
         } else {
-            ToastHUDController.shared.show(message: "该窗口不支持或拒绝调整尺寸", symbol: "exclamationmark.triangle", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("该窗口不支持或拒绝调整尺寸"), symbol: "exclamationmark.triangle", accent: .orange)
         }
     }
 
@@ -249,7 +249,7 @@ final class WindowManagerService {
     @discardableResult
     func applyWorkspace(_ preset: WindowWorkspacePreset, permissionManager: PermissionManager) -> Int {
         guard AXIsProcessTrusted() else {
-            ToastHUDController.shared.show(message: "需要辅助功能权限才能恢复窗口布局", symbol: "hand.raised.fill", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("需要辅助功能权限才能恢复窗口布局"), symbol: "hand.raised.fill", accent: .orange)
             permissionManager.request(.accessibility)
             return 0
         }

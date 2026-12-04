@@ -8,10 +8,10 @@ public enum ClipboardKind: String, Codable, Sendable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .text: return "文本"
-        case .url: return "链接"
-        case .color: return "颜色"
-        case .image: return "图片"
+        case .text: return OmniL10n.loc("文本")
+        case .url: return OmniL10n.loc("链接")
+        case .color: return OmniL10n.loc("颜色")
+        case .image: return OmniL10n.loc("图片")
         }
     }
 
@@ -58,9 +58,9 @@ public struct ClipboardItem: Identifiable, Codable, Sendable, Equatable, Hashabl
     public var previewTitle: String {
         switch kind {
         case .image:
-            return imageFileName ?? "剪贴板图片"
+            return imageFileName ?? OmniL10n.loc("剪贴板图片")
         case .color:
-            return hexColor ?? text ?? "颜色"
+            return hexColor ?? text ?? OmniL10n.loc("颜色")
         case .url, .text:
             let trimmed = (text ?? "")
                 .replacingOccurrences(of: "\n", with: " ")
@@ -68,7 +68,7 @@ public struct ClipboardItem: Identifiable, Codable, Sendable, Equatable, Hashabl
             if trimmed.count > 120 {
                 return String(trimmed.prefix(120)) + "…"
             }
-            return trimmed.isEmpty ? "(空白文本)" : trimmed
+            return trimmed.isEmpty ? OmniL10n.loc("(空白文本)") : trimmed
         }
     }
 }

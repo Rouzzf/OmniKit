@@ -74,7 +74,7 @@ public struct SystemMetricsSnapshot: Sendable, Equatable {
         loadAverage5m: Double = 0,
         loadAverage15m: Double = 0,
         uptimeSeconds: TimeInterval = 0,
-        thermalStateLabel: String = "正常",
+        thermalStateLabel: String = OmniL10n.loc("正常"),
         gpuUtilizationPercent: Double = 0,
         gpuRendererPercent: Double = 0,
         gpuTilerPercent: Double = 0,
@@ -241,7 +241,7 @@ public enum SystemMetricsFormatter {
         }
     }
 
-    public static func formatUptime(_ seconds: TimeInterval) -> String {
+    public static func formatUptime(_ seconds: TimeInterval, lang: AppLanguage = .zhHans) -> String {
         let safeSeconds: Double = (seconds.isFinite && seconds > 0)
             ? min(seconds, Double(Int.max / 2))
             : 0
@@ -250,11 +250,11 @@ public enum SystemMetricsFormatter {
         let hours = (totalMinutes % (24 * 60)) / 60
         let minutes = totalMinutes % 60
         if days > 0 {
-            return "\(days)天 \(hours)小时 \(minutes)分"
+            return OmniL10n.locf("%@天 %@小时 %@分", lang: lang, "\(days)", "\(hours)", "\(minutes)")
         } else if hours > 0 {
-            return "\(hours)小时 \(minutes)分"
+            return OmniL10n.locf("%@小时 %@分", lang: lang, "\(hours)", "\(minutes)")
         } else {
-            return "\(minutes)分钟"
+            return OmniL10n.locf("%@分钟", lang: lang, "\(minutes)")
         }
     }
 }

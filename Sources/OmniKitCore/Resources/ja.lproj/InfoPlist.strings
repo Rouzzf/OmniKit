@@ -1,0 +1,5 @@
+"NSScreenCaptureUsageDescription" = "OmniKit は範囲スクリーンショット、フローティングピン、画面収録、OCR テキスト認識のために画面収録の許可を必要とします。";
+"NSMicrophoneUsageDescription" = "OmniKit の画面収録で「マイク音声」を有効にした場合のみマイクへアクセスします。";
+"NSAppleEventsUsageDescription" = "OmniKit は現在の Finder ウィンドウのパスを取得し、右クリックアクションを実行するためにオートメーション権限を必要とします。";
+"NSCalendarsFullAccessUsageDescription" = "OmniKit ミニカレンダーは今日の予定表示とオンライン会議へのワンクリック参加のためにカレンダーを読み取ります。";
+"NSCalendarsUsageDescription" = "OmniKit ミニカレンダーは今日の予定表示とオンライン会議へのワンクリック参加のためにカレンダーを読み取ります。";

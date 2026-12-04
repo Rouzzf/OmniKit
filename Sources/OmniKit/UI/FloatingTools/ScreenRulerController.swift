@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import OmniKitCore
 
 /// Full-screen Retina transparent crosshair & pixel measurement overlay (zero screen recording permission needed).
 @MainActor
@@ -53,7 +54,7 @@ final class ScreenRulerController {
             pb.clearContents()
             pb.setString(text, forType: .string)
             ToastHUDController.shared.show(
-                message: "已复制像素尺寸 \(text) px",
+                message: OmniL10n.locf("已复制像素尺寸 %@ px", "\(text)"),
                 symbol: "ruler",
                 accent: .cyan
             )
@@ -185,7 +186,7 @@ private final class ScreenRulerCanvasView: NSView {
                 pb.clearContents()
                 pb.setString(coords, forType: .string)
                 ToastHUDController.shared.show(
-                    message: "已复制坐标 (\(coords))",
+                    message: OmniL10n.locf("已复制坐标 (%@)", "\(coords)"),
                     symbol: "ruler",
                     accent: .cyan
                 )
@@ -302,7 +303,7 @@ private final class ScreenRulerCanvasView: NSView {
         // Cursor live coordinate HUD
         let topDownY = max(0, Int((bounds.height - cursorPoint.y).rounded()))
         let curX = max(0, Int(cursorPoint.x.rounded()))
-        let coordText = isFrozen ? "冻结  X \(curX) · Y \(topDownY)" : "X \(curX) · Y \(topDownY)"
+        let coordText = isFrozen ? OmniL10n.locf("冻结  X %@ · Y %@", "\(curX)", "\(topDownY)") : "X \(curX) · Y \(topDownY)"
         let offsetX: CGFloat = cursorPoint.x > bounds.width - 170 ? -82 : 72
         let offsetY: CGFloat = cursorPoint.y < 60 ? 28 : -26
         drawFloatingBadge(
@@ -312,7 +313,7 @@ private final class ScreenRulerCanvasView: NSView {
         )
 
         // Bottom instruction pill
-        let hint = "拖拽测量像素宽高 · C 复制尺寸 · Space 冻结准线 · R 清除选区 · Esc / 右键退出"
+        let hint = OmniL10n.loc("拖拽测量像素宽高 · C 复制尺寸 · Space 冻结准线 · R 清除选区 · Esc / 右键退出")
         drawFloatingBadge(
             text: hint,
             center: CGPoint(x: bounds.midX, y: 42),

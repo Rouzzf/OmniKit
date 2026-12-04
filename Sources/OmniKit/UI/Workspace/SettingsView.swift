@@ -12,6 +12,12 @@ struct SettingsView: View {
     @State private var recorderMonitor: Any?
     @State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
     @State private var inspectedExtension: InstalledOmniExtension?
+    @State private var showCreateExtensionSheet = false
+    @State private var newExtID = ""
+    @State private var newExtName = ""
+    @State private var newExtTrigger = ""
+    @State private var newExtOutputMode: ExtensionOutputMode = .list
+    @State private var newExtUsePython = true
 
     private enum SettingsSection: Int, CaseIterable, Identifiable {
         case modules = 0
@@ -24,11 +30,11 @@ struct SettingsView: View {
 
         var title: String {
             switch self {
-            case .modules: return "模块开关"
-            case .menuBar: return "菜单栏监控"
-            case .shortcuts: return "全局快捷键"
-            case .general: return "交互与外观"
-            case .permissions: return "系统权限"
+            case .modules: return OmniL10n.loc("模块开关")
+            case .menuBar: return OmniL10n.loc("菜单栏监控")
+            case .shortcuts: return OmniL10n.loc("全局快捷键")
+            case .general: return OmniL10n.loc("交互与外观")
+            case .permissions: return OmniL10n.loc("系统权限")
             }
         }
 
@@ -161,6 +167,70 @@ struct SettingsView: View {
             }
             .padding(16)
             .frame(width: 560, height: 380)
+        }
+        .sheet(isPresented: $showCreateExtensionSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: "wand.and.stars")
+                        .font(.title3)
+                        .foregroundStyle(.purple)
+                    Text(OmniL10n.loc("新建社区扩展模板", lang: appState.appLanguage))
+                        .font(.system(size: 15, weight: .bold))
+                    Spacer()
+                    OmniActionButton(title: appState.t("关闭", "Close"), role: .secondary, height: 24) {
+                        showCreateExtensionSheet = false
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    OmniTextField(placeholder: OmniL10n.loc("扩展 ID（英文短横线，如 my-ext）", lang: appState.appLanguage), text: $newExtID)
+                    OmniTextField(placeholder: OmniL10n.loc("扩展显示名称", lang: appState.appLanguage), text: $newExtName)
+                    OmniTextField(placeholder: OmniL10n.loc("命令面板触发词（如 myext）", lang: appState.appLanguage), text: $newExtTrigger)
+                    HStack(spacing: 12) {
+                        Picker(OmniL10n.loc("输出模式", lang: appState.appLanguage), selection: $newExtOutputMode) {
+                            Text("List").tag(ExtensionOutputMode.list)
+                            Text("Preview HUD").tag(ExtensionOutputMode.preview)
+                            Text("Clipboard").tag(ExtensionOutputMode.clipboard)
+                            Text("Toast").tag(ExtensionOutputMode.toast)
+                            Text("Open URL").tag(ExtensionOutputMode.openURL)
+                        }
+                        .frame(width: 220)
+
+                        Toggle("Python 3", isOn: $newExtUsePython)
+                            .toggleStyle(.switch)
+                    }
+                }
+
+                Spacer()
+
+                HStack {
+                    Spacer()
+                    OmniActionButton(title: OmniL10n.loc("生成并在访达中打开", lang: appState.appLanguage), systemImage: "folder.badge.plus", role: .primary, height: 28) {
+                        do {
+                            let created = try ExtensionManifestEngine.createExtensionTemplate(
+                                id: newExtID,
+                                name: newExtName,
+                                trigger: newExtTrigger,
+                                outputMode: newExtOutputMode,
+                                usePython: newExtUsePython,
+                                in: appState.extensionsDirectory
+                            )
+                            appState.reloadExtensions()
+                            showCreateExtensionSheet = false
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: created.scriptPath)])
+                            ToastHUDController.shared.show(
+                                message: OmniL10n.loc("已创建扩展模板", lang: appState.appLanguage) + " \(created.manifest.name)",
+                                symbol: "checkmark.circle.fill",
+                                accent: .green
+                            )
+                        } catch {
+                            ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .frame(width: 480, height: 300)
         }
     }
 
@@ -335,8 +405,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(appState.t("托盘弹窗 8 宫格快捷入口定制（当前已选 \(appState.popoverTileIDs.count)/8）",
-                                            "Popover Bento Grid (\(appState.popoverTileIDs.count)/8 selected)"))
+                            Text(OmniL10n.locf("托盘弹窗 8 宫格快捷入口定制（当前已选 %@/8）", "\(appState.popoverTileIDs.count)"))
                                 .font(.system(size: 13.5, weight: .semibold))
                             Text(appState.t("勾选最常用的工具固定在托盘弹窗主面板上", "Pin your favorite quick actions to the menu bar popover"))
                                 .font(.system(size: 11))
@@ -396,10 +465,19 @@ struct SettingsView: View {
                         options: AppAppearanceMode.allCases.map { ($0, OmniL10n.appearanceTitle($0.rawValue, lang: appState.appLanguage)) },
                         selection: $appState.appearanceMode
                     )
-                    OmniSegmentedControl(
-                        options: AppLanguage.allCases.map { ($0, $0.title) },
-                        selection: $appState.appLanguage
-                    )
+                    HStack(spacing: 10) {
+                        Text(OmniL10n.loc("界面语言", lang: appState.appLanguage))
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Picker("", selection: $appState.appLanguage) {
+                            ForEach(AppLanguage.allCases) { item in
+                                Text(item.title).tag(item)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 210)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -517,11 +595,11 @@ struct SettingsView: View {
                         }
                         if let info = appState.latestUpdateInfo {
                             if info.isUpdateAvailable {
-                                OmniActionButton(title: appState.t("下载 v\(info.latestVersion)", "Download v\(info.latestVersion)"), systemImage: "arrow.down.circle.fill", role: .primary, height: 28) {
+                                OmniActionButton(title: OmniL10n.locf("下载 v%@", "\(info.latestVersion)"), systemImage: "arrow.down.circle.fill", role: .primary, height: 28) {
                                     NSWorkspace.shared.open(info.dmgDownloadURL ?? info.htmlURL)
                                 }
                             } else {
-                                OmniBadge(text: appState.t("已是最新 v\(info.currentVersion)", "Up to date v\(info.currentVersion)"), color: .green, showDot: true)
+                                OmniBadge(text: OmniL10n.locf("已是最新 v%@", "\(info.currentVersion)"), color: .green, showDot: true)
                             }
                         } else if let err = appState.updateCheckError {
                             Text(err)
@@ -541,7 +619,7 @@ struct SettingsView: View {
                             .font(.system(size: 13.5, weight: .semibold))
                         Spacer()
                         OmniBadge(
-                            text: appState.t("已安装 \(appState.installedExtensions.count) 个扩展", "\(appState.installedExtensions.count) installed"),
+                            text: OmniL10n.locf("已安装 %@ 个扩展", "\(appState.installedExtensions.count)"),
                             color: .purple,
                             showDot: true
                         )
@@ -605,6 +683,14 @@ struct SettingsView: View {
                         OmniActionButton(title: appState.t("安装扩展目录…", "Install Extension Folder…"), systemImage: "plus.circle", role: .primary, height: 26) {
                             installExtensionFolder()
                         }
+                        OmniActionButton(title: OmniL10n.loc("新建扩展模板…"), systemImage: "wand.and.stars", role: .secondary, height: 26) {
+                            newExtID = "my-custom-ext"
+                            newExtName = "My Custom Extension"
+                            newExtTrigger = "myext"
+                            newExtOutputMode = .list
+                            newExtUsePython = true
+                            showCreateExtensionSheet = true
+                        }
                         OmniActionButton(title: appState.t("扩展目录", "Extensions Folder"), systemImage: "folder", role: .secondary, height: 26) {
                             try? FileManager.default.createDirectory(at: appState.extensionsDirectory, withIntermediateDirectories: true)
                             NSWorkspace.shared.activateFileViewerSelecting([appState.extensionsDirectory])
@@ -612,7 +698,7 @@ struct SettingsView: View {
                         OmniActionButton(title: appState.t("重新扫描", "Rescan"), systemImage: "arrow.clockwise", role: .secondary, height: 26) {
                             appState.reloadExtensions()
                             ToastHUDController.shared.show(
-                                message: appState.t("已加载 \(appState.installedExtensions.count) 个扩展", "Loaded \(appState.installedExtensions.count) extensions"),
+                                message: OmniL10n.locf("已加载 %@ 个扩展", "\(appState.installedExtensions.count)"),
                                 symbol: "puzzlepiece.extension.fill",
                                 accent: .purple
                             )
@@ -622,7 +708,7 @@ struct SettingsView: View {
                     Divider().opacity(0.45)
 
                     HStack(spacing: 10) {
-                        Text(appState.t("自定义单文件脚本 (\(appState.customScripts.count))", "Scripts (\(appState.customScripts.count))"))
+                        Text(OmniL10n.locf("自定义单文件脚本 (%@)", "\(appState.customScripts.count)"))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.secondary)
                         OmniActionButton(title: appState.t("脚本目录", "Scripts Folder"), systemImage: "terminal", role: .secondary, height: 26) {
@@ -658,7 +744,7 @@ struct SettingsView: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.prompt = "选择同步目录"
+        panel.prompt = OmniL10n.loc("选择同步目录")
         if panel.runModal() == .OK, let url = panel.url {
             appState.syncDirectoryPath = url.path
         }
@@ -673,9 +759,9 @@ struct SettingsView: View {
             let backup = appState.buildConfigBackup()
             let data = try ConfigBackupEngine.encode(backup)
             try data.write(to: url, options: .atomic)
-            ToastHUDController.shared.show(message: "已导出配置备份到 \(url.lastPathComponent)", symbol: "checkmark.circle.fill", accent: .green)
+            ToastHUDController.shared.show(message: OmniL10n.locf("已导出配置备份到 %@", "\(url.lastPathComponent)"), symbol: "checkmark.circle.fill", accent: .green)
         } catch {
-            ToastHUDController.shared.show(message: "导出失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle", accent: .red)
+            ToastHUDController.shared.show(message: OmniL10n.locf("导出失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle", accent: .red)
         }
     }
 
@@ -689,9 +775,9 @@ struct SettingsView: View {
             let data = try Data(contentsOf: url)
             let backup = try ConfigBackupEngine.decode(data)
             appState.applyConfigBackup(backup)
-            ToastHUDController.shared.show(message: "已成功导入并恢复配置", symbol: "checkmark.circle.fill", accent: .green)
+            ToastHUDController.shared.show(message: OmniL10n.loc("已成功导入并恢复配置"), symbol: "checkmark.circle.fill", accent: .green)
         } catch {
-            ToastHUDController.shared.show(message: "导入失败：文件格式无效", symbol: "exclamationmark.triangle", accent: .red)
+            ToastHUDController.shared.show(message: OmniL10n.loc("导入失败：文件格式无效"), symbol: "exclamationmark.triangle", accent: .red)
         }
     }
 
@@ -706,7 +792,7 @@ struct SettingsView: View {
                 OmniActionButton(title: appState.t("恢复默认快捷键", "Reset All Shortcuts"), systemImage: "arrow.counterclockwise", role: .secondary, height: 26) {
                     stopRecording()
                     appState.hotkeyManager.resetAllToDefaults { appState.isEnabled($0) }
-                    ToastHUDController.shared.show(message: "已恢复全部默认快捷键", symbol: "keyboard", accent: .blue)
+                    ToastHUDController.shared.show(message: OmniL10n.loc("已恢复全部默认快捷键"), symbol: "keyboard", accent: .blue)
                 }
             }
 
@@ -730,7 +816,7 @@ struct SettingsView: View {
                             }
                         } label: {
                             if isRecording {
-                                OmniBadge(text: "请按下新快捷键…", color: .accentColor, showDot: true)
+                                OmniBadge(text: OmniL10n.loc("请按下新快捷键…"), color: .accentColor, showDot: true)
                             } else {
                                 ShortcutBadge(text: appState.hotkeyManager.displayLabel(for: action))
                                     .opacity(isHotkeyDisabled ? 0.45 : 1.0)
@@ -747,7 +833,7 @@ struct SettingsView: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
-                        .help(isHotkeyDisabled ? "已禁用此快捷键（不与 IDE/设计软件冲突）" : "已启用此快捷键")
+                        .help(isHotkeyDisabled ? OmniL10n.loc("已禁用此快捷键（不与 IDE/设计软件冲突）") : OmniL10n.loc("已启用此快捷键"))
                     }
                 }
             }
@@ -835,24 +921,32 @@ struct SettingsView: View {
             .map { $0.id.rawValue }
             .joined(separator: ", ")
         let permLines = SystemPermission.allCases.map { perm in
-            "- \(perm.title): \(appState.permissionManager.isGranted(perm) ? "已授权" : "未授权")"
+            let stateText = appState.permissionManager.isGranted(perm)
+                ? OmniL10n.loc("已授权")
+                : OmniL10n.loc("未授权")
+            return "- \(perm.title): \(stateText)"
         }.joined(separator: "\n")
 
-        let report = """
-        # OmniKit 诊断报告
-        - 生成时间: \(ISO8601DateFormatter().string(from: Date()))
-        - macOS 版本: \(osVersion)
-        - 机型 / 芯片: \(metrics.modelIdentifier) / \(metrics.cpuBrand)
-        - CPU / GPU / 内存 / 磁盘: \(String(format: "%.1f%%", metrics.cpuTotal)) / \(String(format: "%.1f%%", metrics.gpuUtilizationPercent)) / \(SystemMetricsFormatter.formatBytes(metrics.memoryUsedBytes))/\(SystemMetricsFormatter.formatBytes(metrics.memoryTotalBytes)) / \(SystemMetricsFormatter.formatBytes(metrics.diskUsedBytes))/\(SystemMetricsFormatter.formatBytes(metrics.diskTotalBytes))
-        - 主网卡 / 内网 IP: \(metrics.primaryInterface) (\(metrics.localIPAddress))
-        - 活跃内网穿透: \(appState.tunnelService.activeTunnelCount) 条
-        - 抓包代理状态: \(appState.packetCaptureService.isRunning ? "运行中 (端口 \(appState.packetCaptureService.port))" : "未开启")
-        - 已启用模块: \(enabledList)
+        let captureStatus = appState.packetCaptureService.isRunning
+            ? OmniL10n.locf("运行中 (端口 %@)", "\(appState.packetCaptureService.port)")
+            : OmniL10n.loc("未开启")
 
-        ## 系统权限状态
-        \(permLines)
-        """
-        appState.clipboardService.copyPlainText(report, toastMessage: "已复制 Markdown 系统诊断报告")
+        let reportLines: [String] = [
+            "# \(OmniL10n.loc("OmniKit 诊断报告"))",
+            "- \(OmniL10n.loc("生成时间")): \(ISO8601DateFormatter().string(from: Date()))",
+            "- \(OmniL10n.loc("macOS 版本")): \(osVersion)",
+            "- \(OmniL10n.loc("机型 / 芯片")): \(metrics.modelIdentifier) / \(metrics.cpuBrand)",
+            "- CPU / GPU / \(OmniL10n.loc("内存")) / \(OmniL10n.loc("磁盘")): \(String(format: "%.1f%%", metrics.cpuTotal)) / \(String(format: "%.1f%%", metrics.gpuUtilizationPercent)) / \(SystemMetricsFormatter.formatBytes(metrics.memoryUsedBytes))/\(SystemMetricsFormatter.formatBytes(metrics.memoryTotalBytes)) / \(SystemMetricsFormatter.formatBytes(metrics.diskUsedBytes))/\(SystemMetricsFormatter.formatBytes(metrics.diskTotalBytes))",
+            "- \(OmniL10n.loc("主网卡 / 内网 IP")): \(metrics.primaryInterface) (\(metrics.localIPAddress))",
+            "- \(OmniL10n.loc("活跃内网穿透")): \(appState.tunnelService.activeTunnelCount)",
+            "- \(OmniL10n.loc("抓包代理状态")): \(captureStatus)",
+            "- \(OmniL10n.loc("已启用模块")): \(enabledList)",
+            "",
+            "## \(OmniL10n.loc("系统权限状态"))",
+            permLines
+        ]
+        let report = reportLines.joined(separator: "\n")
+        appState.clipboardService.copyPlainText(report, toastMessage: OmniL10n.loc("已复制 Markdown 系统诊断报告"))
     }
 
     private func setLaunchAtLogin(enabled: Bool) {
@@ -864,14 +958,14 @@ struct SettingsView: View {
             }
             launchAtLogin = (SMAppService.mainApp.status == .enabled) || enabled
             ToastHUDController.shared.show(
-                message: enabled ? "已启用开机自动启动" : "已关闭开机自动启动",
+                message: enabled ? OmniL10n.loc("已启用开机自动启动") : OmniL10n.loc("已关闭开机自动启动"),
                 symbol: "power.circle.fill",
                 accent: enabled ? .green : .secondary
             )
         } catch {
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
             ToastHUDController.shared.show(
-                message: "将 OmniKit.app 拖入「应用程序」文件夹后即可注册开机自启",
+                message: OmniL10n.loc("将 OmniKit.app 拖入「应用程序」文件夹后即可注册开机自启"),
                 symbol: "exclamationmark.triangle",
                 accent: .orange
             )
@@ -904,7 +998,7 @@ struct SettingsView: View {
                 }
                 stopRecording()
                 ToastHUDController.shared.show(
-                    message: "已更新「\(action.title)」为 \(combo.displayLabel)",
+                    message: OmniL10n.locf("已更新「%@」为 %@", "\(action.title)", "\(combo.displayLabel)"),
                     symbol: "keyboard",
                     accent: .green
                 )

@@ -9,7 +9,7 @@ public enum UpdateSource: String, Codable, Sendable {
         switch self {
         case .brewFormula: return "Homebrew Formula"
         case .brewCask: return "Homebrew Cask"
-        case .sparkleApp: return "Sparkle 应用"
+        case .sparkleApp: return OmniL10n.loc("Sparkle 应用")
         }
     }
 }
@@ -319,7 +319,7 @@ public enum AppUpdaterEngine {
                 do {
                     try p.run()
                 } catch {
-                    continuation.resume(returning: ([], true, "运行 brew 失败：\(error.localizedDescription)"))
+                    continuation.resume(returning: ([], true, OmniL10n.locf("运行 brew 失败：%@", "\(error.localizedDescription)")))
                     return
                 }
 
@@ -334,7 +334,7 @@ public enum AppUpdaterEngine {
                 if sema.wait(timeout: .now() + 18) == .timedOut {
                     p.terminate()
                     _ = readGroup.wait(timeout: .now() + 0.3)
-                    continuation.resume(returning: ([], true, "brew outdated 检查超时"))
+                    continuation.resume(returning: ([], true, OmniL10n.loc("brew outdated 检查超时")))
                     return
                 }
                 _ = readGroup.wait(timeout: .now() + 0.5)

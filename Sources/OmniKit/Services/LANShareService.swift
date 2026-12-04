@@ -10,6 +10,10 @@ struct LANTransferLog: Identifiable, Sendable {
     let kind: String // "收到文件" / "收到文本" / "已下载"
     let summary: String
     let fileURL: URL?
+
+    var isIncoming: Bool {
+        kind == "收到文件" || kind == "收到文本"
+    }
 }
 
 @Observable
@@ -92,7 +96,7 @@ final class LANShareService {
         try? FileManager.default.createDirectory(at: downloadDirectory, withIntermediateDirectories: true)
 
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
-            lastError = "端口 \(port) 无效"
+            lastError = OmniL10n.locf("端口 %@ 无效", "\(port)")
             return
         }
 
@@ -107,7 +111,7 @@ final class LANShareService {
                         self.lastError = nil
                     case .failed(let err):
                         self.isRunning = false
-                        self.lastError = "启动局域网服务失败：\(err.localizedDescription)"
+                        self.lastError = OmniL10n.locf("启动局域网服务失败：%@", "\(err.localizedDescription)")
                     case .cancelled:
                         self.isRunning = false
                     default:
@@ -121,7 +125,7 @@ final class LANShareService {
             newListener.start(queue: queue)
             self.listener = newListener
         } catch {
-            lastError = "无法监听端口 \(port)：\(error.localizedDescription)"
+            lastError = OmniL10n.locf("无法监听端口 %@：%@", "\(port)", "\(error.localizedDescription)")
         }
     }
 
@@ -237,7 +241,7 @@ final class LANShareService {
             guard let fileData = try? Data(contentsOf: fileURL) else {
                 return LANShareEngine.buildHTTPResponse(status: 500, statusText: "Read Error", contentType: "text/plain", body: Data("Read failed".utf8))
             }
-            receivedLogs.insert(LANTransferLog(kind: "对方下载", summary: fileURL.lastPathComponent, fileURL: fileURL), at: 0)
+            receivedLogs.insert(LANTransferLog(kind: OmniL10n.loc("对方下载"), summary: fileURL.lastPathComponent, fileURL: fileURL), at: 0)
             let encodedName = fileURL.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? fileURL.lastPathComponent
             return LANShareEngine.buildHTTPResponse(
                 status: 200,
@@ -261,12 +265,12 @@ final class LANShareService {
                 let target = uniqueDestination(for: file.fileName, in: downloadDirectory)
                 if (try? file.data.write(to: target, options: .atomic)) != nil {
                     savedNames.append(target.lastPathComponent)
-                    receivedLogs.insert(LANTransferLog(kind: "收到文件", summary: target.lastPathComponent, fileURL: target), at: 0)
+                    receivedLogs.insert(LANTransferLog(kind: OmniL10n.loc("收到文件"), summary: target.lastPathComponent, fileURL: target), at: 0)
                 }
             }
             if !savedNames.isEmpty {
                 ToastHUDController.shared.show(
-                    message: "局域网收到 \(savedNames.count) 个文件：\(savedNames[0])",
+                    message: OmniL10n.locf("局域网收到 %@ 个文件：%@", "\(savedNames.count)", "\(savedNames[0])"),
                     symbol: "arrow.down.doc.fill",
                     accent: .green
                 )
@@ -277,7 +281,7 @@ final class LANShareService {
                 let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
                 return (id: "\(idx)", name: url.lastPathComponent, sizeLabel: SystemMetricsFormatter.formatBytes(size))
             }
-            let flash = savedNames.isEmpty ? "未检测到上传文件" : "已成功发送到 Mac：\(savedNames.joined(separator: ", "))"
+            let flash = savedNames.isEmpty ? OmniL10n.loc("未检测到上传文件") : OmniL10n.locf("已成功发送到 Mac：%@", "\(savedNames.joined(separator: ", "))")
             let html = LANShareEngine.renderMobilePortalHTML(
                 sharedFiles: entries,
                 sharedText: sharedText,
@@ -295,8 +299,8 @@ final class LANShareService {
                 let pb = NSPasteboard.general
                 pb.clearContents()
                 pb.setString(receivedText, forType: .string)
-                receivedLogs.insert(LANTransferLog(kind: "收到文本", summary: receivedText, fileURL: nil), at: 0)
-                ToastHUDController.shared.show(message: "已接收局域网文本并写入 Mac 剪贴板", symbol: "doc.on.clipboard.fill", accent: .cyan)
+                receivedLogs.insert(LANTransferLog(kind: OmniL10n.loc("收到文本"), summary: receivedText, fileURL: nil), at: 0)
+                ToastHUDController.shared.show(message: OmniL10n.loc("已接收局域网文本并写入 Mac 剪贴板"), symbol: "doc.on.clipboard.fill", accent: .cyan)
             }
             let entries = sharedFiles.enumerated().map { idx, url in
                 let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
@@ -308,7 +312,7 @@ final class LANShareService {
                 sharedText: sharedText,
                 allowUpload: allowUpload,
                 pinQuery: pinParam,
-                flashMessage: receivedText.isEmpty ? nil : "文本已复制到 Mac 剪贴板"
+                flashMessage: receivedText.isEmpty ? nil : OmniL10n.loc("文本已复制到 Mac 剪贴板")
             )
             return LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8))
         }

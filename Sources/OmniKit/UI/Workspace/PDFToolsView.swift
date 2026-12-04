@@ -61,7 +61,7 @@ struct PDFToolsView: View {
     private var mergePane: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                OmniActionButton(title: "添加 PDF 文件…", systemImage: "plus", role: .secondary) {
+                OmniActionButton(title: OmniL10n.loc("添加 PDF 文件…"), systemImage: "plus", role: .secondary) {
                     pickPDFs(allowsMultiple: true) { urls in
                         for u in urls {
                             if !mergeList.contains(where: { $0.url == u }), let info = PDFToolsEngine.inspectPDF(url: u) {
@@ -71,21 +71,21 @@ struct PDFToolsView: View {
                     }
                 }
                 if !mergeList.isEmpty {
-                    OmniActionButton(title: "清空列表", role: .destructive) {
+                    OmniActionButton(title: OmniL10n.loc("清空列表"), role: .destructive) {
                         mergeList.removeAll()
                     }
                 }
                 Spacer()
                 let totalPages = mergeList.reduce(0) { $0 + $1.pageCount }
-                OmniBadge(text: "\(mergeList.count) 个文件 · 共 \(totalPages) 页", color: .cyan)
-                OmniActionButton(title: "合并并导出 PDF", systemImage: "doc.on.doc", role: .primary) {
+                OmniBadge(text: OmniL10n.locf("%@ 个文件 · 共 %@ 页", "\(mergeList.count)", "\(totalPages)"), color: .cyan)
+                OmniActionButton(title: OmniL10n.loc("合并并导出 PDF"), systemImage: "doc.on.doc", role: .primary) {
                     runMerge()
                 }
                 .disabled(mergeList.count < 2)
             }
 
             if mergeList.isEmpty {
-                dropHintCard(title: "拖入或添加多个 PDF 文件", subtitle: "支持调整上下顺序，一键合并为单个高质量 PDF")
+                dropHintCard(title: OmniL10n.loc("拖入或添加多个 PDF 文件"), subtitle: OmniL10n.loc("支持调整上下顺序，一键合并为单个高质量 PDF"))
             } else {
                 VStack(spacing: 8) {
                     ForEach(Array(mergeList.enumerated()), id: \.element.id) { idx, item in
@@ -97,7 +97,7 @@ struct PDFToolsView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.fileName)
                                         .font(.system(size: 13, weight: .semibold))
-                                    Text("\(item.pageCount) 页 · \(SystemMetricsFormatter.formatBytes(UInt64(item.fileSizeBytes)))")
+                                    Text(OmniL10n.locf("%@ 页 · %@", "\(item.pageCount)", "\(SystemMetricsFormatter.formatBytes(UInt64(item.fileSizeBytes)))"))
                                         .font(OmniFont.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -141,7 +141,7 @@ struct PDFToolsView: View {
     private var splitPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                OmniActionButton(title: splitDoc == nil ? "选择源 PDF 文件…" : "更换 PDF…", systemImage: "doc.badge.plus", role: .secondary) {
+                OmniActionButton(title: splitDoc == nil ? OmniL10n.loc("选择源 PDF 文件…") : OmniL10n.loc("更换 PDF…"), systemImage: "doc.badge.plus", role: .secondary) {
                     pickPDFs(allowsMultiple: false) { urls in
                         if let first = urls.first {
                             splitDoc = PDFToolsEngine.inspectPDF(url: first)
@@ -152,7 +152,7 @@ struct PDFToolsView: View {
                     }
                 }
                 if let doc = splitDoc {
-                    OmniBadge(text: "\(doc.fileName) · \(doc.pageCount) 页", color: .blue, showDot: true)
+                    OmniBadge(text: OmniL10n.locf("%@ · %@ 页", "\(doc.fileName)", "\(doc.pageCount)"), color: .blue, showDot: true)
                 }
                 Spacer()
             }
@@ -160,30 +160,30 @@ struct PDFToolsView: View {
             if let doc = splitDoc {
                 OmniCard(padding: 14) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("页码范围（支持 1-3, 5, 8-10；留空表示全部 \(doc.pageCount) 页）")
+                        Text(OmniL10n.locf("页码范围（支持 1-3, 5, 8-10；留空表示全部 %@ 页）", "\(doc.pageCount)"))
                             .font(.system(size: 12.5, weight: .semibold))
-                        OmniTextField(placeholder: "例如: 1-3, 5", text: $pageRangeText)
+                        OmniTextField(placeholder: OmniL10n.loc("例如: 1-3, 5"), text: $pageRangeText)
 
                         HStack(spacing: 10) {
-                            OmniActionButton(title: "提取生成新 PDF", systemImage: "scissors", role: .primary) {
+                            OmniActionButton(title: OmniL10n.loc("提取生成新 PDF"), systemImage: "scissors", role: .primary) {
                                 runExtractPDF(doc: doc)
                             }
 
-                            Picker("PNG 分辨率", selection: $exportScale) {
-                                Text("1x 标准").tag(CGFloat(1.0))
-                                Text("2x 高清").tag(CGFloat(2.0))
-                                Text("3x 超清").tag(CGFloat(3.0))
+                            Picker(OmniL10n.loc("PNG 分辨率"), selection: $exportScale) {
+                                Text(OmniL10n.loc("1x 标准")).tag(CGFloat(1.0))
+                                Text(OmniL10n.loc("2x 高清")).tag(CGFloat(2.0))
+                                Text(OmniL10n.loc("3x 超清")).tag(CGFloat(3.0))
                             }
                             .frame(width: 150)
 
-                            OmniActionButton(title: "逐页导出为 PNG 图片", systemImage: "photo.on.rectangle", role: .secondary) {
+                            OmniActionButton(title: OmniL10n.loc("逐页导出为 PNG 图片"), systemImage: "photo.on.rectangle", role: .secondary) {
                                 runExportPNG(doc: doc)
                             }
                         }
                     }
                 }
             } else {
-                dropHintCard(title: "拖入或选择一个 PDF 文件", subtitle: "按页码范围拆分成新 PDF，或渲染导出为高清 PNG 图片")
+                dropHintCard(title: OmniL10n.loc("拖入或选择一个 PDF 文件"), subtitle: OmniL10n.loc("按页码范围拆分成新 PDF，或渲染导出为高清 PNG 图片"))
             }
         }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
@@ -203,7 +203,7 @@ struct PDFToolsView: View {
     private var imagesToPDFPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                OmniActionButton(title: "选择图片 (PNG / JPG / HEIC)…", systemImage: "photo.badge.plus", role: .secondary) {
+                OmniActionButton(title: OmniL10n.loc("选择图片 (PNG / JPG / HEIC)…"), systemImage: "photo.badge.plus", role: .secondary) {
                     let panel = NSOpenPanel()
                     panel.canChooseFiles = true
                     panel.canChooseDirectories = false
@@ -216,18 +216,18 @@ struct PDFToolsView: View {
                     }
                 }
                 if !imageURLs.isEmpty {
-                    OmniActionButton(title: "清空", role: .destructive) { imageURLs.removeAll() }
+                    OmniActionButton(title: OmniL10n.loc("清空"), role: .destructive) { imageURLs.removeAll() }
                 }
                 Spacer()
-                OmniBadge(text: "已选 \(imageURLs.count) 张图片", color: .cyan)
-                OmniActionButton(title: "合成 PDF 文档", systemImage: "doc.fill.badge.plus", role: .primary) {
+                OmniBadge(text: OmniL10n.locf("已选 %@ 张图片", "\(imageURLs.count)"), color: .cyan)
+                OmniActionButton(title: OmniL10n.loc("合成 PDF 文档"), systemImage: "doc.fill.badge.plus", role: .primary) {
                     runImagesToPDF()
                 }
                 .disabled(imageURLs.isEmpty)
             }
 
             if imageURLs.isEmpty {
-                dropHintCard(title: "拖入多张图片合成 PDF", subtitle: "每张图片自动作为一页，适合报销单据/扫描件/设计稿合集打包")
+                dropHintCard(title: OmniL10n.loc("拖入多张图片合成 PDF"), subtitle: OmniL10n.loc("每张图片自动作为一页，适合报销单据/扫描件/设计稿合集打包"))
             } else {
                 VStack(spacing: 6) {
                     ForEach(Array(imageURLs.enumerated()), id: \.element.path) { idx, url in
@@ -272,7 +272,7 @@ struct PDFToolsView: View {
         do {
             let pages = try PDFToolsEngine.mergePDFs(urls: mergeList.map(\.url), outputURL: outURL)
             lastOutputURL = outURL
-            statusMessage = "已成功合并 \(mergeList.count) 个文件（共 \(pages) 页）→ \(outURL.lastPathComponent)"
+            statusMessage = OmniL10n.locf("已成功合并 %@ 个文件（共 %@ 页）→ %@", "\(mergeList.count)", "\(pages)", "\(outURL.lastPathComponent)")
         } catch {
             ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
         }
@@ -286,7 +286,7 @@ struct PDFToolsView: View {
         do {
             let count = try PDFToolsEngine.extractPages(from: doc.url, pageRange: pageRangeText, outputURL: outURL)
             lastOutputURL = outURL
-            statusMessage = "已成功提取 \(count) 页 → \(outURL.lastPathComponent)"
+            statusMessage = OmniL10n.locf("已成功提取 %@ 页 → %@", "\(count)", "\(outURL.lastPathComponent)")
         } catch {
             ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
         }
@@ -297,7 +297,7 @@ struct PDFToolsView: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.prompt = "选择 PNG 导出目录"
+        panel.prompt = OmniL10n.loc("选择 PNG 导出目录")
         guard panel.runModal() == .OK, let dirURL = panel.url else { return }
         do {
             let files = try PDFToolsEngine.exportPagesAsPNG(
@@ -307,7 +307,7 @@ struct PDFToolsView: View {
                 scale: exportScale
             )
             lastOutputURL = files.first ?? dirURL
-            statusMessage = "已导出 \(files.count) 张高清 PNG 图片到 \(dirURL.lastPathComponent)"
+            statusMessage = OmniL10n.locf("已导出 %@ 张高清 PNG 图片到 %@", "\(files.count)", "\(dirURL.lastPathComponent)")
         } catch {
             ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
         }
@@ -321,7 +321,7 @@ struct PDFToolsView: View {
         do {
             let pages = try PDFToolsEngine.imagesToPDF(imageURLs: imageURLs, outputURL: outURL)
             lastOutputURL = outURL
-            statusMessage = "已将 \(pages) 张图片合成为 \(outURL.lastPathComponent)"
+            statusMessage = OmniL10n.locf("已将 %@ 张图片合成为 %@", "\(pages)", "\(outURL.lastPathComponent)")
         } catch {
             ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
         }

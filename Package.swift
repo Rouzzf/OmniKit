@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "OmniKit",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v14)
     ],
@@ -19,7 +20,10 @@ let package = Package(
     targets: [
         .target(
             name: "OmniKitCore",
-            path: "Sources/OmniKitCore"
+            path: "Sources/OmniKitCore",
+            resources: [
+                .process("Resources")
+            ]
         ),
         .executableTarget(
             name: "OmniKit",

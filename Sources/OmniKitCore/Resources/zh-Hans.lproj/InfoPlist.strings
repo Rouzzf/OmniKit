@@ -1,0 +1,5 @@
+"NSScreenCaptureUsageDescription" = "OmniKit 需要屏幕录制权限以提供区域截图、桌面贴图、区域录屏与 OCR 文字识别功能。";
+"NSMicrophoneUsageDescription" = "OmniKit 区域录屏开启「麦克风解说人声」时需要访问麦克风；仅在您主动开启录屏时采集。";
+"NSAppleEventsUsageDescription" = "OmniKit 需要自动化控制权限以读取当前访达窗口路径及执行右键快捷操作。";
+"NSCalendarsFullAccessUsageDescription" = "OmniKit 极简日历需要读取系统日程，以便展示今日排期与一键加入线上会议。";
+"NSCalendarsUsageDescription" = "OmniKit 极简日历需要读取系统日程，以便展示今日排期与一键加入线上会议。";

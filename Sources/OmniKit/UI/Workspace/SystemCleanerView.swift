@@ -11,10 +11,10 @@ struct SystemCleanerView: View {
 
         var title: String {
             switch self {
-            case .systemCaches: return "系统与缓存"
-            case .devRuntimes: return "多版本开发环境"
-            case .projectJunk: return "项目构建垃圾"
-            case .largeFiles: return "大文件清理"
+            case .systemCaches: return OmniL10n.loc("系统与缓存")
+            case .devRuntimes: return OmniL10n.loc("多版本开发环境")
+            case .projectJunk: return OmniL10n.loc("项目构建垃圾")
+            case .largeFiles: return OmniL10n.loc("大文件清理")
             }
         }
     }
@@ -134,28 +134,28 @@ struct SystemCleanerView: View {
             Button(appState.t("取消", "Cancel"), role: .cancel) {}
             Button(appState.t("开始清理", "Clean Now"), role: .destructive) { runCacheClean() }
         } message: {
-            Text(appState.t("将删除所选缓存条目（正在被占用或受保护文件自动跳过），预计释放 \(SystemMetricsFormatter.formatBytes(selectedCacheBytes))。", "Remove checked caches (locked/protected files skipped) to reclaim \(SystemMetricsFormatter.formatBytes(selectedCacheBytes))."))
+            Text(OmniL10n.locf("将删除所选缓存条目（正在被占用或受保护文件自动跳过），预计释放 %@。", "\(SystemMetricsFormatter.formatBytes(selectedCacheBytes))"))
         }
         .alert(appState.t("确认移除选中的多版本环境？", "Remove Selected Runtimes?"), isPresented: $showRuntimeConfirm) {
             Button(appState.t("取消", "Cancel"), role: .cancel) {}
             Button(appState.t("移至废纸篓", "Move to Trash"), role: .destructive) { runRuntimeClean() }
         } message: {
             let count = runtimes.filter(\.isSelected).count
-            Text(appState.t("将把勾选的 \(count) 个版本目录移至废纸篓，预计释放 \(SystemMetricsFormatter.formatBytes(selectedRuntimeBytes))。当前标有「当前默认」的环境建议谨慎保留。", "Move \(count) runtime directories to Trash (\(SystemMetricsFormatter.formatBytes(selectedRuntimeBytes)))."))
+            Text(OmniL10n.locf("将把勾选的 %@ 个版本目录移至废纸篓，预计释放 %@。当前标有「当前默认」的环境建议谨慎保留。", "\(count)", "\(SystemMetricsFormatter.formatBytes(selectedRuntimeBytes))"))
         }
         .alert(appState.t("确认清理项目构建产物？", "Remove Project Artifacts?"), isPresented: $showJunkConfirm) {
             Button(appState.t("取消", "Cancel"), role: .cancel) {}
             Button(appState.t("移至废纸篓", "Move to Trash"), role: .destructive) { runJunkClean() }
         } message: {
             let count = projectJunk.filter(\.isSelected).count
-            Text(appState.t("将把勾选的 \(count) 个 node_modules / target / .build 等构建目录移至废纸篓（释放 \(SystemMetricsFormatter.formatBytes(selectedJunkBytes))），后续可随时重新 install/build。", "Move \(count) build directories to Trash (\(SystemMetricsFormatter.formatBytes(selectedJunkBytes)))."))
+            Text(OmniL10n.locf("将把勾选的 %@ 个 node_modules / target / .build 等构建目录移至废纸篓（释放 %@），后续可随时重新 install/build。", "\(count)", "\(SystemMetricsFormatter.formatBytes(selectedJunkBytes))"))
         }
         .alert(appState.t("确认清理选中的大文件？", "Remove Selected Large Files?"), isPresented: $showLargeConfirm) {
             Button(appState.t("取消", "Cancel"), role: .cancel) {}
             Button(appState.t("移至废纸篓", "Move to Trash"), role: .destructive) { runLargeClean() }
         } message: {
             let count = largeFiles.filter(\.isSelected).count
-            Text(appState.t("将把勾选的 \(count) 个大文件移至废纸篓，预计释放 \(SystemMetricsFormatter.formatBytes(selectedLargeBytes))。", "Move \(count) large files to Trash (\(SystemMetricsFormatter.formatBytes(selectedLargeBytes)))."))
+            Text(OmniL10n.locf("将把勾选的 %@ 个大文件移至废纸篓，预计释放 %@。", "\(count)", "\(SystemMetricsFormatter.formatBytes(selectedLargeBytes))"))
         }
         .alert(appState.t("需要管理员权限移除 /Library 系统 JDK", "Admin Required for /Library JDK"), isPresented: $showAdminJVMAlert) {
             Button(appState.t("跳过系统目录", "Skip"), role: .cancel) { pendingAdminJVMPaths = [] }
@@ -173,7 +173,7 @@ struct SystemCleanerView: View {
                 }
             }
         } message: {
-            Text("有 \(pendingAdminJVMPaths.count) 个系统级 JDK 位于 /Library/Java/JavaVirtualMachines，需要管理员授权后方可移除。")
+            Text(OmniL10n.locf("有 %@ 个系统级 JDK 位于 /Library/Java/JavaVirtualMachines，需要管理员授权后方可移除。", "\(pendingAdminJVMPaths.count)"))
         }
     }
 
@@ -182,15 +182,15 @@ struct SystemCleanerView: View {
     @ViewBuilder
     private var systemCachesContent: some View {
         HStack(spacing: 8) {
-            OmniBadge(text: "\(categories.count) 项分类（含浏览器与 13 种包管理缓存）", color: .green, showDot: true)
+            OmniBadge(text: OmniL10n.locf("%@ 项分类（含浏览器与 13 种包管理缓存）", "\(categories.count)"), color: .green, showDot: true)
             Spacer()
-            OmniActionButton(title: "全选", role: .secondary, height: 26) {
+            OmniActionButton(title: OmniL10n.loc("全选"), role: .secondary, height: 26) {
                 setAllCategoriesSelected(true)
             }
-            OmniActionButton(title: "全不选", role: .secondary, height: 26) {
+            OmniActionButton(title: OmniL10n.loc("全不选"), role: .secondary, height: 26) {
                 setAllCategoriesSelected(false)
             }
-            OmniActionButton(title: isScanningCaches ? "扫描中…" : "重新扫描", systemImage: "arrow.clockwise", role: .secondary, height: 26) {
+            OmniActionButton(title: isScanningCaches ? OmniL10n.loc("扫描中…") : OmniL10n.loc("重新扫描"), systemImage: "arrow.clockwise", role: .secondary, height: 26) {
                 scanCachesNow()
             }
             .disabled(isScanningCaches)
@@ -200,7 +200,7 @@ struct SystemCleanerView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("当前选中可释放空间")
+                        Text(OmniL10n.loc("当前选中可释放空间"))
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                         Text(SystemMetricsFormatter.formatBytes(selectedCacheBytes))
@@ -210,7 +210,7 @@ struct SystemCleanerView: View {
                     }
                     Spacer()
                     OmniActionButton(
-                        title: isCleaningCaches ? "清理中…" : "安全清理选中项",
+                        title: isCleaningCaches ? OmniL10n.loc("清理中…") : OmniL10n.loc("安全清理选中项"),
                         systemImage: "sparkles",
                         role: .primary
                     ) {
@@ -235,7 +235,7 @@ struct SystemCleanerView: View {
         }
 
         if isScanningCaches && categories.isEmpty {
-            ProgressView("正在计算缓存目录大小…")
+            ProgressView(OmniL10n.loc("正在计算缓存目录大小…"))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 40)
         } else {
@@ -272,18 +272,18 @@ struct SystemCleanerView: View {
 
                                 VStack(alignment: .leading, spacing: 2.5) {
                                     HStack(spacing: 6) {
-                                        Text(cat.name)
+                                        Text(OmniL10n.loc(cat.name))
                                             .font(.system(size: 14, weight: .semibold))
                                         OmniBadge(
-                                            text: cat.safetyTag,
-                                            color: cat.safetyTag == "安全" ? .green : (cat.safetyTag == "不可恢复" ? .red : .orange)
+                                            text: OmniL10n.loc(cat.safetyTag),
+                                            color: Self.safetyColor(for: cat.safetyLevel)
                                         )
                                     }
-                                    Text(cat.subtitle)
+                                    Text(OmniL10n.loc(cat.subtitle))
                                         .font(.system(size: 11))
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
-                                    Text("\(cat.itemCount) 个条目")
+                                    Text(OmniL10n.locf("%@ 个条目", "\(cat.itemCount)"))
                                         .font(.system(size: 10.5))
                                         .foregroundStyle(.tertiary)
                                         .monospacedDigit()
@@ -298,7 +298,7 @@ struct SystemCleanerView: View {
 
                                     HStack(spacing: 8) {
                                         if !cat.subItems.isEmpty {
-                                            Button(isExpanded ? "收起明细" : "展开明细") {
+                                            Button(isExpanded ? OmniL10n.loc("收起明细") : OmniL10n.loc("展开明细")) {
                                                 if isExpanded {
                                                     expandedCategoryIDs.remove(cat.id)
                                                 } else {
@@ -310,7 +310,7 @@ struct SystemCleanerView: View {
                                             .foregroundStyle(Color.accentColor)
                                         }
                                         if let firstExisting = cat.paths.first(where: { FileManager.default.fileExists(atPath: $0.path) }) {
-                                            Button("访达") {
+                                            Button(OmniL10n.loc("访达")) {
                                                 NSWorkspace.shared.activateFileViewerSelecting([firstExisting])
                                             }
                                             .buttonStyle(.plain)
@@ -348,7 +348,7 @@ struct SystemCleanerView: View {
                                     }
 
                                     if cat.subItems.count > 15 {
-                                        Button(showAllSubs ? "仅显示前 15 项" : "展开其余 \(cat.subItems.count - 15) 项（共 \(cat.subItems.count) 项）") {
+                                        Button(showAllSubs ? OmniL10n.loc("仅显示前 15 项") : OmniL10n.locf("展开其余 %@ 项（共 %@ 项）", "\(cat.subItems.count - 15)", "\(cat.subItems.count)")) {
                                             if showAllSubs {
                                                 showAllSubItemCategoryIDs.remove(cat.id)
                                             } else {
@@ -377,24 +377,24 @@ struct SystemCleanerView: View {
         OmniCard(padding: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("已勾选多版本环境可释放空间")
+                    Text(OmniL10n.loc("已勾选多版本环境可释放空间"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Text(SystemMetricsFormatter.formatBytes(selectedRuntimeBytes))
                         .font(.system(size: 26, weight: .bold, design: .rounded))
                         .foregroundStyle(.orange)
                         .monospacedDigit()
-                    Text("自动识别 nvm / fnm / Volta / mise / asdf / pyenv / uv / Conda / SDKMAN / JVM / Go / Rust / rbenv / Android NDK / Xcode 模拟器 / Brew 旧版")
+                    Text(OmniL10n.loc("自动识别 nvm / fnm / Volta / mise / asdf / pyenv / uv / Conda / SDKMAN / JVM / Go / Rust / rbenv / Android NDK / Xcode 模拟器 / Brew 旧版"))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                OmniActionButton(title: isScanningRuntimes ? "扫描中…" : "重新扫描", systemImage: "arrow.clockwise", role: .secondary) {
+                OmniActionButton(title: isScanningRuntimes ? OmniL10n.loc("扫描中…") : OmniL10n.loc("重新扫描"), systemImage: "arrow.clockwise", role: .secondary) {
                     scanRuntimesNow()
                 }
                 .disabled(isScanningRuntimes)
 
-                OmniActionButton(title: isCleaningRuntimes ? "清理中…" : "移至废纸篓", systemImage: "trash.fill", role: .destructive) {
+                OmniActionButton(title: isCleaningRuntimes ? OmniL10n.loc("清理中…") : OmniL10n.loc("移至废纸篓"), systemImage: "trash.fill", role: .destructive) {
                     showRuntimeConfirm = true
                 }
                 .disabled(isScanningRuntimes || isCleaningRuntimes || runtimes.allSatisfy { !$0.isSelected })
@@ -406,7 +406,7 @@ struct SystemCleanerView: View {
                 Button {
                     selectedEcosystem = nil
                 } label: {
-                    OmniBadge(text: "全部 (\(runtimes.count))", color: selectedEcosystem == nil ? .accentColor : .secondary)
+                    OmniBadge(text: OmniL10n.locf("全部 (%@)", "\(runtimes.count)"), color: selectedEcosystem == nil ? .accentColor : .secondary)
                 }
                 .buttonStyle(.plain)
 
@@ -428,14 +428,14 @@ struct SystemCleanerView: View {
         }
 
         if isScanningRuntimes {
-            ProgressView("正在扫描多版本开发环境、SDK 与模拟器…")
+            ProgressView(OmniL10n.loc("正在扫描多版本开发环境、SDK 与模拟器…"))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 40)
         } else if filteredRuntimes.isEmpty {
             OmniEmptyState(
                 icon: "cpu",
-                title: "未检测到冗余多版本环境",
-                subtitle: "已支持扫描 nvm、pyenv、SDKMAN、rustup、Android NDK、Xcode 模拟器、Homebrew 多版本等"
+                title: OmniL10n.loc("未检测到冗余多版本环境"),
+                subtitle: OmniL10n.loc("已支持扫描 nvm、pyenv、SDKMAN、rustup、Android NDK、Xcode 模拟器、Homebrew 多版本等")
             )
         } else {
             LazyVStack(spacing: 6) {
@@ -472,10 +472,10 @@ struct SystemCleanerView: View {
                             .font(.system(size: 13, weight: .semibold))
                         OmniBadge(text: item.manager, color: Color(hex: item.ecosystem.accentHex))
                         if item.isActiveOrDefault {
-                            OmniBadge(text: "当前默认", color: .green, showDot: true)
+                            OmniBadge(text: OmniL10n.loc("当前默认"), color: .green, showDot: true)
                         }
                         if item.requiresAdmin {
-                            OmniBadge(text: "需管理员", color: .orange)
+                            OmniBadge(text: OmniL10n.loc("需管理员"), color: .orange)
                         }
                     }
                     Text(item.path.path)
@@ -492,7 +492,7 @@ struct SystemCleanerView: View {
                     .monospacedDigit()
 
                 if !item.uninstallHint.isEmpty {
-                    CopyActionButton(title: "命令", valueToCopy: item.uninstallHint, toastMessage: "已复制卸载命令：\(item.uninstallHint)")
+                    CopyActionButton(title: OmniL10n.loc("命令"), valueToCopy: item.uninstallHint, toastMessage: OmniL10n.locf("已复制卸载命令：%@", "\(item.uninstallHint)"))
                 }
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([item.path])
@@ -501,7 +501,7 @@ struct SystemCleanerView: View {
                         .font(.system(size: 12))
                 }
                 .buttonStyle(.plain)
-                .help("在访达显示")
+                .help(OmniL10n.loc("在访达显示"))
             }
         }
     }
@@ -513,31 +513,31 @@ struct SystemCleanerView: View {
         OmniCard(padding: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("已勾选构建产物可释放空间")
+                    Text(OmniL10n.loc("已勾选构建产物可释放空间"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Text(SystemMetricsFormatter.formatBytes(selectedJunkBytes))
                         .font(.system(size: 26, weight: .bold, design: .rounded))
                         .foregroundStyle(.blue)
                         .monospacedDigit()
-                    Text("扫描目录：\(projectRoots.map(\.lastPathComponent).joined(separator: "、"))（支持 node_modules / target / .build / Pods / .venv / .next）")
+                    Text(OmniL10n.locf("扫描目录：%@（支持 node_modules / target / .build / Pods / .venv / .next）", "\(projectRoots.map(\.lastPathComponent).joined(separator: "、"))"))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
                 Spacer()
-                OmniActionButton(title: "添加扫描目录", systemImage: "folder.badge.plus", role: .secondary) {
+                OmniActionButton(title: OmniL10n.loc("添加扫描目录"), systemImage: "folder.badge.plus", role: .secondary) {
                     pickFolder { url in
                         if !projectRoots.contains(url) { projectRoots.append(url) }
                         scanJunkNow()
                     }
                 }
-                OmniActionButton(title: isScanningJunk ? "扫描中…" : "重新扫描", systemImage: "arrow.clockwise", role: .secondary) {
+                OmniActionButton(title: isScanningJunk ? OmniL10n.loc("扫描中…") : OmniL10n.loc("重新扫描"), systemImage: "arrow.clockwise", role: .secondary) {
                     scanJunkNow()
                 }
                 .disabled(isScanningJunk)
 
-                OmniActionButton(title: isCleaningJunk ? "清理中…" : "移至废纸篓", systemImage: "trash.fill", role: .destructive) {
+                OmniActionButton(title: isCleaningJunk ? OmniL10n.loc("清理中…") : OmniL10n.loc("移至废纸篓"), systemImage: "trash.fill", role: .destructive) {
                     showJunkConfirm = true
                 }
                 .disabled(isScanningJunk || isCleaningJunk || projectJunk.allSatisfy { !$0.isSelected })
@@ -545,22 +545,22 @@ struct SystemCleanerView: View {
         }
 
         if isScanningJunk {
-            ProgressView("正在递归扫描本地项目构建目录（node_modules / target / .build / Pods）…")
+            ProgressView(OmniL10n.loc("正在递归扫描本地项目构建目录（node_modules / target / .build / Pods）…"))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 40)
         } else if projectJunk.isEmpty {
             OmniEmptyState(
                 icon: "folder.badge.minus",
-                title: "未发现可清理的构建目录",
-                subtitle: "可点击右上角「添加扫描目录」指定你的代码工作区文件夹"
+                title: OmniL10n.loc("未发现可清理的构建目录"),
+                subtitle: OmniL10n.loc("可点击右上角「添加扫描目录」指定你的代码工作区文件夹")
             )
         } else {
             HStack {
-                Text("发现 \(projectJunk.count) 个构建目录")
+                Text(OmniL10n.locf("发现 %@ 个构建目录", "\(projectJunk.count)"))
                     .font(OmniFont.secondaryMedium)
                     .foregroundStyle(.secondary)
                 Spacer()
-                OmniActionButton(title: "勾选 >30 天未改", role: .secondary, height: 24) {
+                OmniActionButton(title: OmniL10n.loc("勾选 >30 天未改"), role: .secondary, height: 24) {
                     for i in projectJunk.indices {
                         projectJunk[i].isSelected = projectJunk[i].daysSinceModified >= 30
                     }
@@ -580,7 +580,7 @@ struct SystemCleanerView: View {
                                         .font(.system(size: 13, weight: .semibold))
                                     OmniBadge(text: item.artifactKind, color: .blue)
                                     OmniBadge(
-                                        text: item.daysSinceModified == 0 ? "今天修改" : "\(item.daysSinceModified) 天前",
+                                        text: item.daysSinceModified == 0 ? OmniL10n.loc("今天修改") : OmniL10n.locf("%@ 天前", "\(item.daysSinceModified)"),
                                         color: item.daysSinceModified >= 30 ? .orange : .secondary
                                     )
                                 }
@@ -614,14 +614,14 @@ struct SystemCleanerView: View {
         OmniCard(padding: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("已勾选大文件可释放空间")
+                    Text(OmniL10n.loc("已勾选大文件可释放空间"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Text(SystemMetricsFormatter.formatBytes(selectedLargeBytes))
                         .font(.system(size: 26, weight: .bold, design: .rounded))
                         .foregroundStyle(.purple)
                         .monospacedDigit()
-                    Text("扫描目录：\(largeFileRoots.map(\.lastPathComponent).joined(separator: "、"))（当前阈值 ≥ \(minLargeMB) MB）")
+                    Text(OmniL10n.locf("扫描目录：%@（当前阈值 ≥ %@ MB）", "\(largeFileRoots.map(\.lastPathComponent).joined(separator: "、"))", "\(minLargeMB)"))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -633,19 +633,19 @@ struct SystemCleanerView: View {
                 )
                 .onChange(of: minLargeMB) { _, _ in scanLargeFilesNow() }
 
-                OmniActionButton(title: "选文件夹", systemImage: "folder.badge.plus", role: .secondary) {
+                OmniActionButton(title: OmniL10n.loc("选文件夹"), systemImage: "folder.badge.plus", role: .secondary) {
                     pickFolder { url in
                         if !largeFileRoots.contains(url) { largeFileRoots.append(url) }
                         scanLargeFilesNow()
                     }
                 }
 
-                OmniActionButton(title: isScanningLarge ? "扫描中…" : "重新扫描", systemImage: "arrow.clockwise", role: .secondary) {
+                OmniActionButton(title: isScanningLarge ? OmniL10n.loc("扫描中…") : OmniL10n.loc("重新扫描"), systemImage: "arrow.clockwise", role: .secondary) {
                     scanLargeFilesNow()
                 }
                 .disabled(isScanningLarge)
 
-                OmniActionButton(title: isCleaningLarge ? "清理中…" : "移至废纸篓", systemImage: "trash.fill", role: .destructive) {
+                OmniActionButton(title: isCleaningLarge ? OmniL10n.loc("清理中…") : OmniL10n.loc("移至废纸篓"), systemImage: "trash.fill", role: .destructive) {
                     showLargeConfirm = true
                 }
                 .disabled(isScanningLarge || isCleaningLarge || largeFiles.allSatisfy { !$0.isSelected })
@@ -653,14 +653,14 @@ struct SystemCleanerView: View {
         }
 
         if isScanningLarge {
-            ProgressView("正在定位大于 \(minLargeMB) MB 的安装包、镜像与归档大文件…")
+            ProgressView(OmniL10n.locf("正在定位大于 %@ MB 的安装包、镜像与归档大文件…", "\(minLargeMB)"))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 40)
         } else if largeFiles.isEmpty {
             OmniEmptyState(
                 icon: "doc.zipper",
-                title: "未发现大于 \(minLargeMB) MB 的大文件",
-                subtitle: "下载、桌面和文稿目录都很清爽"
+                title: OmniL10n.locf("未发现大于 %@ MB 的大文件", "\(minLargeMB)"),
+                subtitle: OmniL10n.loc("下载、桌面和文稿目录都很清爽")
             )
         } else {
             LazyVStack(spacing: 6) {
@@ -741,13 +741,13 @@ struct SystemCleanerView: View {
                 self.isCleaningCaches = false
                 if res.skippedItems == 0 {
                     ToastHUDController.shared.show(
-                        message: "清理完成：已清理 \(res.removedItems) 项，释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))",
+                        message: OmniL10n.locf("清理完成：已清理 %@ 项，释放 %@", "\(res.removedItems)", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))"),
                         symbol: "sparkles",
                         accent: .green
                     )
                 } else {
                     ToastHUDController.shared.show(
-                        message: "已释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))，跳过 \(res.skippedItems) 项占用/受保护文件",
+                        message: OmniL10n.locf("已释放 %@，跳过 %@ 项占用/受保护文件", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))", "\(res.skippedItems)"),
                         symbol: "exclamationmark.triangle.fill",
                         accent: .orange
                     )
@@ -789,13 +789,13 @@ struct SystemCleanerView: View {
                 }
                 if res.failedPaths.isEmpty {
                     ToastHUDController.shared.show(
-                        message: "已移至废纸篓 \(res.trashedCount) 个环境，释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))",
+                        message: OmniL10n.locf("已移至废纸篓 %@ 个环境，释放 %@", "\(res.trashedCount)", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))"),
                         symbol: "trash.fill",
                         accent: .green
                     )
                 } else {
                     ToastHUDController.shared.show(
-                        message: "已移至废纸篓 \(res.trashedCount) 个（释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))），\(res.failedPaths.count) 项失败或需权限",
+                        message: OmniL10n.locf("已移至废纸篓 %@ 个（释放 %@），%@ 项失败或需权限", "\(res.trashedCount)", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))", "\(res.failedPaths.count)"),
                         symbol: "exclamationmark.triangle.fill",
                         accent: res.trashedCount == 0 ? .red : .orange
                     )
@@ -830,13 +830,13 @@ struct SystemCleanerView: View {
                 self.isCleaningJunk = false
                 if res.failedPaths.isEmpty {
                     ToastHUDController.shared.show(
-                        message: "已清理 \(res.trashedCount) 个构建目录，释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))",
+                        message: OmniL10n.locf("已清理 %@ 个构建目录，释放 %@", "\(res.trashedCount)", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))"),
                         symbol: "sparkles",
                         accent: .green
                     )
                 } else {
                     ToastHUDController.shared.show(
-                        message: "已清理 \(res.trashedCount) 个（释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))），\(res.failedPaths.count) 项失败",
+                        message: OmniL10n.locf("已清理 %@ 个（释放 %@），%@ 项失败", "\(res.trashedCount)", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))", "\(res.failedPaths.count)"),
                         symbol: "exclamationmark.triangle.fill",
                         accent: res.trashedCount == 0 ? .red : .orange
                     )
@@ -872,19 +872,27 @@ struct SystemCleanerView: View {
                 self.isCleaningLarge = false
                 if res.failedPaths.isEmpty {
                     ToastHUDController.shared.show(
-                        message: "已移至废纸篓 \(res.trashedCount) 个大文件，释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))",
+                        message: OmniL10n.locf("已移至废纸篓 %@ 个大文件，释放 %@", "\(res.trashedCount)", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))"),
                         symbol: "trash.fill",
                         accent: .green
                     )
                 } else {
                     ToastHUDController.shared.show(
-                        message: "已移至废纸篓 \(res.trashedCount) 个（释放 \(SystemMetricsFormatter.formatBytes(res.freedBytes))），\(res.failedPaths.count) 项失败",
+                        message: OmniL10n.locf("已移至废纸篓 %@ 个（释放 %@），%@ 项失败", "\(res.trashedCount)", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))", "\(res.failedPaths.count)"),
                         symbol: "exclamationmark.triangle.fill",
                         accent: res.trashedCount == 0 ? .red : .orange
                     )
                 }
                 self.scanLargeFilesNow()
             }
+        }
+    }
+
+    private static func safetyColor(for level: CleanerSafetyLevel) -> Color {
+        switch level {
+        case .safe: return .green
+        case .caution: return .orange
+        case .irreversible: return .red
         }
     }
 

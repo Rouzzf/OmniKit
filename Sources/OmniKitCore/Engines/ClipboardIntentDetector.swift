@@ -55,7 +55,7 @@ public struct SmartMatchResult: Identifiable, Equatable, Sendable {
         self.previewLanguage = previewLanguage
     }
 
-    public func asCommandAction(sourceLabel: String = "智能匹配") -> CommandAction {
+    public func asCommandAction(sourceLabel: String = OmniL10n.loc("智能匹配")) -> CommandAction {
         CommandAction(
             id: "smart.\(id)",
             title: title,
@@ -67,7 +67,7 @@ public struct SmartMatchResult: Identifiable, Equatable, Sendable {
             payload: toolPayload,
             initialInput: initialInput,
             instantCopyValue: instantCopyValue,
-            previewTitle: "\(badge) · 即时结果",
+            previewTitle: OmniL10n.locf("%@ · 即时结果", "\(badge)"),
             previewContent: previewContent,
             previewLanguage: previewLanguage,
             secondaryToolPayload: toolPayload.hasPrefix("tool:") ? toolPayload : nil
@@ -89,22 +89,22 @@ public enum ClipboardIntentDetector {
            let mathVal = evaluateArithmetic(trimmed) {
             let formatted = formatNumber(mathVal)
             var lines = [
-                "计算结果: \(formatted)",
-                "原始算式: \(trimmed)"
+                OmniL10n.locf("计算结果: %@", "\(formatted)"),
+                OmniL10n.locf("原始算式: %@", "\(trimmed)")
             ]
             if mathVal.rounded() == mathVal, let intVal = Int64(exactly: mathVal) {
                 let hexPrefix = intVal < 0 ? "-0x" : "0x"
-                lines.append("十六进制: \(hexPrefix)\(String(intVal.magnitude, radix: 16, uppercase: true))")
+                lines.append(OmniL10n.locf("十六进制: %@%@", "\(hexPrefix)", "\(String(intVal.magnitude, radix: 16, uppercase: true))"))
                 if abs(intVal) <= 65535 && intVal >= 0 {
-                    lines.append("二进制:   0b\(String(intVal, radix: 2))")
+                    lines.append(OmniL10n.locf("二进制:   0b%@", "\(String(intVal, radix: 2))"))
                 }
             }
             matches.append(SmartMatchResult(
                 id: "math",
                 kind: .mathExpression,
                 title: "= \(formatted)",
-                subtitle: "↩ 复制结果 · ⌥↩ 直接粘贴",
-                badge: "快速计算",
+                subtitle: OmniL10n.loc("↩ 复制结果 · ⌥↩ 直接粘贴"),
+                badge: OmniL10n.loc("快速计算"),
                 sfSymbol: "equal.square.fill",
                 toolPayload: "copy:\(formatted)",
                 initialInput: trimmed,
@@ -119,18 +119,18 @@ public enum ClipboardIntentDetector {
            let conv = try? DevToolsEngine.timestampToDate(trimmed, timeZone: timeZone) {
             let rel = DevToolsEngine.relativeTimeDescription(from: Date(timeIntervalSince1970: TimeInterval(conv.seconds)))
             let preview = [
-                "本地时间: \(conv.localFormatted)",
-                "UTC 时间: \(conv.iso8601UTC)",
-                "相对时间: \(rel)",
-                "Unix 秒:  \(conv.seconds)",
-                "Unix 毫秒: \(conv.milliseconds)"
+                OmniL10n.locf("本地时间: %@", "\(conv.localFormatted)"),
+                OmniL10n.locf("UTC 时间: %@", "\(conv.iso8601UTC)"),
+                OmniL10n.locf("相对时间: %@", "\(rel)"),
+                OmniL10n.locf("Unix 秒:  %@", "\(conv.seconds)"),
+                OmniL10n.locf("Unix 毫秒: %@", "\(conv.milliseconds)")
             ].joined(separator: "\n")
             matches.append(SmartMatchResult(
                 id: "timestamp",
                 kind: .timestamp,
-                title: "时间戳 → \(conv.localFormatted)",
-                subtitle: "↩ 复制转换时间 · ⌘O 打开时间戳工具",
-                badge: "时间戳",
+                title: OmniL10n.locf("时间戳 → %@", "\(conv.localFormatted)"),
+                subtitle: OmniL10n.loc("↩ 复制转换时间 · ⌘O 打开时间戳工具"),
+                badge: OmniL10n.loc("时间戳"),
                 sfSymbol: "clock.arrow.2.circlepath",
                 toolPayload: "tool:timestamp",
                 initialInput: trimmed,
@@ -145,18 +145,18 @@ public enum ClipboardIntentDetector {
            let conv = try? DevToolsEngine.dateToTimestamp(trimmed, timeZone: timeZone) {
             let rel = DevToolsEngine.relativeTimeDescription(from: Date(timeIntervalSince1970: TimeInterval(conv.seconds)))
             let preview = [
-                "Unix 秒:  \(conv.seconds)",
-                "Unix 毫秒: \(conv.milliseconds)",
-                "本地时间: \(conv.localFormatted)",
-                "UTC 时间: \(conv.iso8601UTC)",
-                "相对时间: \(rel)"
+                OmniL10n.locf("Unix 秒:  %@", "\(conv.seconds)"),
+                OmniL10n.locf("Unix 毫秒: %@", "\(conv.milliseconds)"),
+                OmniL10n.locf("本地时间: %@", "\(conv.localFormatted)"),
+                OmniL10n.locf("UTC 时间: %@", "\(conv.iso8601UTC)"),
+                OmniL10n.locf("相对时间: %@", "\(rel)")
             ].joined(separator: "\n")
             matches.append(SmartMatchResult(
                 id: "dateString",
                 kind: .dateString,
-                title: "日期 → \(conv.seconds) (Unix s)",
-                subtitle: "↩ 复制秒级时间戳 · ⌘O 打开时间戳工具",
-                badge: "日期转码",
+                title: OmniL10n.locf("日期 → %@ (Unix s)", "\(conv.seconds)"),
+                subtitle: OmniL10n.loc("↩ 复制秒级时间戳 · ⌘O 打开时间戳工具"),
+                badge: OmniL10n.loc("日期转码"),
                 sfSymbol: "calendar.badge.clock",
                 toolPayload: "tool:timestamp",
                 initialInput: String(conv.seconds),
@@ -174,8 +174,8 @@ public enum ClipboardIntentDetector {
             matches.append(SmartMatchResult(
                 id: "json",
                 kind: .json,
-                title: "JSON 格式化（\(lineCount) 行）",
-                subtitle: "↩ 复制格式化 JSON · ⌘O 打开独立编辑器",
+                title: OmniL10n.locf("JSON 格式化（%@ 行）", "\(lineCount)"),
+                subtitle: OmniL10n.loc("↩ 复制格式化 JSON · ⌘O 打开独立编辑器"),
                 badge: "JSON",
                 sfSymbol: "curlybraces",
                 toolPayload: "tool:json",
@@ -190,13 +190,13 @@ public enum ClipboardIntentDetector {
         if trimmed.hasPrefix("eyJ"),
            trimmed.split(separator: ".").count == 3,
            let jwt = try? DevToolsEngine.decodeJWT(trimmed) {
-            let status = jwt.isExpired.map { $0 ? "已过期" : "有效" } ?? "已解析"
+            let status = jwt.isExpired.map { $0 ? OmniL10n.loc("已过期") : OmniL10n.loc("有效") } ?? OmniL10n.loc("已解析")
             let combined = "// Header\n\(jwt.headerJSON)\n\n// Payload\n\(jwt.payloadJSON)"
             matches.append(SmartMatchResult(
                 id: "jwt",
                 kind: .jwt,
-                title: "JWT 解码（\(status)）",
-                subtitle: "↩ 复制 Payload JSON · ⌘O 查看 Claim 详情",
+                title: OmniL10n.locf("JWT 解码（%@）", "\(status)"),
+                subtitle: OmniL10n.loc("↩ 复制 Payload JSON · ⌘O 查看 Claim 详情"),
                 badge: "JWT",
                 sfSymbol: "key.viewfinder",
                 toolPayload: "tool:jwt",
@@ -212,12 +212,12 @@ public enum ClipboardIntentDetector {
            trimmed.split(whereSeparator: { $0.isWhitespace }).count == 5,
            let cron = try? DevToolsEngine.explainCron(trimmed) {
             let nextLines = cron.nextRuns.prefix(5).map { "• " + $0.formatted(date: .numeric, time: .standard) }
-            let preview = (["规则: \(cron.summary)", "", "接下来触发:"] + nextLines).joined(separator: "\n")
+            let preview = ([OmniL10n.locf("规则: %@", "\(cron.summary)"), "", OmniL10n.loc("接下来触发:")] + nextLines).joined(separator: "\n")
             matches.append(SmartMatchResult(
                 id: "cron",
                 kind: .cron,
                 title: "Cron: \(cron.summary)",
-                subtitle: "↩ 复制规则摘要 · ⌘O 打开解析器",
+                subtitle: OmniL10n.loc("↩ 复制规则摘要 · ⌘O 打开解析器"),
                 badge: "Cron",
                 sfSymbol: "calendar.badge.clock",
                 toolPayload: "tool:cron",
@@ -238,7 +238,7 @@ public enum ClipboardIntentDetector {
                     "RGB:     \(info.rgb)",
                     "HSL:     \(info.hsl)",
                     "SwiftUI: \(info.swiftUI)",
-                    String(format: "白底对比度: %.2f:1  |  黑底对比度: %.2f:1", info.contrastWhite, info.contrastBlack)
+                    String(format: OmniL10n.loc("白底对比度: %.2f:1  |  黑底对比度: %.2f:1"), info.contrastWhite, info.contrastBlack)
                 ].joined(separator: "\n")
             } else {
                 preview = normalized
@@ -246,9 +246,9 @@ public enum ClipboardIntentDetector {
             matches.append(SmartMatchResult(
                 id: "hex",
                 kind: .hexColor,
-                title: "颜色 \(normalized)",
-                subtitle: "↩ 复制 HEX · ⌘O 打开色阶实验室",
-                badge: "颜色",
+                title: OmniL10n.locf("颜色 %@", "\(normalized)"),
+                subtitle: OmniL10n.loc("↩ 复制 HEX · ⌘O 打开色阶实验室"),
+                badge: OmniL10n.loc("颜色"),
                 sfSymbol: "paintpalette.fill",
                 toolPayload: "tool:colorLab",
                 initialInput: normalized,
@@ -262,18 +262,18 @@ public enum ClipboardIntentDetector {
         if matches.isEmpty, let (baseInput, baseRadix) = detectNumberBaseCandidate(trimmed),
            let conv = DevToolsExtrasEngine.convertNumberBase(baseInput, fromBase: baseRadix) {
             let preview = [
-                "十进制 (DEC):   \(conv.decimal)",
-                "十六进制 (HEX): \(conv.hex)",
-                "二进制 (BIN):   \(conv.binary)",
-                "八进制 (OCT):   \(conv.octal)",
+                OmniL10n.locf("十进制 (DEC):   %@", "\(conv.decimal)"),
+                OmniL10n.locf("十六进制 (HEX): %@", "\(conv.hex)"),
+                OmniL10n.locf("二进制 (BIN):   %@", "\(conv.binary)"),
+                OmniL10n.locf("八进制 (OCT):   %@", "\(conv.octal)"),
                 "ASCII:         \(conv.asciiPreview)"
             ].joined(separator: "\n")
             matches.append(SmartMatchResult(
                 id: "numberBase",
                 kind: .numberBase,
-                title: "进制转换 → 十进制 \(conv.decimal)",
-                subtitle: "↩ 复制十进制值 · ⌘O 打开进制转换器",
-                badge: "进制",
+                title: OmniL10n.locf("进制转换 → 十进制 %@", "\(conv.decimal)"),
+                subtitle: OmniL10n.loc("↩ 复制十进制值 · ⌘O 打开进制转换器"),
+                badge: OmniL10n.loc("进制"),
                 sfSymbol: "number",
                 toolPayload: "tool:numberBase",
                 initialInput: baseInput,
@@ -290,9 +290,9 @@ public enum ClipboardIntentDetector {
             matches.append(SmartMatchResult(
                 id: "urlDecode",
                 kind: .urlEncoded,
-                title: "URL 解码 → \(previewSnippet(decoded))",
-                subtitle: "↩ 复制解码结果 · ⌘O 打开编码转换器",
-                badge: "URL解码",
+                title: OmniL10n.locf("URL 解码 → %@", "\(previewSnippet(decoded))"),
+                subtitle: OmniL10n.loc("↩ 复制解码结果 · ⌘O 打开编码转换器"),
+                badge: OmniL10n.loc("URL解码"),
                 sfSymbol: "arrow.left.arrow.right.square",
                 toolPayload: "tool:encoder",
                 initialInput: trimmed,
@@ -310,8 +310,8 @@ public enum ClipboardIntentDetector {
             matches.append(SmartMatchResult(
                 id: "base64",
                 kind: .base64,
-                title: "Base64 解码 → \(previewSnippet(decoded))",
-                subtitle: "↩ 复制解码文本 · ⌘O 打开编码转换器",
+                title: OmniL10n.locf("Base64 解码 → %@", "\(previewSnippet(decoded))"),
+                subtitle: OmniL10n.loc("↩ 复制解码文本 · ⌘O 打开编码转换器"),
                 badge: "Base64",
                 sfSymbol: "arrow.left.arrow.right.square",
                 toolPayload: "tool:encoder",
@@ -342,13 +342,13 @@ public enum ClipboardIntentDetector {
             let queryLines = (URLComponents(string: trimmed)?.queryItems ?? []).map { "• \($0.name) = \($0.value ?? "")" }
             let preview = queryLines.isEmpty
                 ? trimmed
-                : ([trimmed, "", "Query 参数:"] + queryLines).joined(separator: "\n")
+                : ([trimmed, "", OmniL10n.loc("Query 参数:")] + queryLines).joined(separator: "\n")
             matches.append(SmartMatchResult(
                 id: "url",
                 kind: .url,
-                title: "URL 编解码与参数解析",
+                title: OmniL10n.loc("URL 编解码与参数解析"),
                 subtitle: trimmed,
-                badge: "链接",
+                badge: OmniL10n.loc("链接"),
                 sfSymbol: "link",
                 toolPayload: "tool:encoder",
                 initialInput: trimmed,
@@ -407,17 +407,17 @@ public enum ClipboardIntentDetector {
 
         let outStr = "\(formatNumber(converted.value)) \(converted.displayUnit)"
         let preview = [
-            "原始输入: \(formatNumber(value)) \(from)",
-            "换算结果: \(outStr)",
-            "参考比例: \(converted.note)"
+            OmniL10n.locf("原始输入: %@ %@", "\(formatNumber(value))", "\(from)"),
+            OmniL10n.locf("换算结果: %@", "\(outStr)"),
+            OmniL10n.locf("参考比例: %@", "\(converted.note)")
         ].joined(separator: "\n")
 
         return SmartMatchResult(
             id: "unit",
             kind: .unitConversion,
             title: "\(formatNumber(value)) \(from) = \(outStr)",
-            subtitle: "↩ 复制换算结果 · ⌥↩ 直接粘贴",
-            badge: "单位换算",
+            subtitle: OmniL10n.loc("↩ 复制换算结果 · ⌥↩ 直接粘贴"),
+            badge: OmniL10n.loc("单位换算"),
             sfSymbol: "arrow.left.arrow.right.circle.fill",
             toolPayload: "copy:\(outStr)",
             initialInput: text,
@@ -436,15 +436,15 @@ public enum ClipboardIntentDetector {
         ]
         if let fScale = bytesScale[from], let tScale = bytesScale[to] {
             let unitDisplay = (to == "bit" || to == "bits") ? "bit" : to.uppercased()
-            return ((value * fScale) / tScale, unitDisplay, "按 IEC 1024 进制换算")
+            return ((value * fScale) / tScale, unitDisplay, OmniL10n.loc("按 IEC 1024 进制换算"))
         }
 
         // CSS px <-> rem (16px root)
         if from == "px" && to == "rem" {
-            return (value / 16.0, "rem", "基于默认 1rem = 16px")
+            return (value / 16.0, "rem", OmniL10n.loc("基于默认 1rem = 16px"))
         }
         if from == "rem" && to == "px" {
-            return (value * 16.0, "px", "基于默认 1rem = 16px")
+            return (value * 16.0, "px", OmniL10n.loc("基于默认 1rem = 16px"))
         }
 
         // Temperature
@@ -473,7 +473,7 @@ public enum ClipboardIntentDetector {
             "in": 0.0254, "ft": 0.3048, "yd": 0.9144, "mi": 1609.344
         ]
         if let fLen = meterScale[from], let tLen = meterScale[to] {
-            return ((value * fLen) / tLen, to, "公制/英制长度换算")
+            return ((value * fLen) / tLen, to, OmniL10n.loc("公制/英制长度换算"))
         }
 
         // Mass (base gram)
@@ -481,7 +481,7 @@ public enum ClipboardIntentDetector {
             "g": 1, "kg": 1000, "oz": 28.349523125, "lb": 453.59237, "lbs": 453.59237
         ]
         if let fMass = gramScale[from], let tMass = gramScale[to] {
-            return ((value * fMass) / tMass, to, "质量换算")
+            return ((value * fMass) / tMass, to, OmniL10n.loc("质量换算"))
         }
 
         return nil
@@ -490,14 +490,14 @@ public enum ClipboardIntentDetector {
     private static func evaluateTimezoneQuery(_ text: String, localTimeZone: TimeZone = .current) -> SmartMatchResult? {
         let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let map: [(keys: [String], id: String, label: String)] = [
-            (["utc time", "utc时间", "gmt time"], "UTC", "UTC 协调世界时"),
-            (["tokyo time", "jp time", "东京时间"], "Asia/Tokyo", "东京 (JST)"),
-            (["ny time", "nyc time", "new york time", "纽约时间", "美东时间"], "America/New_York", "纽约 (ET)"),
-            (["sf time", "la time", "pst time", "pt time", "旧金山时间", "美西时间"], "America/Los_Angeles", "旧金山 (PT)"),
-            (["london time", "uk time", "伦敦时间"], "Europe/London", "伦敦 (UK)"),
-            (["paris time", "berlin time", "cet time", "巴黎时间", "柏林时间"], "Europe/Paris", "欧洲中部 (CET)"),
-            (["beijing time", "shanghai time", "cn time", "北京时间", "上海时间"], "Asia/Shanghai", "北京 / 上海 (CST)"),
-            (["singapore time", "sg time", "新加坡时间"], "Asia/Singapore", "新加坡 (SGT)")
+            (["utc time", OmniL10n.loc("utc时间"), "gmt time"], "UTC", OmniL10n.loc("UTC 协调世界时")),
+            (["tokyo time", "jp time", OmniL10n.loc("东京时间")], "Asia/Tokyo", OmniL10n.loc("东京 (JST)")),
+            (["ny time", "nyc time", "new york time", OmniL10n.loc("纽约时间"), OmniL10n.loc("美东时间")], "America/New_York", OmniL10n.loc("纽约 (ET)")),
+            (["sf time", "la time", "pst time", "pt time", OmniL10n.loc("旧金山时间"), OmniL10n.loc("美西时间")], "America/Los_Angeles", OmniL10n.loc("旧金山 (PT)")),
+            (["london time", "uk time", OmniL10n.loc("伦敦时间")], "Europe/London", OmniL10n.loc("伦敦 (UK)")),
+            (["paris time", "berlin time", "cet time", OmniL10n.loc("巴黎时间"), OmniL10n.loc("柏林时间")], "Europe/Paris", OmniL10n.loc("欧洲中部 (CET)")),
+            (["beijing time", "shanghai time", "cn time", OmniL10n.loc("北京时间"), OmniL10n.loc("上海时间")], "Asia/Shanghai", OmniL10n.loc("北京 / 上海 (CST)")),
+            (["singapore time", "sg time", OmniL10n.loc("新加坡时间")], "Asia/Singapore", OmniL10n.loc("新加坡 (SGT)"))
         ]
 
         guard let target = map.first(where: { $0.keys.contains(lower) }),
@@ -517,21 +517,21 @@ public enum ClipboardIntentDetector {
         localFmt.timeZone = localTimeZone
         localFmt.dateFormat = "yyyy-MM-dd HH:mm:ss (zzz)"
         let offsetHours = Double(tz.secondsFromGMT(for: now) - localTimeZone.secondsFromGMT(for: now)) / 3600.0
-        let diffText = offsetHours == 0 ? "与本机相同" : String(format: "相对本机 %+.1f 小时", offsetHours)
+        let diffText = offsetHours == 0 ? OmniL10n.loc("与本机相同") : String(format: OmniL10n.loc("相对本机 %+.1f 小时"), offsetHours)
 
         let preview = [
-            "目标城市: \(target.label)",
-            "当前时刻: \(formatted)",
-            "本机时间: \(localFmt.string(from: now))",
-            "时差对比: \(diffText)"
+            OmniL10n.locf("目标城市: %@", "\(target.label)"),
+            OmniL10n.locf("当前时刻: %@", "\(formatted)"),
+            OmniL10n.locf("本机时间: %@", "\(localFmt.string(from: now))"),
+            OmniL10n.locf("时差对比: %@", "\(diffText)")
         ].joined(separator: "\n")
 
         return SmartMatchResult(
             id: "tz.\(target.id)",
             kind: .timezone,
             title: "\(target.label) → \(formatted)",
-            subtitle: "↩ 复制目标时区时间 · ⌥↩ 直接粘贴",
-            badge: "世界时钟",
+            subtitle: OmniL10n.loc("↩ 复制目标时区时间 · ⌥↩ 直接粘贴"),
+            badge: OmniL10n.loc("世界时钟"),
             sfSymbol: "globe.desk.fill",
             toolPayload: "copy:\(formatted)",
             initialInput: text,

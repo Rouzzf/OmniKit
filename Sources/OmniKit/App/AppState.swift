@@ -64,6 +64,7 @@ final class AppState {
     let windowWorkspaceStore: WindowWorkspaceStore
     let commandFrecencyStore: CommandFrecencyStore
     let meetingReminderService: MeetingReminderService
+    let aiService: AIAssistantService
 
     // MARK: - Live Telemetry
     private let sampler = SystemMetricsSampler()
@@ -121,6 +122,7 @@ final class AppState {
     var systemMonitorTab: Int = 0
     var inspectedProcessPID: Int32? = nil
     var isRecordingHotkey: Bool = false
+    var languageRevision: Int = 0
 
     var appearanceMode: AppAppearanceMode {
         didSet {
@@ -202,6 +204,8 @@ final class AppState {
     var appLanguage: AppLanguage {
         didSet {
             UserDefaults.standard.set(appLanguage.rawValue, forKey: Keys.appLanguage)
+            OmniL10n.setActiveLanguage(appLanguage)
+            languageRevision &+= 1
         }
     }
     var showNextMeetingInMenuBar: Bool {
@@ -229,6 +233,7 @@ final class AppState {
     var onClosePopover: (() -> Void)?
     var onTriggerTranslateSelection: (() -> Void)?
     var onPresentTranslationText: ((String, String) -> Void)?
+    var onShowExtensionListResults: ((String, [ExtensionListItem]) -> Void)?
     var onTriggerRightClickMenu: (() -> Void)?
     var onToggleScreenRuler: (() -> Void)?
     var onToggleWindowSwitcher: (() -> Void)?
@@ -304,6 +309,7 @@ final class AppState {
         self.windowWorkspaceStore = WindowWorkspaceStore(storageDirectory: supportDir)
         self.commandFrecencyStore = CommandFrecencyStore(storageURL: supportDir.appendingPathComponent("command_frecency.json"))
         self.meetingReminderService = MeetingReminderService(smokeTestMode: smokeTestMode)
+        self.aiService = AIAssistantService(storageDirectory: supportDir)
         self.hostsProfiles = hostsStore.profiles
         self.snippets = snippetStore.snippets
         self.rightClickConfig = rightClickConfigStore.loadOrDiscover()
@@ -363,6 +369,11 @@ final class AppState {
                 UserDefaults.standard.set(true, forKey: "omnikit.migrated.v8")
                 didMigrate = true
             }
+            if !UserDefaults.standard.bool(forKey: "omnikit.migrated.v9") {
+                loaded.insert(.aiAssistant)
+                UserDefaults.standard.set(true, forKey: "omnikit.migrated.v9")
+                didMigrate = true
+            }
             self.enabledModules = loaded
             if didMigrate {
                 UserDefaults.standard.set(loaded.map(\.rawValue), forKey: Keys.enabledModules)
@@ -377,6 +388,7 @@ final class AppState {
             UserDefaults.standard.set(true, forKey: "omnikit.migrated.v6")
             UserDefaults.standard.set(true, forKey: "omnikit.migrated.v7")
             UserDefaults.standard.set(true, forKey: "omnikit.migrated.v8")
+            UserDefaults.standard.set(true, forKey: "omnikit.migrated.v9")
             UserDefaults.standard.set(allModules.map(\.rawValue), forKey: Keys.enabledModules)
         }
 
@@ -395,7 +407,9 @@ final class AppState {
         self.menuBarAutoRehideSeconds = defaults.object(forKey: Keys.menuBarAutoRehideSeconds) as? Int ?? 8
         self.activeRolePreset = defaults.string(forKey: Keys.activeRolePreset).flatMap(RolePresetKind.init(rawValue:))
         self.hasCompletedOnboarding = defaults.object(forKey: Keys.hasCompletedOnboarding) as? Bool ?? false
-        self.appLanguage = defaults.string(forKey: Keys.appLanguage).flatMap(AppLanguage.init(rawValue:)) ?? .system
+        let initialLanguage = defaults.string(forKey: Keys.appLanguage).flatMap(AppLanguage.init(rawValue:)) ?? .system
+        self.appLanguage = initialLanguage
+        OmniL10n.setActiveLanguage(initialLanguage)
         self.showNextMeetingInMenuBar = defaults.object(forKey: Keys.showNextMeetingInMenuBar) as? Bool ?? true
         self.syncDirectoryPath = defaults.string(forKey: Keys.syncDirectoryPath) ?? ""
         self.disabledExtensionIDs = Set(defaults.stringArray(forKey: Keys.disabledExtensions) ?? [])
@@ -498,6 +512,9 @@ final class AppState {
         screenshotService.onTranslateText = { [weak self] text, sourceLabel in
             self?.presentTranslation(text: text, sourceLabel: sourceLabel)
         }
+        screenshotService.onOCRTextToAI = { [weak self] recognized in
+            self?.openAIAssistant(action: .ocrDigest, initialInput: recognized, autoRun: true)
+        }
 
         hotkeyManager.syncRegistrations { [weak self] module in
             self?.isEnabled(module) ?? false
@@ -595,7 +612,7 @@ final class AppState {
         let ok = PortScanner.killProcess(pid: pid, force: force)
         if ok {
             ToastHUDController.shared.show(
-                message: "已终止进程 \(name) (PID \(pid))",
+                message: OmniL10n.locf("已终止进程 %@ (PID %@)", "\(name)", "\(pid)"),
                 symbol: "xmark.circle.fill",
                 accent: .red
             )
@@ -604,7 +621,7 @@ final class AppState {
             }
         } else {
             ToastHUDController.shared.show(
-                message: "终止失败，可能需要更高权限",
+                message: OmniL10n.loc("终止失败，可能需要更高权限"),
                 symbol: "exclamationmark.triangle.fill",
                 accent: .orange
             )
@@ -658,6 +675,8 @@ final class AppState {
             onToggleKeystrokeHUD?()
         case .miniCalendar:
             openStandaloneTool(.miniCalendar)
+        case .aiAssistant:
+            openAIAssistant()
         case .windowLeftHalf:
             triggerWindowSnap(.leftHalf)
         case .windowRightHalf:
@@ -673,7 +692,7 @@ final class AppState {
         }
     }
 
-    func presentTranslation(text: String, sourceLabel: String = "划词") {
+    func presentTranslation(text: String, sourceLabel: String = OmniL10n.loc("划词")) {
         onClosePopover?()
         if let onPresentTranslationText {
             onPresentTranslationText(text, sourceLabel)
@@ -690,7 +709,7 @@ final class AppState {
         } else if popoverTileIDs.count < 8 {
             popoverTileIDs.append(tile)
         } else {
-            ToastHUDController.shared.show(message: "托盘快捷宫格最多保留 8 项，请先取消一项再添加", symbol: "square.grid.2x2", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("托盘快捷宫格最多保留 8 项，请先取消一项再添加"), symbol: "square.grid.2x2", accent: .orange)
         }
     }
 
@@ -744,7 +763,25 @@ final class AppState {
         case .usbInspector: openStandaloneTool(.usbInspector)
         case .diskLens: openStandaloneTool(.diskLens)
         case .miniCalendar: openStandaloneTool(.miniCalendar)
+        case .aiAssistant: openAIAssistant()
         }
+    }
+
+    func openAIAssistant(action: AIQuickActionKind? = nil, initialInput: String? = nil, autoRun: Bool = false) {
+        if let action {
+            aiService.selectedAction = action
+        }
+        if let initialInput {
+            aiService.draftInput = initialInput
+        }
+        openStandaloneTool(.aiAssistant, initialInput: initialInput)
+        if autoRun {
+            aiService.startRun(action: aiService.selectedAction, input: aiService.draftInput, lang: appLanguage)
+        }
+    }
+
+    func triggerOCRToAI() {
+        triggerScreenshot(mode: .ocrToAI)
     }
 
     func shortcutLabel(for tile: PopoverTileID) -> String? {
@@ -766,6 +803,7 @@ final class AppState {
         case .screenRecorder: return hotkeyManager.displayLabel(for: .screenRecorder)
         case .windowSwitcher: return hotkeyManager.displayLabel(for: .windowSwitcher)
         case .shortcutCheatsheet: return hotkeyManager.displayLabel(for: .shortcutCheatsheet)
+        case .aiAssistant: return hotkeyManager.displayLabel(for: .aiAssistant)
         case .portManager: return t("快查", "Quick")
         default: return t("独立窗", "Window")
         }
@@ -804,7 +842,7 @@ final class AppState {
         let delay = Double(max(0, delaySeconds)) + 0.12
         if delaySeconds > 0 {
             ToastHUDController.shared.show(
-                message: "将在 \(delaySeconds) 秒后冻结屏幕截图…",
+                message: OmniL10n.locf("将在 %@ 秒后冻结屏幕截图…", "\(delaySeconds)"),
                 symbol: "timer",
                 accent: .pink
             )
@@ -841,7 +879,7 @@ final class AppState {
         let ok = PortScanner.killProcess(pid: entry.pid, force: force)
         if ok {
             ToastHUDController.shared.show(
-                message: "已终止 \(entry.processName) (PID \(entry.pid))",
+                message: OmniL10n.locf("已终止 %@ (PID %@)", "\(entry.processName)", "\(entry.pid)"),
                 symbol: "xmark.circle.fill",
                 accent: .red
             )
@@ -849,7 +887,7 @@ final class AppState {
             await refreshPorts()
         } else {
             ToastHUDController.shared.show(
-                message: "终止失败，可能需要更高权限",
+                message: OmniL10n.loc("终止失败，可能需要更高权限"),
                 symbol: "exclamationmark.triangle.fill",
                 accent: .orange
             )
@@ -990,9 +1028,9 @@ final class AppState {
         if isEnabled(.screenshot) {
             actions.append(CommandAction(
                 id: "cmd.screenshot",
-                title: "区域截图与标注",
-                subtitle: "冻结屏幕选区、标注（矩形/椭圆/荧光笔/序号）、可拖拽贴图",
-                category: "快捷动作",
+                title: OmniL10n.loc("区域截图与标注"),
+                subtitle: OmniL10n.loc("冻结屏幕选区、标注（矩形/椭圆/荧光笔/序号）、可拖拽贴图"),
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "camera.viewfinder",
                 shortcutLabel: hotkeyManager.displayLabel(for: .screenshotInteractive),
                 keywords: ["screenshot", "ishot", "snipaste", "jietu", "capture"],
@@ -1000,18 +1038,18 @@ final class AppState {
             ))
             actions.append(CommandAction(
                 id: "cmd.screenshotDelay3",
-                title: "延时 3 秒截图",
-                subtitle: "倒计时 3 秒后冻结桌面（适合截取悬浮菜单/Tooltip）",
-                category: "快捷动作",
+                title: OmniL10n.loc("延时 3 秒截图"),
+                subtitle: OmniL10n.loc("倒计时 3 秒后冻结桌面（适合截取悬浮菜单/Tooltip）"),
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "timer",
                 keywords: ["delay", "countdown", "yanshi", "screenshot"],
                 payload: "action:screenshotDelay3"
             ))
             actions.append(CommandAction(
                 id: "cmd.ocr",
-                title: "截屏文字识别 (OCR)",
-                subtitle: "框选区域立即识别中英文并复制到剪贴板",
-                category: "快捷动作",
+                title: OmniL10n.loc("截屏文字识别 (OCR)"),
+                subtitle: OmniL10n.loc("框选区域立即识别中英文并复制到剪贴板"),
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "text.viewfinder",
                 shortcutLabel: hotkeyManager.displayLabel(for: .screenshotOCR),
                 keywords: ["ocr", "text", "recognize", "wenzi"],
@@ -1022,9 +1060,9 @@ final class AppState {
         if isEnabled(.colorPicker) {
             actions.append(CommandAction(
                 id: "cmd.colorpicker",
-                title: "屏幕取色器",
-                subtitle: "拾取屏幕任意像素颜色并复制 \(colorPickerService.preferredFormat.rawValue)",
-                category: "快捷动作",
+                title: OmniL10n.loc("屏幕取色器"),
+                subtitle: OmniL10n.locf("拾取屏幕任意像素颜色并复制 %@", "\(colorPickerService.preferredFormat.rawValue)"),
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "eyedropper.halffull",
                 shortcutLabel: hotkeyManager.displayLabel(for: .colorPicker),
                 keywords: ["color", "eyedropper", "hex", "rgb", "quse"],
@@ -1034,9 +1072,9 @@ final class AppState {
 
         actions.append(CommandAction(
             id: "cmd.screenRuler",
-            title: "屏幕像素标尺",
-            subtitle: "全屏十字准线与拖拽测量 W×H 像素尺寸（无需录屏权限）",
-            category: "快捷动作",
+            title: OmniL10n.loc("屏幕像素标尺"),
+            subtitle: OmniL10n.loc("全屏十字准线与拖拽测量 W×H 像素尺寸（无需录屏权限）"),
+            category: OmniL10n.loc("快捷动作"),
             sfSymbol: "ruler",
             shortcutLabel: hotkeyManager.displayLabel(for: .screenRuler),
             keywords: ["ruler", "measure", "px", "pixel", "biaochi", "celiang", "xscope"],
@@ -1046,9 +1084,9 @@ final class AppState {
         if isEnabled(.clipboard) {
             actions.append(CommandAction(
                 id: "cmd.clipboardPicker",
-                title: "剪贴板快速拾取",
-                subtitle: "搜索最近复制的文本、链接、颜色和图片 (⌘1~9 秒贴)",
-                category: "快捷动作",
+                title: OmniL10n.loc("剪贴板快速拾取"),
+                subtitle: OmniL10n.loc("搜索最近复制的文本、链接、颜色和图片 (⌘1~9 秒贴)"),
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "clipboard",
                 shortcutLabel: hotkeyManager.displayLabel(for: .clipboardPicker),
                 keywords: ["clipboard", "paste", "maccy", "jiantieban"],
@@ -1059,9 +1097,9 @@ final class AppState {
         if isEnabled(.packetCapture) {
             actions.append(CommandAction(
                 id: "cmd.togglePacketCapture",
-                title: packetCaptureService.isRunning ? "停止代理抓包" : "启动 HTTP/HTTPS 代理抓包 (:\(packetCaptureService.port))",
-                subtitle: "一键启停本地抓包代理并捕获请求",
-                category: "快捷动作",
+                title: packetCaptureService.isRunning ? OmniL10n.loc("停止代理抓包") : OmniL10n.locf("启动 HTTP/HTTPS 代理抓包 (:%@)", "\(packetCaptureService.port)"),
+                subtitle: OmniL10n.loc("一键启停本地抓包代理并捕获请求"),
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "dot.radiowaves.left.and.right",
                 shortcutLabel: hotkeyManager.displayLabel(for: .packetCapture),
                 keywords: ["proxy", "charles", "proxyman", "http", "capture", "zhuabao"],
@@ -1069,9 +1107,9 @@ final class AppState {
             ))
             actions.append(CommandAction(
                 id: "cmd.copyProxyEnv",
-                title: "复制终端抓包代理环境变量",
+                title: OmniL10n.loc("复制终端抓包代理环境变量"),
                 subtitle: packetCaptureService.terminalExportCommand,
-                category: "快捷动作",
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "terminal",
                 keywords: ["export", "http_proxy", "https_proxy", "curl", "proxy"],
                 payload: "action:copyProxyEnv"
@@ -1081,9 +1119,9 @@ final class AppState {
         if isEnabled(.dropShelf) {
             actions.append(CommandAction(
                 id: "cmd.dropShelf",
-                title: "文件拖拽中转站",
-                subtitle: "悬浮窗口暂存文件并跨应用拖出",
-                category: "快捷动作",
+                title: OmniL10n.loc("文件拖拽中转站"),
+                subtitle: OmniL10n.loc("悬浮窗口暂存文件并跨应用拖出"),
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "tray.and.arrow.down.fill",
                 shortcutLabel: hotkeyManager.displayLabel(for: .dropShelf),
                 keywords: ["drop", "shelf", "yoink", "dropover", "file"],
@@ -1094,9 +1132,9 @@ final class AppState {
         if isEnabled(.keepAwake) {
             actions.append(CommandAction(
                 id: "cmd.keepAwakeToggle",
-                title: keepAwake.isActive ? "关闭防休眠" : "开启防休眠（1 小时）",
-                subtitle: "阻止显示器与系统自动休眠 (Amphetamine)",
-                category: "快捷动作",
+                title: keepAwake.isActive ? OmniL10n.loc("关闭防休眠") : OmniL10n.loc("开启防休眠（1 小时）"),
+                subtitle: OmniL10n.loc("阻止显示器与系统自动休眠 (Amphetamine)"),
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "cup.and.saucer.fill",
                 keywords: ["awake", "caffeinate", "amphetamine", "sleep", "xiulian"],
                 payload: "action:toggleKeepAwake"
@@ -1106,9 +1144,9 @@ final class AppState {
         if isEnabled(.translator) {
             actions.append(CommandAction(
                 id: "cmd.translateSelection",
-                title: "划词即时翻译",
-                subtitle: "读取当前选中文本或剪贴板并弹出迷你翻译卡片",
-                category: "快捷动作",
+                title: OmniL10n.loc("划词即时翻译"),
+                subtitle: OmniL10n.loc("读取当前选中文本或剪贴板并弹出迷你翻译卡片"),
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "character.book.closed.fill",
                 shortcutLabel: hotkeyManager.displayLabel(for: .translateSelection),
                 keywords: ["translate", "fanyi", "dict", "bob", "english", "chinese", "ocr"],
@@ -1116,9 +1154,9 @@ final class AppState {
             ))
             actions.append(CommandAction(
                 id: "cmd.screenshotTranslate",
-                title: "一步截图直译",
-                subtitle: "框选屏幕上无法复制的图片/字幕/外文区域，直接 OCR 并弹出译文",
-                category: "快捷动作",
+                title: OmniL10n.loc("一步截图直译"),
+                subtitle: OmniL10n.loc("框选屏幕上无法复制的图片/字幕/外文区域，直接 OCR 并弹出译文"),
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "text.viewfinder",
                 shortcutLabel: hotkeyManager.displayLabel(for: .screenshotTranslate),
                 keywords: ["ocr", "translate", "screenshot", "jietufanyi", "bob"],
@@ -1129,9 +1167,9 @@ final class AppState {
         if isEnabled(.rightClickHelper) {
             actions.append(CommandAction(
                 id: "cmd.rightClickMenu",
-                title: "弹出访达超级右键菜单",
-                subtitle: "在当前 Finder 目录快速新建文件、打开终端 / VS Code / 拷贝路径",
-                category: "快捷动作",
+                title: OmniL10n.loc("弹出访达超级右键菜单"),
+                subtitle: OmniL10n.loc("在当前 Finder 目录快速新建文件、打开终端 / VS Code / 拷贝路径"),
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "cursorarrow.click.2",
                 shortcutLabel: hotkeyManager.displayLabel(for: .rightClickMenu),
                 keywords: ["finder", "rightclick", "newfile", "terminal", "vscode", "youjian"],
@@ -1142,9 +1180,9 @@ final class AppState {
         if isEnabled(.tunnelManager) {
             actions.append(CommandAction(
                 id: "cmd.tunnelManager",
-                title: "内网穿透与 SSH 隧道",
-                subtitle: "管理 SSH 反向/正向/SOCKS 端口转发及 Cloudflare Tunnel 临时公网域名",
-                category: "快捷动作",
+                title: OmniL10n.loc("内网穿透与 SSH 隧道"),
+                subtitle: OmniL10n.loc("管理 SSH 反向/正向/SOCKS 端口转发及 Cloudflare Tunnel 临时公网域名"),
+                category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "arrow.triangle.branch",
                 shortcutLabel: hotkeyManager.displayLabel(for: .tunnelManager),
                 keywords: ["tunnel", "ssh", "frp", "cloudflare", "nat", "chuantou", "forward"],
@@ -1155,33 +1193,33 @@ final class AppState {
         // Flat Standalone DevTools (14 tools)
         if isEnabled(.devTools) {
             let devEntries: [(id: String, title: String, sub: String, icon: String, kw: [String])] = [
-                ("json", "JSON 格式化与校验", "格式化、压缩、转义与语法检查", "curlybraces", ["json", "format", "pretty", "minify"]),
-                ("timestamp", "时间戳转换", "Unix 秒/毫秒时间戳与相对时间互转", "clock.arrow.2.circlepath", ["timestamp", "unix", "time", "date", "shijianchuo"]),
-                ("encoder", "编码转换 (Base64 / URL / HTML / Unicode)", "Base64、URL、HTML 实体与 Unicode 转义", "arrow.left.arrow.right.square", ["base64", "url", "html", "unicode", "encode", "decode"]),
-                ("jwt", "JWT 解码器", "解析 Token Header、Payload 与过期时间", "key.viewfinder", ["jwt", "token", "auth"]),
-                ("generator", "UUID / NanoID / 强密码生成", "批量生成 UUID v4、NanoID 与密码强度评估", "die.face.5", ["uuid", "nanoid", "password", "gen", "random"]),
-                ("hash", "Hash 摘要 & HMAC / 文件校验", "MD5 / SHA-1 / SHA-256 / SHA-512 / HMAC 与文件校验", "number.square", ["hash", "md5", "sha256", "hmac", "checksum"]),
-                ("regex", "正则表达式测试与替换", "常用预设、实时匹配捕获组与文本替换", "asterisk.circle", ["regex", "regexp", "replace", "zhengze"]),
-                ("diff", "文本 Diff 对比", "行级文本差异对比（支持忽略空白）", "square.split.2x1", ["diff", "compare", "duibi"]),
-                ("cron", "Cron 表达式解析", "解析规则与未来 5 次执行时间", "calendar.badge.clock", ["cron", "schedule", "crontab"]),
-                ("numberBase", "进制转换器 (2/8/10/16)", "二进制、八进制、十进制、十六进制与 ASCII 互转", "number", ["hex", "binary", "octal", "decimal", "jinzhi"]),
-                ("formatConvert", "格式转换 (JSON ↔ YAML ↔ Properties)", "配置文件格式双向无损转换", "doc.text.magnifyingglass", ["yaml", "json", "properties", "config", "convert"]),
-                ("qrCode", "二维码生成与识别", "文本/URL 转高清二维码，支持拖图离线解码", "qrcode", ["qr", "qrcode", "erweima"]),
-                ("colorLab", "调色板与色阶生成", "HEX/RGB/HSL/SwiftUI 互转、9 阶明暗色阶与 WCAG 对比度", "swatchpalette", ["color", "tailwind", "wcag", "palette", "contrast"]),
-                ("textInspector", "文本统计与命名转换", "字数/字节统计、camelCase/snake_case 互转、去重排序", "textformat.abc", ["text", "word", "count", "camel", "snake", "sort"]),
-                ("subnet", "CIDR 子网计算器", "IPv4 网段、掩码、可用主机范围与二进制解析", "network.badge.shield.half.filled", ["cidr", "subnet", "ip", "mask", "ziwang"]),
-                ("chmod", "Unix 权限计算器 (chmod)", "rwx 八进制与符号权限可视化双向换算", "lock.doc", ["chmod", "permission", "unix", "rwx", "quanxian"]),
-                ("sql", "SQL 格式化与压缩", "SQL 语句智能排版缩进与单行压缩", "cylinder.split.1x2", ["sql", "format", "minify", "query"]),
-                ("mockData", "测试假数据生成器", "生成含 GB 身份证与 Luhn 银行卡的批量测试数据", "person.text.rectangle", ["mock", "faker", "test", "idcard", "phone", "bank", "qa", "jiashuju"]),
-                ("jsonPath", "JSONPath 查询提取", "用 $.items[*] / $..key / 过滤表达式快速抽取字段", "curlybraces.square", ["jsonpath", "query", "filter", "extract", "json"]),
-                ("certInspector", "SSL / PEM 证书解析", "探测网站 HTTPS 证书有效期、SAN 域名与指纹", "lock.shield", ["ssl", "tls", "cert", "x509", "pem", "https", "zhengshu"])
+                ("json", OmniL10n.loc("JSON 格式化与校验"), OmniL10n.loc("格式化、压缩、转义与语法检查"), "curlybraces", ["json", "format", "pretty", "minify"]),
+                ("timestamp", OmniL10n.loc("时间戳转换"), OmniL10n.loc("Unix 秒/毫秒时间戳与相对时间互转"), "clock.arrow.2.circlepath", ["timestamp", "unix", "time", "date", "shijianchuo"]),
+                ("encoder", OmniL10n.loc("编码转换 (Base64 / URL / HTML / Unicode)"), OmniL10n.loc("Base64、URL、HTML 实体与 Unicode 转义"), "arrow.left.arrow.right.square", ["base64", "url", "html", "unicode", "encode", "decode"]),
+                ("jwt", OmniL10n.loc("JWT 解码器"), OmniL10n.loc("解析 Token Header、Payload 与过期时间"), "key.viewfinder", ["jwt", "token", "auth"]),
+                ("generator", OmniL10n.loc("UUID / NanoID / 强密码生成"), OmniL10n.loc("批量生成 UUID v4、NanoID 与密码强度评估"), "die.face.5", ["uuid", "nanoid", "password", "gen", "random"]),
+                ("hash", OmniL10n.loc("Hash 摘要 & HMAC / 文件校验"), OmniL10n.loc("MD5 / SHA-1 / SHA-256 / SHA-512 / HMAC 与文件校验"), "number.square", ["hash", "md5", "sha256", "hmac", "checksum"]),
+                ("regex", OmniL10n.loc("正则表达式测试与替换"), OmniL10n.loc("常用预设、实时匹配捕获组与文本替换"), "asterisk.circle", ["regex", "regexp", "replace", "zhengze"]),
+                ("diff", OmniL10n.loc("文本 Diff 对比"), OmniL10n.loc("行级文本差异对比（支持忽略空白）"), "square.split.2x1", ["diff", "compare", "duibi"]),
+                ("cron", OmniL10n.loc("Cron 表达式解析"), OmniL10n.loc("解析规则与未来 5 次执行时间"), "calendar.badge.clock", ["cron", "schedule", "crontab"]),
+                ("numberBase", OmniL10n.loc("进制转换器 (2/8/10/16)"), OmniL10n.loc("二进制、八进制、十进制、十六进制与 ASCII 互转"), "number", ["hex", "binary", "octal", "decimal", "jinzhi"]),
+                ("formatConvert", OmniL10n.loc("格式转换 (JSON ↔ YAML ↔ Properties)"), OmniL10n.loc("配置文件格式双向无损转换"), "doc.text.magnifyingglass", ["yaml", "json", "properties", "config", "convert"]),
+                ("qrCode", OmniL10n.loc("二维码生成与识别"), OmniL10n.loc("文本/URL 转高清二维码，支持拖图离线解码"), "qrcode", ["qr", "qrcode", "erweima"]),
+                ("colorLab", OmniL10n.loc("调色板与色阶生成"), OmniL10n.loc("HEX/RGB/HSL/SwiftUI 互转、9 阶明暗色阶与 WCAG 对比度"), "swatchpalette", ["color", "tailwind", "wcag", "palette", "contrast"]),
+                ("textInspector", OmniL10n.loc("文本统计与命名转换"), OmniL10n.loc("字数/字节统计、camelCase/snake_case 互转、去重排序"), "textformat.abc", ["text", "word", "count", "camel", "snake", "sort"]),
+                ("subnet", OmniL10n.loc("CIDR 子网计算器"), OmniL10n.loc("IPv4 网段、掩码、可用主机范围与二进制解析"), "network.badge.shield.half.filled", ["cidr", "subnet", "ip", "mask", "ziwang"]),
+                ("chmod", OmniL10n.loc("Unix 权限计算器 (chmod)"), OmniL10n.loc("rwx 八进制与符号权限可视化双向换算"), "lock.doc", ["chmod", "permission", "unix", "rwx", "quanxian"]),
+                ("sql", OmniL10n.loc("SQL 格式化与压缩"), OmniL10n.loc("SQL 语句智能排版缩进与单行压缩"), "cylinder.split.1x2", ["sql", "format", "minify", "query"]),
+                ("mockData", OmniL10n.loc("测试假数据生成器"), OmniL10n.loc("生成含 GB 身份证与 Luhn 银行卡的批量测试数据"), "person.text.rectangle", ["mock", "faker", "test", "idcard", "phone", "bank", "qa", "jiashuju"]),
+                ("jsonPath", OmniL10n.loc("JSONPath 查询提取"), OmniL10n.loc("用 $.items[*] / $..key / 过滤表达式快速抽取字段"), "curlybraces.square", ["jsonpath", "query", "filter", "extract", "json"]),
+                ("certInspector", OmniL10n.loc("SSL / PEM 证书解析"), OmniL10n.loc("探测网站 HTTPS 证书有效期、SAN 域名与指纹"), "lock.shield", ["ssl", "tls", "cert", "x509", "pem", "https", "zhengshu"])
             ]
             for entry in devEntries {
                 actions.append(CommandAction(
                     id: "tool.\(entry.id)",
                     title: entry.title,
                     subtitle: entry.sub,
-                    category: "独立工具",
+                    category: OmniL10n.loc("独立工具"),
                     sfSymbol: entry.icon,
                     keywords: entry.kw,
                     payload: "tool:\(entry.id)"
@@ -1195,7 +1233,7 @@ final class AppState {
                 id: "module.\(desc.id.rawValue)",
                 title: desc.name,
                 subtitle: desc.subtitle,
-                category: "工具面板",
+                category: OmniL10n.loc("工具面板"),
                 sfSymbol: desc.sfSymbol,
                 shortcutLabel: shortcutLabel(for: desc),
                 keywords: [desc.name, desc.id.rawValue, desc.category.title],
@@ -1207,9 +1245,9 @@ final class AppState {
             for snap in WindowSnapAction.allCases {
                 actions.append(CommandAction(
                     id: "snap.\(snap.rawValue)",
-                    title: "窗口：\(snap.title)",
-                    subtitle: "调整当前活动窗口位置与尺寸",
-                    category: "窗口管理",
+                    title: OmniL10n.locf("窗口：%@", "\(snap.title)"),
+                    subtitle: OmniL10n.loc("调整当前活动窗口位置与尺寸"),
+                    category: OmniL10n.loc("窗口管理"),
                     sfSymbol: snap.sfSymbol,
                     shortcutLabel: shortcutLabel(for: snap),
                     keywords: ["window", "snap", "rectangle", snap.rawValue, snap.title],
@@ -1222,9 +1260,9 @@ final class AppState {
             for snippet in snippets.prefix(15) {
                 actions.append(CommandAction(
                     id: "snippet.\(snippet.id.uuidString)",
-                    title: "复制片段：\(snippet.title)",
+                    title: OmniL10n.locf("复制片段：%@", "\(snippet.title)"),
                     subtitle: snippet.content.replacingOccurrences(of: "\n", with: " "),
-                    category: "代码片段",
+                    category: OmniL10n.loc("代码片段"),
                     sfSymbol: "text.badge.star",
                     shortcutLabel: snippet.keyword,
                     keywords: [snippet.keyword, snippet.category, snippet.title],
@@ -1237,9 +1275,9 @@ final class AppState {
             for item in clipboardService.items.prefix(10) where item.kind != .image {
                 actions.append(CommandAction(
                     id: "clip.\(item.id.uuidString)",
-                    title: "剪贴板：\(item.previewTitle)",
+                    title: OmniL10n.locf("剪贴板：%@", "\(item.previewTitle)"),
                     subtitle: item.sourceApp ?? item.kind.title,
-                    category: "最近剪贴",
+                    category: OmniL10n.loc("最近剪贴"),
                     sfSymbol: item.kind.sfSymbol,
                     keywords: [item.previewTitle, item.kind.title],
                     payload: "clip:\(item.id.uuidString)"
@@ -1248,10 +1286,31 @@ final class AppState {
         }
 
         actions.append(CommandAction(
+            id: "cmd.aiAssistant",
+            title: OmniL10n.loc("打开 AI 智能助手", lang: appLanguage),
+            subtitle: OmniL10n.loc("接入 Ollama 本地模型或自带 API Key 问答、排错与总结", lang: appLanguage),
+            category: OmniL10n.loc("AI 助手", lang: appLanguage),
+            sfSymbol: "sparkles",
+            shortcutLabel: hotkeyManager.displayLabel(for: .aiAssistant),
+            keywords: ["ai", "ollama", "gpt", "deepseek", "llm", "chat", "ask"],
+            payload: "module:aiAssistant"
+        ))
+
+        actions.append(CommandAction(
+            id: "cmd.aiOCR",
+            title: OmniL10n.loc("截图 OCR 并发送给 AI 总结", lang: appLanguage),
+            subtitle: OmniL10n.loc("框选屏幕文本，离线 OCR 后自动由 AI 梳理重点", lang: appLanguage),
+            category: OmniL10n.loc("AI 助手", lang: appLanguage),
+            sfSymbol: "text.viewfinder",
+            keywords: ["ai", "ocr", "screenshot", "digest", "summarize"],
+            payload: "action:ocrToAI"
+        ))
+
+        actions.append(CommandAction(
             id: "cmd.sys.dark",
-            title: "切换系统深色 / 浅色模式",
-            subtitle: "立即切换 macOS 全局外观深浅色主题",
-            category: "系统快捷操作",
+            title: OmniL10n.loc("切换系统深色 / 浅色模式"),
+            subtitle: OmniL10n.loc("立即切换 macOS 全局外观深浅色主题"),
+            category: OmniL10n.loc("系统快捷操作"),
             sfSymbol: "circle.lefthalf.filled",
             keywords: ["dark", "light", "appearance", "theme", "shense", "qianse"],
             payload: "sys:toggleDark"
@@ -1259,9 +1318,9 @@ final class AppState {
 
         actions.append(CommandAction(
             id: "cmd.sys.mute",
-            title: "切换系统静音",
-            subtitle: "开启或取消 macOS 输出音量静音",
-            category: "系统快捷操作",
+            title: OmniL10n.loc("切换系统静音"),
+            subtitle: OmniL10n.loc("开启或取消 macOS 输出音量静音"),
+            category: OmniL10n.loc("系统快捷操作"),
             sfSymbol: "speaker.slash.fill",
             keywords: ["mute", "sound", "volume", "audio", "jingyin"],
             payload: "sys:toggleMute"
@@ -1269,9 +1328,9 @@ final class AppState {
 
         actions.append(CommandAction(
             id: "cmd.sys.lock",
-            title: "锁屏 / 关闭显示器",
-            subtitle: "立即锁定屏幕或休眠显示器 (pmset displaysleepnow)",
-            category: "系统快捷操作",
+            title: OmniL10n.loc("锁屏 / 关闭显示器"),
+            subtitle: OmniL10n.loc("立即锁定屏幕或休眠显示器 (pmset displaysleepnow)"),
+            category: OmniL10n.loc("系统快捷操作"),
             sfSymbol: "lock.display",
             keywords: ["lock", "screen", "suoping", "displaysleep"],
             payload: "sys:lockScreen"
@@ -1279,9 +1338,9 @@ final class AppState {
 
         actions.append(CommandAction(
             id: "cmd.sys.sleep",
-            title: "立即休眠 Mac",
-            subtitle: "弹窗确认后令整机进入睡眠状态",
-            category: "系统快捷操作",
+            title: OmniL10n.loc("立即休眠 Mac"),
+            subtitle: OmniL10n.loc("弹窗确认后令整机进入睡眠状态"),
+            category: OmniL10n.loc("系统快捷操作"),
             sfSymbol: "moon.zzz.fill",
             keywords: ["sleep", "xiumian", "pmset"],
             payload: "sys:sleepMac"
@@ -1289,9 +1348,9 @@ final class AppState {
 
         actions.append(CommandAction(
             id: "cmd.sys.finder",
-            title: "重启访达 (Finder)",
-            subtitle: "当访达卡顿或右键扩展刷新后快速重启 Finder",
-            category: "系统快捷操作",
+            title: OmniL10n.loc("重启访达 (Finder)"),
+            subtitle: OmniL10n.loc("当访达卡顿或右键扩展刷新后快速重启 Finder"),
+            category: OmniL10n.loc("系统快捷操作"),
             sfSymbol: "macwindow.badge.plus",
             keywords: ["finder", "relaunch", "restart", "fangda"],
             payload: "sys:relaunchFinder"
@@ -1299,9 +1358,9 @@ final class AppState {
 
         actions.append(CommandAction(
             id: "cmd.sys.trash",
-            title: "清空废纸篓",
-            subtitle: "弹窗二次确认后安全清空系统废纸篓",
-            category: "系统快捷操作",
+            title: OmniL10n.loc("清空废纸篓"),
+            subtitle: OmniL10n.loc("弹窗二次确认后安全清空系统废纸篓"),
+            category: OmniL10n.loc("系统快捷操作"),
             sfSymbol: "trash.fill",
             keywords: ["trash", "empty", "bin", "feizhilou"],
             payload: "sys:emptyTrash"
@@ -1324,9 +1383,9 @@ final class AppState {
         for script in customScripts {
             actions.append(CommandAction(
                 id: script.id,
-                title: "脚本：\(script.title)",
+                title: OmniL10n.locf("脚本：%@", "\(script.title)"),
                 subtitle: script.subtitle,
-                category: "自定义脚本",
+                category: OmniL10n.loc("自定义脚本"),
                 sfSymbol: "terminal.fill",
                 keywords: script.keywords,
                 payload: "script:\(script.filePath)"
@@ -1335,9 +1394,9 @@ final class AppState {
 
         actions.append(CommandAction(
             id: "cmd.windowSwitcher",
-            title: "窗口级切换器 (AltTab)",
-            subtitle: "跨多开应用精准检索并切换到任意独立窗口",
-            category: "快捷动作",
+            title: OmniL10n.loc("窗口级切换器 (AltTab)"),
+            subtitle: OmniL10n.loc("跨多开应用精准检索并切换到任意独立窗口"),
+            category: OmniL10n.loc("快捷动作"),
             sfSymbol: "rectangle.stack",
             shortcutLabel: hotkeyManager.displayLabel(for: .windowSwitcher),
             keywords: ["alttab", "window", "switch", "chuangkou"],
@@ -1346,9 +1405,9 @@ final class AppState {
 
         actions.append(CommandAction(
             id: "cmd.shortcutCheatsheet",
-            title: "当前 App 快捷键速查 (KeyClu)",
-            subtitle: "扫描当前活动软件的全部菜单快捷键并支持检索",
-            category: "快捷动作",
+            title: OmniL10n.loc("当前 App 快捷键速查 (KeyClu)"),
+            subtitle: OmniL10n.loc("扫描当前活动软件的全部菜单快捷键并支持检索"),
+            category: OmniL10n.loc("快捷动作"),
             sfSymbol: "command",
             shortcutLabel: hotkeyManager.displayLabel(for: .shortcutCheatsheet),
             keywords: ["keyclu", "cheatsheet", "shortcut", "menu", "kuaijiejian"],
@@ -1357,9 +1416,9 @@ final class AppState {
 
         actions.append(CommandAction(
             id: "cmd.keystrokeHUD",
-            title: "开关屏幕按键回显 HUD (KeyCastr)",
-            subtitle: "录屏或投屏演示时实时浮现按键组合",
-            category: "快捷动作",
+            title: OmniL10n.loc("开关屏幕按键回显 HUD (KeyCastr)"),
+            subtitle: OmniL10n.loc("录屏或投屏演示时实时浮现按键组合"),
+            category: OmniL10n.loc("快捷动作"),
             sfSymbol: "keyboard.badge.eye",
             shortcutLabel: hotkeyManager.displayLabel(for: .toggleKeystrokeHUD),
             keywords: ["keycastr", "keystroke", "hud", "anjin"],
@@ -1368,9 +1427,9 @@ final class AppState {
 
         actions.append(CommandAction(
             id: "cmd.menuBarCollapse",
-            title: "展开 / 折叠顶部菜单栏图标",
-            subtitle: "一键切换菜单栏收纳区显示状态 (Ice / Hidden Bar)",
-            category: "快捷动作",
+            title: OmniL10n.loc("展开 / 折叠顶部菜单栏图标"),
+            subtitle: OmniL10n.loc("一键切换菜单栏收纳区显示状态 (Ice / Hidden Bar)"),
+            category: OmniL10n.loc("快捷动作"),
             sfSymbol: "menubar.rectangle",
             keywords: ["ice", "hidden", "menubar", "collapse", "caidanlan"],
             payload: "action:menuBarCollapse"
@@ -1379,9 +1438,9 @@ final class AppState {
         for preset in windowWorkspaces {
             actions.append(CommandAction(
                 id: "ws_\(preset.id.uuidString)",
-                title: "恢复窗口布局：\(preset.name)",
-                subtitle: "一键还原 \(preset.entries.count) 个应用的桌面窗口位置",
-                category: "窗口管理",
+                title: OmniL10n.locf("恢复窗口布局：%@", "\(preset.name)"),
+                subtitle: OmniL10n.locf("一键还原 %@ 个应用的桌面窗口位置", "\(preset.entries.count)"),
+                category: OmniL10n.loc("窗口管理"),
                 sfSymbol: "macwindow.on.rectangle",
                 keywords: ["workspace", "layout", preset.name],
                 payload: "workspace:\(preset.id.uuidString)"
@@ -1390,9 +1449,9 @@ final class AppState {
 
         actions.append(CommandAction(
             id: "cmd.hub",
-            title: "全部工具中心",
-            subtitle: "平铺浏览所有模块与快捷入口",
-            category: "系统",
+            title: OmniL10n.loc("全部工具中心"),
+            subtitle: OmniL10n.loc("平铺浏览所有模块与快捷入口"),
+            category: OmniL10n.loc("系统"),
             sfSymbol: "square.grid.2x2.fill",
             keywords: ["all", "tools", "hub", "home", "dashboard"],
             payload: "action:hub"
@@ -1400,9 +1459,9 @@ final class AppState {
 
         actions.append(CommandAction(
             id: "cmd.settings",
-            title: "OmniKit 设置",
-            subtitle: "模块开关、菜单栏指标定制、自定义快捷键与权限中心",
-            category: "系统",
+            title: OmniL10n.loc("OmniKit 设置"),
+            subtitle: OmniL10n.loc("模块开关、菜单栏指标定制、自定义快捷键与权限中心"),
+            category: OmniL10n.loc("系统"),
             sfSymbol: "gearshape.fill",
             shortcutLabel: "⌘,",
             keywords: ["settings", "preferences", "permissions", "shezhi", "theme", "hotkey"],
@@ -1445,7 +1504,7 @@ final class AppState {
         let payload = action.payload
         if payload.hasPrefix("copy:") {
             let value = action.instantCopyValue ?? String(payload.dropFirst("copy:".count))
-            clipboardService.copyPlainText(value, toastMessage: "已复制结果：\(value)")
+            clipboardService.copyPlainText(value, toastMessage: OmniL10n.locf("已复制结果：%@", "\(value)"))
         } else if payload.hasPrefix("tool:") {
             let toolKey = String(payload.dropFirst("tool:".count))
             let input = action.initialInput
@@ -1502,7 +1561,7 @@ final class AppState {
         } else if payload == "action:togglePacketCapture" {
             packetCaptureService.toggle()
         } else if payload == "action:copyProxyEnv" {
-            clipboardService.copyPlainText(packetCaptureService.terminalExportCommand, toastMessage: "已复制终端代理变量")
+            clipboardService.copyPlainText(packetCaptureService.terminalExportCommand, toastMessage: OmniL10n.loc("已复制终端代理变量"))
         } else if payload == "action:translateSelection" {
             onTriggerTranslateSelection?()
         } else if payload == "action:screenshotTranslate" {
@@ -1529,21 +1588,29 @@ final class AppState {
         } else if payload == "action:hub" {
             openWorkspace(destination: .dashboard)
         } else if payload == "sys:toggleDark" {
-            runAppleScriptAsync("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode", toast: "已切换系统深浅色模式", symbol: "circle.lefthalf.filled")
+            runAppleScriptAsync("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode", toast: OmniL10n.loc("已切换系统深浅色模式"), symbol: "circle.lefthalf.filled")
         } else if payload == "sys:toggleMute" {
-            runAppleScriptAsync("set curMute to output muted of (get volume settings)\nset volume output muted (not curMute)", toast: "已切换系统静音状态", symbol: "speaker.slash.fill")
+            runAppleScriptAsync("set curMute to output muted of (get volume settings)\nset volume output muted (not curMute)", toast: OmniL10n.loc("已切换系统静音状态"), symbol: "speaker.slash.fill")
         } else if payload == "sys:lockScreen" {
             runProcessAsync(executable: "/usr/bin/pmset", arguments: ["displaysleepnow"])
         } else if payload == "sys:sleepMac" {
-            confirmSystemAction(title: "确认休眠 Mac？", message: "当前运行的连接与任务可能会暂停。") { [weak self] in
+            confirmSystemAction(title: OmniL10n.loc("确认休眠 Mac？"), message: OmniL10n.loc("当前运行的连接与任务可能会暂停。")) { [weak self] in
                 self?.runProcessAsync(executable: "/usr/bin/pmset", arguments: ["sleepnow"])
             }
         } else if payload == "sys:relaunchFinder" {
-            runProcessAsync(executable: "/usr/bin/killall", arguments: ["Finder"], toast: "正在重启访达 (Finder)…", symbol: "arrow.clockwise")
+            runProcessAsync(executable: "/usr/bin/killall", arguments: ["Finder"], toast: OmniL10n.loc("正在重启访达 (Finder)…"), symbol: "arrow.clockwise")
         } else if payload == "sys:emptyTrash" {
-            confirmSystemAction(title: "确认清空废纸篓？", message: "清空后文件将无法直接从废纸篓恢复。") { [weak self] in
-                self?.runAppleScriptAsync("tell application \"Finder\" to empty trash", toast: "正在清空废纸篓…", symbol: "trash.fill")
+            confirmSystemAction(title: OmniL10n.loc("确认清空废纸篓？"), message: OmniL10n.loc("清空后文件将无法直接从废纸篓恢复。")) { [weak self] in
+                self?.runAppleScriptAsync("tell application \"Finder\" to empty trash", toast: OmniL10n.loc("正在清空废纸篓…"), symbol: "trash.fill")
             }
+        } else if payload.hasPrefix("ai:") {
+            let rest = String(payload.dropFirst("ai:".count))
+            let parts = rest.components(separatedBy: "::")
+            let actionKind = AIQuickActionKind(rawValue: parts.first ?? "ask") ?? .ask
+            let promptText = parts.count > 1 ? parts.dropFirst().joined(separator: "::") : ""
+            openAIAssistant(action: actionKind, initialInput: promptText, autoRun: !promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } else if payload == "action:ocrToAI" {
+            triggerOCRToAI()
         } else if payload == "action:settings" {
             openSettings(tab: 0)
         } else if payload.hasPrefix("module:") {
@@ -1559,7 +1626,7 @@ final class AppState {
         } else if payload.hasPrefix("snippet:") {
             let raw = String(payload.dropFirst("snippet:".count))
             if let uuid = UUID(uuidString: raw), let item = snippets.first(where: { $0.id == uuid }) {
-                clipboardService.copyPlainText(item.content, toastMessage: "已复制片段「\(item.title)」")
+                clipboardService.copyPlainText(item.content, toastMessage: OmniL10n.locf("已复制片段「%@」", "\(item.title)"))
             }
         } else if payload.hasPrefix("ext:") {
             let rest = String(payload.dropFirst("ext:".count))
@@ -1623,7 +1690,7 @@ final class AppState {
             disabledExtensionIDs.remove(installed.id)
             reloadExtensions()
             ToastHUDController.shared.show(
-                message: t("已安装扩展「\(installed.manifest.name)」", "Installed extension \"\(installed.manifest.name)\""),
+                message: OmniL10n.locf("已安装扩展「%@」", "\(installed.manifest.name)"),
                 symbol: "puzzlepiece.extension.fill",
                 accent: .green
             )
@@ -1655,19 +1722,18 @@ final class AppState {
                 if !combined.isEmpty {
                     self.clipboardService.copyPlainText(
                         combined,
-                        toastMessage: self.t("扩展已复制结果：\(combined.replacingOccurrences(of: "\n", with: " "))",
-                                             "Extension copied: \(combined.replacingOccurrences(of: "\n", with: " "))")
+                        toastMessage: OmniL10n.locf("扩展已复制结果：%@", "\(combined.replacingOccurrences(of: "\n", with: " "))")
                     )
                 } else {
                     ToastHUDController.shared.show(
-                        message: self.t("扩展「\(extSnapshot.manifest.name)」执行完成", "Finished \"\(extSnapshot.manifest.name)\""),
+                        message: OmniL10n.locf("扩展「%@」执行完成", "\(extSnapshot.manifest.name)"),
                         symbol: "puzzlepiece.extension.fill",
                         accent: .green
                     )
                 }
             case .toast:
                 ToastHUDController.shared.show(
-                    message: combined.isEmpty ? self.t("扩展执行完成 (Exit \(res.exitCode))", "Done (Exit \(res.exitCode))") : combined,
+                    message: combined.isEmpty ? OmniL10n.locf("扩展执行完成 (Exit %@)", "\(res.exitCode)") : combined,
                     symbol: res.exitCode == 0 ? "puzzlepiece.extension.fill" : "exclamationmark.triangle",
                     accent: res.exitCode == 0 ? .cyan : .orange
                 )
@@ -1691,6 +1757,18 @@ final class AppState {
                     exitCode: res.exitCode,
                     lang: self.appLanguage
                 )
+            case .list:
+                let listItems = ExtensionManifestEngine.parseListOutput(from: res.stdout)
+                if listItems.isEmpty {
+                    ExtensionResultPanelController.shared.show(
+                        title: extSnapshot.manifest.name,
+                        output: combined.isEmpty ? OmniL10n.loc("列表输出为空", lang: self.appLanguage) : combined,
+                        exitCode: res.exitCode,
+                        lang: self.appLanguage
+                    )
+                } else {
+                    self.onShowExtensionListResults?(extSnapshot.manifest.name, listItems)
+                }
             }
         }
     }
@@ -1702,14 +1780,14 @@ final class AppState {
             Task { @MainActor [weak self] in
                 if res.output.isEmpty {
                     ToastHUDController.shared.show(
-                        message: res.exitCode == 0 ? "脚本「\(script.title)」执行完成" : "脚本退出码 \(res.exitCode)",
+                        message: res.exitCode == 0 ? OmniL10n.locf("脚本「%@」执行完成", "\(script.title)") : OmniL10n.locf("脚本退出码 %@", "\(res.exitCode)"),
                         symbol: "terminal.fill",
                         accent: res.exitCode == 0 ? .green : .orange
                     )
                 } else {
                     self?.clipboardService.copyPlainText(
                         res.output,
-                        toastMessage: "脚本完成，输出已复制：\(res.output.replacingOccurrences(of: "\n", with: " "))"
+                        toastMessage: OmniL10n.locf("脚本完成，输出已复制：%@", "\(res.output.replacingOccurrences(of: "\n", with: " "))")
                     )
                 }
             }
@@ -1847,13 +1925,13 @@ final class AppState {
                 self.latestUpdateInfo = info
                 if info.isUpdateAvailable {
                     ToastHUDController.shared.show(
-                        message: OmniL10n.tr("发现新版本 v\(info.latestVersion)", "Update available: v\(info.latestVersion)", lang: self.appLanguage),
+                        message: OmniL10n.locf("发现新版本 v%@", lang: self.appLanguage, "\(info.latestVersion)"),
                         symbol: "arrow.down.circle.fill",
                         accent: .blue
                     )
                 } else {
                     ToastHUDController.shared.show(
-                        message: OmniL10n.tr("已是最新版本 v\(info.currentVersion)", "Up to date (v\(info.currentVersion))", lang: self.appLanguage),
+                        message: OmniL10n.locf("已是最新版本 v%@", lang: self.appLanguage, "\(info.currentVersion)"),
                         symbol: "checkmark.circle.fill",
                         accent: .green
                     )
@@ -1869,18 +1947,18 @@ final class AppState {
     func saveCurrentWindowWorkspace(name: String) {
         let entries = windowManager.captureCurrentWorkspaceEntries()
         guard !entries.isEmpty else {
-            ToastHUDController.shared.show(message: "未检测到可保存的外部应用窗口（需辅助功能权限）", symbol: "macwindow", accent: .orange)
+            ToastHUDController.shared.show(message: OmniL10n.loc("未检测到可保存的外部应用窗口（需辅助功能权限）"), symbol: "macwindow", accent: .orange)
             return
         }
         _ = windowWorkspaceStore.savePreset(name: name, entries: entries)
         windowWorkspaces = windowWorkspaceStore.presets
-        ToastHUDController.shared.show(message: "已保存工作区「\(name)」（共 \(entries.count) 个窗口）", symbol: "checkmark.circle.fill", accent: .green)
+        ToastHUDController.shared.show(message: OmniL10n.locf("已保存工作区「%@」（共 %@ 个窗口）", "\(name)", "\(entries.count)"), symbol: "checkmark.circle.fill", accent: .green)
     }
 
     func applyWindowWorkspace(_ preset: WindowWorkspacePreset) {
         onClosePopover?()
         let count = windowManager.applyWorkspace(preset, permissionManager: permissionManager)
-        ToastHUDController.shared.show(message: "已恢复工作区「\(preset.name)」（对齐 \(count) 个窗口）", symbol: "macwindow.on.rectangle", accent: .indigo)
+        ToastHUDController.shared.show(message: OmniL10n.locf("已恢复工作区「%@」（对齐 %@ 个窗口）", "\(preset.name)", "\(count)"), symbol: "macwindow.on.rectangle", accent: .indigo)
     }
 
     func deleteWindowWorkspace(id: UUID) {
@@ -1901,7 +1979,7 @@ final class AppState {
         showNetInMenuBar = spec.showNet
         showBatteryInMenuBar = spec.showBattery
         ToastHUDController.shared.show(
-            message: "已应用「\(kind.title)」预设（已启用 \(spec.enabledModules.count) 个模块）",
+            message: OmniL10n.locf("已应用「%@」预设（已启用 %@ 个模块）", "\(kind.title)", "\(spec.enabledModules.count)"),
             symbol: kind.sfSymbol,
             accent: Color(hex: kind.accentHex)
         )
@@ -1962,8 +2040,8 @@ final class AppState {
         alert.alertStyle = .warning
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "确认执行")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: OmniL10n.loc("确认执行"))
+        alert.addButton(withTitle: OmniL10n.loc("取消"))
         if alert.runModal() == .alertFirstButtonReturn {
             onConfirm()
         }

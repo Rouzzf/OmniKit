@@ -15,7 +15,7 @@ public final class HostsStore {
         if profiles.isEmpty {
             profiles = [
                 HostsProfile(
-                    name: "本地开发 (Localhost Dev)",
+                    name: OmniL10n.loc("本地开发 (Localhost Dev)"),
                     content: """
                     127.0.0.1 api.local.dev
                     127.0.0.1 web.local.dev
@@ -23,7 +23,7 @@ public final class HostsStore {
                     isEnabled: false
                 ),
                 HostsProfile(
-                    name: "屏蔽遥测示例",
+                    name: OmniL10n.loc("屏蔽遥测示例"),
                     content: """
                     # 0.0.0.0 analytics.example.com
                     """,
@@ -47,7 +47,7 @@ public final class HostsStore {
         if let latin1 = String(data: data, encoding: .isoLatin1) {
             return latin1
         }
-        throw NSError(domain: "OmniKit.Hosts", code: -1, userInfo: [NSLocalizedDescriptionKey: "无法解码系统 /etc/hosts 文件"])
+        throw NSError(domain: "OmniKit.Hosts", code: -1, userInfo: [NSLocalizedDescriptionKey: OmniL10n.loc("无法解码系统 /etc/hosts 文件")])
     }
 
     /// Strips any previously generated OmniKit managed block from `systemHosts`.
@@ -180,7 +180,7 @@ public final class HostsStore {
                         continuation.resume(throwing: NSError(
                             domain: "OmniKit.Hosts",
                             code: Int(process.terminationStatus),
-                            userInfo: [NSLocalizedDescriptionKey: errText?.isEmpty == false ? errText! : "管理员授权被取消或写入失败"]
+                            userInfo: [NSLocalizedDescriptionKey: errText?.isEmpty == false ? errText! : OmniL10n.loc("管理员授权被取消或写入失败")]
                         ))
                     }
                 } catch {

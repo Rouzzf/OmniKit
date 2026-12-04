@@ -96,29 +96,29 @@ struct JSONToolPane: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 OmniSegmentedControl(
-                    options: [(0, "格式化"), (1, "生成模型")],
+                    options: [(0, OmniL10n.loc("格式化")), (1, OmniL10n.loc("生成模型"))],
                     selection: $jsonMode
                 )
                 .onChange(of: jsonMode) { _, _ in runPrimaryAction() }
 
                 if jsonMode == 0 {
                     OmniSegmentedControl(
-                        options: [(2, "2 空格"), (4, "4 空格")],
+                        options: [(2, OmniL10n.loc("2 空格")), (4, OmniL10n.loc("4 空格"))],
                         selection: $indent
                     )
                     .onChange(of: indent) { _, _ in runFormat() }
 
-                    OmniPillToggle(title: "排序 Key", isOn: $sortedKeys, systemImage: "arrow.up.arrow.down")
+                    OmniPillToggle(title: OmniL10n.loc("排序 Key"), isOn: $sortedKeys, systemImage: "arrow.up.arrow.down")
                         .onChange(of: sortedKeys) { _, _ in runFormat() }
 
-                    OmniActionButton(title: "格式化", systemImage: "wand.and.stars", role: .primary) { runFormat() }
-                    OmniActionButton(title: "压缩", role: .secondary) { runMinify() }
-                    OmniActionButton(title: "转义", role: .secondary) {
+                    OmniActionButton(title: OmniL10n.loc("格式化"), systemImage: "wand.and.stars", role: .primary) { runFormat() }
+                    OmniActionButton(title: OmniL10n.loc("压缩"), role: .secondary) { runMinify() }
+                    OmniActionButton(title: OmniL10n.loc("转义"), role: .secondary) {
                         output = DevToolsEngine.jsonEscape(input)
                         errorMsg = nil
                         isValidJSON = false
                     }
-                    OmniActionButton(title: "反转义", role: .secondary) {
+                    OmniActionButton(title: OmniL10n.loc("反转义"), role: .secondary) {
                         do {
                             output = try DevToolsEngine.jsonUnescape(input)
                             errorMsg = nil
@@ -136,7 +136,7 @@ struct JSONToolPane: View {
                     .onChange(of: modelTarget) { _, _ in runGenerateModel() }
 
                     HStack(spacing: 5) {
-                        Text("根类型")
+                        Text(OmniL10n.loc("根类型"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                         TextField("RootModel", text: $rootModelName)
@@ -150,7 +150,7 @@ struct JSONToolPane: View {
                 Spacer()
                 if isValidJSON && errorMsg == nil && !output.isEmpty {
                     OmniBadge(
-                        text: jsonMode == 0 ? "JSON 合法" : modelTarget.title,
+                        text: jsonMode == 0 ? OmniL10n.loc("JSON 合法") : modelTarget.title,
                         color: jsonMode == 0 ? .green : .cyan,
                         showDot: true
                     )
@@ -162,10 +162,10 @@ struct JSONToolPane: View {
             }
 
             HStack(spacing: 12) {
-                OmniCodeEditor(title: "输入 JSON", text: $input, language: .json, placeholder: "{\"hello\": \"omnikit\"}")
+                OmniCodeEditor(title: OmniL10n.loc("输入 JSON"), text: $input, language: .json, placeholder: "{\"hello\": \"omnikit\"}")
                     .onChange(of: input) { _, _ in runPrimaryAction() }
                 OmniCodeViewer(
-                    title: jsonMode == 0 ? "输出结果" : "生成 \(modelTarget.title) 模型",
+                    title: jsonMode == 0 ? OmniL10n.loc("输出结果") : OmniL10n.locf("生成 %@ 模型", "\(modelTarget.title)"),
                     text: output,
                     language: jsonMode == 0 ? .json : .plain
                 )
@@ -275,7 +275,7 @@ struct EncoderToolPane: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 OmniSegmentedControl(
-                    options: [(0, "Base64"), (1, "URL"), (2, "HTML 实体"), (3, "Unicode \\u")],
+                    options: [(0, "Base64"), (1, "URL"), (2, OmniL10n.loc("HTML 实体")), (3, "Unicode \\u")],
                     selection: $mode
                 )
 
@@ -284,8 +284,8 @@ struct EncoderToolPane: View {
                 }
 
                 Spacer()
-                OmniActionButton(title: "编码 →", role: .primary) { encode() }
-                OmniActionButton(title: "← 解码", role: .secondary) { decode() }
+                OmniActionButton(title: OmniL10n.loc("编码 →"), role: .primary) { encode() }
+                OmniActionButton(title: OmniL10n.loc("← 解码"), role: .secondary) { decode() }
             }
 
             if let errorMsg {
@@ -293,8 +293,8 @@ struct EncoderToolPane: View {
             }
 
             HStack(spacing: 12) {
-                OmniCodeEditor(title: "原文", text: $rawText, showLineNumbers: false)
-                OmniCodeEditor(title: "编码结果", text: $encodedText, showLineNumbers: false)
+                OmniCodeEditor(title: OmniL10n.loc("原文"), text: $rawText, showLineNumbers: false)
+                OmniCodeEditor(title: OmniL10n.loc("编码结果"), text: $encodedText, showLineNumbers: false)
             }
             .frame(minHeight: 340, maxHeight: .infinity)
         }
@@ -339,12 +339,12 @@ struct JWTToolPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("粘贴 JWT Token 本地解码 Header、Payload 与过期时间")
+                Text(OmniL10n.loc("粘贴 JWT Token 本地解码 Header、Payload 与过期时间"))
                     .font(OmniFont.secondary)
                     .foregroundStyle(.secondary)
                 Spacer()
                 if let exp = decoded?.isExpired {
-                    OmniBadge(text: exp ? "已过期" : "签名未过期", color: exp ? .red : .green, showDot: true)
+                    OmniBadge(text: exp ? OmniL10n.loc("已过期") : OmniL10n.loc("签名未过期"), color: exp ? .red : .green, showDot: true)
                 }
             }
 
@@ -365,7 +365,7 @@ struct JWTToolPane: View {
             if !claims.isEmpty {
                 OmniCard(padding: 12) {
                     VStack(alignment: .leading, spacing: 7) {
-                        Text("Claims 语义表")
+                        Text(OmniL10n.loc("Claims 语义表"))
                             .font(OmniFont.secondaryMedium)
                             .foregroundStyle(.secondary)
                         ForEach(claims) { row in
@@ -431,7 +431,7 @@ struct TimestampToolPane: View {
         VStack(alignment: .leading, spacing: 12) {
             OmniCard(padding: 12) {
                 HStack(spacing: 10) {
-                    Label("当前 Unix 时间戳", systemImage: "clock.fill")
+                    Label(OmniL10n.loc("当前 Unix 时间戳"), systemImage: "clock.fill")
                         .font(OmniFont.bodyMedium)
                         .foregroundStyle(.blue)
                     Spacer()
@@ -439,14 +439,14 @@ struct TimestampToolPane: View {
                         .font(.system(size: 15, weight: .bold, design: .monospaced))
                         .monospacedDigit()
                         .textSelection(.enabled)
-                    CopyActionButton(title: "复制秒", valueToCopy: "\(nowSeconds)", compact: true)
+                    CopyActionButton(title: OmniL10n.loc("复制秒"), valueToCopy: "\(nowSeconds)", compact: true)
                 }
             }
 
             OmniCard(padding: 12) {
                 VStack(spacing: 10) {
                     HStack(spacing: 8) {
-                        OmniTextField(placeholder: "输入秒或毫秒时间戳…", text: $tsInput)
+                        OmniTextField(placeholder: OmniL10n.loc("输入秒或毫秒时间戳…"), text: $tsInput)
                             .onChange(of: tsInput) { _, _ in
                                 guard !suppressTSChange else {
                                     suppressTSChange = false
@@ -454,22 +454,22 @@ struct TimestampToolPane: View {
                                 }
                                 convertTS()
                             }
-                        OmniActionButton(title: "时间戳 → 日期", role: .primary) { convertTS() }
-                        OmniActionButton(title: "设为当前", role: .secondary) {
+                        OmniActionButton(title: OmniL10n.loc("时间戳 → 日期"), role: .primary) { convertTS() }
+                        OmniActionButton(title: OmniL10n.loc("设为当前"), role: .secondary) {
                             tsInput = String(Int(Date().timeIntervalSince1970))
                             convertTS()
                         }
                     }
 
                     HStack(spacing: 8) {
-                        OmniTextField(placeholder: "输入日期 (2026-11-28 16:30:00 或 ISO8601)…", text: $dateInput)
+                        OmniTextField(placeholder: OmniL10n.loc("输入日期 (2026-11-28 16:30:00 或 ISO8601)…"), text: $dateInput)
                             .onChange(of: dateInput) { _, _ in
                                 guard !suppressDateChange else {
                                     suppressDateChange = false
                                     return
                                 }
                             }
-                        OmniActionButton(title: "日期 → 时间戳", role: .primary) { convertDate() }
+                        OmniActionButton(title: OmniL10n.loc("日期 → 时间戳"), role: .primary) { convertDate() }
                     }
                 }
             }
@@ -482,7 +482,7 @@ struct TimestampToolPane: View {
                 OmniCard(padding: 14) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text("转换结果")
+                            Text(OmniL10n.loc("转换结果"))
                                 .font(OmniFont.secondaryMedium)
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -490,11 +490,11 @@ struct TimestampToolPane: View {
                                 OmniBadge(text: relativeLabel, color: .orange)
                             }
                         }
-                        resultRow("Unix 秒 (s)", "\(r.seconds)")
+                        resultRow(OmniL10n.loc("Unix 秒 (s)"), "\(r.seconds)")
                         Divider().opacity(0.45)
-                        resultRow("Unix 毫秒 (ms)", "\(r.milliseconds)")
+                        resultRow(OmniL10n.loc("Unix 毫秒 (ms)"), "\(r.milliseconds)")
                         Divider().opacity(0.45)
-                        resultRow("本地时间", r.localFormatted)
+                        resultRow(OmniL10n.loc("本地时间"), r.localFormatted)
                         Divider().opacity(0.45)
                         resultRow("ISO 8601 (UTC)", r.iso8601UTC)
                     }
@@ -562,7 +562,7 @@ struct TimestampToolPane: View {
                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
                 .textSelection(.enabled)
             Spacer()
-            CopyActionButton(title: "复制", valueToCopy: value, compact: true)
+            CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: value, compact: true)
         }
     }
 }
@@ -597,19 +597,19 @@ struct GeneratorToolPane: View {
                         Spacer()
 
                         if idType == 0 {
-                            OmniPillToggle(title: "大写", isOn: $uppercaseUUID)
+                            OmniPillToggle(title: OmniL10n.loc("大写"), isOn: $uppercaseUUID)
                                 .onChange(of: uppercaseUUID) { _, _ in regenerateIDs() }
                         }
 
-                        OmniActionButton(title: "生成", systemImage: "arrow.clockwise", role: .primary) { regenerateIDs() }
+                        OmniActionButton(title: OmniL10n.loc("生成"), systemImage: "arrow.clockwise", role: .primary) { regenerateIDs() }
                     }
 
                     HStack(spacing: 12) {
-                        Stepper("数量：\(idCount)", value: $idCount, in: 1...50)
+                        Stepper(OmniL10n.locf("数量：%@", "\(idCount)"), value: $idCount, in: 1...50)
                             .font(OmniFont.secondary)
                             .onChange(of: idCount) { _, _ in regenerateIDs() }
                         if idType == 1 {
-                            Stepper("长度：\(nanoIDLength)", value: $nanoIDLength, in: 6...64)
+                            Stepper(OmniL10n.locf("长度：%@", "\(nanoIDLength)"), value: $nanoIDLength, in: 6...64)
                                 .font(OmniFont.secondary)
                                 .onChange(of: nanoIDLength) { _, _ in regenerateIDs() }
                         }
@@ -622,7 +622,7 @@ struct GeneratorToolPane: View {
                                     .font(OmniFont.monoSmall)
                                     .textSelection(.enabled)
                                 Spacer()
-                                CopyActionButton(title: "复制", valueToCopy: id, compact: true)
+                                CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: id, compact: true)
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
@@ -631,7 +631,7 @@ struct GeneratorToolPane: View {
                     }
 
                     if !generatedIDs.isEmpty {
-                        CopyActionButton(title: "复制全部", valueToCopy: generatedIDs.joined(separator: "\n"))
+                        CopyActionButton(title: OmniL10n.loc("复制全部"), valueToCopy: generatedIDs.joined(separator: "\n"))
                     }
                 }
             }
@@ -639,17 +639,17 @@ struct GeneratorToolPane: View {
             OmniCard {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text("安全密码生成")
+                        Text(OmniL10n.loc("安全密码生成"))
                             .font(OmniFont.cardTitle)
                         Spacer()
                         OmniBadge(
-                            text: "强度：\(strength.label)",
+                            text: OmniL10n.locf("强度：%@", "\(strength.label)"),
                             color: strength.score >= 4 ? .green : (strength.score >= 2 ? .orange : .red),
                             showDot: true
                         )
                     }
 
-                    Stepper("长度：\(pwdLength) 位", value: $pwdLength, in: 6...64)
+                    Stepper(OmniL10n.locf("长度：%@ 位", "\(pwdLength)"), value: $pwdLength, in: 6...64)
                         .font(OmniFont.secondary)
                         .onChange(of: pwdLength) { _, _ in regeneratePwd() }
 
@@ -663,9 +663,9 @@ struct GeneratorToolPane: View {
                     }
 
                     HStack {
-                        OmniActionButton(title: "重新生成密码", systemImage: "arrow.clockwise", role: .primary) { regeneratePwd() }
+                        OmniActionButton(title: OmniL10n.loc("重新生成密码"), systemImage: "arrow.clockwise", role: .primary) { regeneratePwd() }
                         Spacer()
-                        CopyActionButton(title: "复制密码", valueToCopy: generatedPassword)
+                        CopyActionButton(title: OmniL10n.loc("复制密码"), valueToCopy: generatedPassword)
                     }
 
                     Text(generatedPassword)
@@ -722,34 +722,34 @@ struct HashToolPane: View {
             HStack {
                 if isHashingFile {
                     ProgressView().controlSize(.small)
-                    Text("正在计算文件摘要…")
+                    Text(OmniL10n.loc("正在计算文件摘要…"))
                         .font(OmniFont.secondary)
                         .foregroundStyle(.secondary)
                 } else if let fileURL {
-                    OmniBadge(text: "文件校验：\(fileURL.lastPathComponent)", color: .blue, showDot: true)
-                    OmniActionButton(title: "清除文件", role: .secondary, height: 26) {
+                    OmniBadge(text: OmniL10n.locf("文件校验：%@", "\(fileURL.lastPathComponent)"), color: .blue, showDot: true)
+                    OmniActionButton(title: OmniL10n.loc("清除文件"), role: .secondary, height: 26) {
                         self.fileURL = nil
                         self.fileDigests = nil
                     }
                 } else {
-                    Text("输入文本实时计算，或选择本地文件校验 Checksum")
+                    Text(OmniL10n.loc("输入文本实时计算，或选择本地文件校验 Checksum"))
                         .font(OmniFont.secondary)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                OmniActionButton(title: "选择文件校验…", systemImage: "doc", role: .secondary) { pickFileForHash() }
+                OmniActionButton(title: OmniL10n.loc("选择文件校验…"), systemImage: "doc", role: .secondary) { pickFileForHash() }
                     .disabled(isHashingFile)
             }
 
             if fileDigests == nil {
-                OmniCodeEditor(title: "输入文本", text: $input, showLineNumbers: false)
+                OmniCodeEditor(title: OmniL10n.loc("输入文本"), text: $input, showLineNumbers: false)
                     .frame(height: 120)
 
                 HStack(spacing: 8) {
-                    Text("HMAC Secret（可选）：")
+                    Text(OmniL10n.loc("HMAC Secret（可选）："))
                         .font(OmniFont.secondary)
                         .foregroundStyle(.secondary)
-                    OmniTextField(placeholder: "输入密钥实时计算 HMAC-SHA256…", text: $hmacKey)
+                    OmniTextField(placeholder: OmniL10n.loc("输入密钥实时计算 HMAC-SHA256…"), text: $hmacKey)
                 }
             }
 
@@ -798,7 +798,7 @@ struct HashToolPane: View {
                     fileDigests = computed
                 } catch {
                     ToastHUDController.shared.show(
-                        message: "计算文件校验失败：\(error.localizedDescription)",
+                        message: OmniL10n.locf("计算文件校验失败：%@", "\(error.localizedDescription)"),
                         symbol: "exclamationmark.triangle.fill",
                         accent: .red
                     )
@@ -819,7 +819,7 @@ struct HashToolPane: View {
                 .truncationMode(.middle)
                 .textSelection(.enabled)
             Spacer()
-            CopyActionButton(title: "复制", valueToCopy: value, compact: true)
+            CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: value, compact: true)
         }
     }
 }
@@ -846,19 +846,19 @@ struct RegexToolPane: View {
     }
 
     private let presets: [(title: String, pattern: String)] = [
-        ("邮箱", #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#),
+        (OmniL10n.loc("邮箱"), #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#),
         ("URL", #"https?://[^\s/$.?#].[^\s]*"#),
         ("IPv4", #"\b(?:\d{1,3}\.){3}\d{1,3}\b"#),
-        ("手机号(CN)", #"1[3-9]\d{9}"#),
-        ("日期", #"\d{4}-\d{2}-\d{2}"#),
-        ("中文", #"[\u4e00-\u9fa5]+"#)
+        (OmniL10n.loc("手机号(CN)"), #"1[3-9]\d{9}"#),
+        (OmniL10n.loc("日期"), #"\d{4}-\d{2}-\d{2}"#),
+        (OmniL10n.loc("中文"), #"[\u4e00-\u9fa5]+"#)
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    Text("常用预设：")
+                    Text(OmniL10n.loc("常用预设："))
                         .font(OmniFont.caption)
                         .foregroundStyle(.secondary)
                     ForEach(presets, id: \.title) { preset in
@@ -870,27 +870,27 @@ struct RegexToolPane: View {
             }
 
             HStack(spacing: 8) {
-                OmniTextField(placeholder: "输入正则表达式…", text: $pattern)
-                OmniPillToggle(title: "忽略大小写", isOn: $caseInsensitive)
-                OmniPillToggle(title: "多行 ^$", isOn: $multiline)
-                OmniPillToggle(title: "替换模式", isOn: $showReplace)
+                OmniTextField(placeholder: OmniL10n.loc("输入正则表达式…"), text: $pattern)
+                OmniPillToggle(title: OmniL10n.loc("忽略大小写"), isOn: $caseInsensitive)
+                OmniPillToggle(title: OmniL10n.loc("多行 ^$"), isOn: $multiline)
+                OmniPillToggle(title: OmniL10n.loc("替换模式"), isOn: $showReplace)
             }
 
             if showReplace {
                 HStack(spacing: 8) {
-                    OmniTextField(placeholder: "替换为（支持 $1, $2 捕获组）…", text: $replacement)
+                    OmniTextField(placeholder: OmniL10n.loc("替换为（支持 $1, $2 捕获组）…"), text: $replacement)
                     if let replacedText, !pattern.isEmpty {
-                        CopyActionButton(title: "复制替换结果", valueToCopy: replacedText)
+                        CopyActionButton(title: OmniL10n.loc("复制替换结果"), valueToCopy: replacedText)
                     }
                 }
             }
 
             HStack(spacing: 12) {
-                OmniCodeEditor(title: "测试文本", text: $sample)
+                OmniCodeEditor(title: OmniL10n.loc("测试文本"), text: $sample)
                     .frame(minHeight: 280, maxHeight: .infinity)
 
                 if showReplace, !pattern.isEmpty, let replacedText {
-                    OmniCodeViewer(title: "替换后输出", text: replacedText)
+                    OmniCodeViewer(title: OmniL10n.loc("替换后输出"), text: replacedText)
                         .frame(minHeight: 280, maxHeight: .infinity)
                 } else {
                     OmniCard {
@@ -899,10 +899,10 @@ struct RegexToolPane: View {
                                 OmniBadge(text: evalError, color: .red)
                             } else {
                                 HStack {
-                                    Text("匹配结果")
+                                    Text(OmniL10n.loc("匹配结果"))
                                         .font(OmniFont.cardTitle)
                                     Spacer()
-                                    OmniBadge(text: "\(matches.count) 处", color: .blue)
+                                    OmniBadge(text: OmniL10n.locf("%@ 处", "\(matches.count)"), color: .blue)
                                 }
                                 ScrollView {
                                     LazyVStack(alignment: .leading, spacing: 8) {
@@ -911,7 +911,7 @@ struct RegexToolPane: View {
                                                 Text("#\(m.matchIndex): \(m.fullMatch)")
                                                     .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                                                 if !m.groups.isEmpty {
-                                                    Text("捕获组: \(m.groups.joined(separator: " | "))")
+                                                    Text(OmniL10n.locf("捕获组: %@", "\(m.groups.joined(separator: " | "))"))
                                                         .font(OmniFont.monoSmall)
                                                         .foregroundStyle(.secondary)
                                                 }
@@ -977,15 +977,15 @@ struct DiffToolPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                OmniPillToggle(title: "忽略行首尾空白", isOn: $ignoreWhitespace)
+                OmniPillToggle(title: OmniL10n.loc("忽略行首尾空白"), isOn: $ignoreWhitespace)
                 Spacer()
-                OmniBadge(text: "+\(addedCount) 新增", color: .green)
-                OmniBadge(text: "-\(removedCount) 删除", color: .red)
+                OmniBadge(text: OmniL10n.locf("+%@ 新增", "\(addedCount)"), color: .green)
+                OmniBadge(text: OmniL10n.locf("-%@ 删除", "\(removedCount)"), color: .red)
             }
 
             HStack(spacing: 12) {
-                OmniCodeEditor(title: "左侧原文", text: $leftText)
-                OmniCodeEditor(title: "右侧新文", text: $rightText)
+                OmniCodeEditor(title: OmniL10n.loc("左侧原文"), text: $leftText)
+                OmniCodeEditor(title: OmniL10n.loc("右侧新文"), text: $rightText)
             }
             .frame(height: 185)
 
@@ -1066,16 +1066,16 @@ struct CronToolPane: View {
 
     var body: some View {
         let presets = [
-            ("每 5 分钟", "*/5 * * * *"),
-            ("每天凌晨 2 点", "0 2 * * *"),
-            ("工作日早 9 点", "0 9 * * 1-5"),
-            ("每周一上午 10 点", "0 10 * * 1")
+            (OmniL10n.loc("每 5 分钟"), "*/5 * * * *"),
+            (OmniL10n.loc("每天凌晨 2 点"), "0 2 * * *"),
+            (OmniL10n.loc("工作日早 9 点"), "0 9 * * 1-5"),
+            (OmniL10n.loc("每周一上午 10 点"), "0 10 * * 1")
         ]
 
         VStack(alignment: .leading, spacing: 12) {
             OmniCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    OmniTextField(placeholder: "5 段 Cron 表达式 (分 时 日 月 周)", text: $expression)
+                    OmniTextField(placeholder: OmniL10n.loc("5 段 Cron 表达式 (分 时 日 月 周)"), text: $expression)
 
                     HStack(spacing: 8) {
                         ForEach(presets, id: \.1) { title, expr in
@@ -1094,10 +1094,10 @@ struct CronToolPane: View {
                 case .success(let info):
                     OmniCard {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("执行规则：\(info.summary)")
+                            Text(OmniL10n.locf("执行规则：%@", "\(info.summary)"))
                                 .font(.system(size: 14.5, weight: .semibold))
                             Divider().opacity(0.45)
-                            Text("接下来 5 次触发时间：")
+                            Text(OmniL10n.loc("接下来 5 次触发时间："))
                                 .font(OmniFont.secondary)
                                 .foregroundStyle(.secondary)
                             ForEach(info.nextRuns, id: \.self) { run in

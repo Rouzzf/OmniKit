@@ -12,10 +12,10 @@ struct DropShelfWorkspaceView: View {
                 HStack {
                     SectionTitleHeader(
                         title: appState.t("文件拖拽中转站", "Drop Shelf"),
-                        subtitle: appState.t("随时按 \(appState.hotkeyManager.displayLabel(for: .dropShelf)) 呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径", "Press \(appState.hotkeyManager.displayLabel(for: .dropShelf)) to toggle the floating shelf for cross-app drag & path export")
+                        subtitle: OmniL10n.locf("随时按 %@ 呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径", "\(appState.hotkeyManager.displayLabel(for: .dropShelf))")
                     )
                     Spacer()
-                    OmniActionButton(title: appState.t("呼出悬浮中转窗 (\(appState.hotkeyManager.displayLabel(for: .dropShelf)))", "Show Floating Shelf (\(appState.hotkeyManager.displayLabel(for: .dropShelf)))"), systemImage: "tray.and.arrow.down.fill", role: .primary) {
+                    OmniActionButton(title: OmniL10n.locf("呼出悬浮中转窗 (%@)", "\(appState.hotkeyManager.displayLabel(for: .dropShelf))"), systemImage: "tray.and.arrow.down.fill", role: .primary) {
                         appState.onToggleDropShelf?()
                     }
                 }
@@ -25,7 +25,7 @@ struct DropShelfWorkspaceView: View {
                         Image(systemName: "tray.and.arrow.down.fill")
                             .font(.system(size: 32))
                             .foregroundStyle(.pink)
-                        Text(appState.t("当前暂存文件：\(appState.dropShelfURLs.count) 个", "Staged Files: \(appState.dropShelfURLs.count)"))
+                        Text(OmniL10n.locf("当前暂存文件：%@ 个", "\(appState.dropShelfURLs.count)"))
                             .font(.headline)
 
                         HStack(spacing: 10) {
@@ -50,8 +50,8 @@ struct DropShelfWorkspaceView: View {
                                     Text(url.lastPathComponent)
                                         .font(.system(size: 13))
                                     Spacer()
-                                    CopyActionButton(title: "复制路径", valueToCopy: url.path)
-                                    OmniActionButton(title: "移除", systemImage: "trash", role: .destructive, height: 26) {
+                                    CopyActionButton(title: OmniL10n.loc("复制路径"), valueToCopy: url.path)
+                                    OmniActionButton(title: OmniL10n.loc("移除"), systemImage: "trash", role: .destructive, height: 26) {
                                         appState.removeDropShelfURL(url)
                                     }
                                 }
@@ -103,14 +103,14 @@ struct ImageOptimizerView: View {
                             )
 
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("压缩质量：\(Int((quality * 100).rounded()))%")
+                                Text(OmniL10n.locf("压缩质量：%@%%", "\(Int((quality * 100).rounded()))"))
                                     .font(OmniFont.secondary)
                                     .monospacedDigit()
                                 Slider(value: $quality, in: 0.2...1.0, step: 0.02)
                             }
                             .frame(width: 200)
 
-                            OmniPillToggle(title: "限制最大边长", isOn: $limitResolution)
+                            OmniPillToggle(title: OmniL10n.loc("限制最大边长"), isOn: $limitResolution)
                             if limitResolution {
                                 TextField("px", value: $maxDimension, format: .number)
                                     .textFieldStyle(.plain)
@@ -127,21 +127,21 @@ struct ImageOptimizerView: View {
                             Image(systemName: "photo.on.rectangle.angled")
                                 .font(.system(size: 30))
                                 .foregroundStyle(isDropTargeted ? .blue : .secondary)
-                            Text("拖拽图片到此处，或点击选择图片文件")
+                            Text(OmniL10n.loc("拖拽图片到此处，或点击选择图片文件"))
                                 .font(.system(size: 13.5, weight: .medium))
 
                             HStack(spacing: 10) {
-                                OmniActionButton(title: "选择图片…", systemImage: "photo", role: .secondary) { selectImages() }
+                                OmniActionButton(title: OmniL10n.loc("选择图片…"), systemImage: "photo", role: .secondary) { selectImages() }
 
                                 OmniActionButton(
-                                    title: isOptimizing ? "处理中…" : "开始批量优化 (\(inputURLs.count))",
+                                    title: isOptimizing ? OmniL10n.loc("处理中…") : OmniL10n.locf("开始批量优化 (%@)", "\(inputURLs.count)"),
                                     systemImage: "sparkles",
                                     role: .primary
                                 ) { runOptimization() }
                                 .disabled(inputURLs.isEmpty || isOptimizing)
 
                                 if !inputURLs.isEmpty {
-                                    OmniActionButton(title: "清空队列", role: .secondary) {
+                                    OmniActionButton(title: OmniL10n.loc("清空队列"), role: .secondary) {
                                         inputURLs.removeAll()
                                         results.removeAll()
                                     }
@@ -186,7 +186,7 @@ struct ImageOptimizerView: View {
 
                         if !inputURLs.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("待处理队列 (\(inputURLs.count))")
+                                Text(OmniL10n.locf("待处理队列 (%@)", "\(inputURLs.count)"))
                                     .font(OmniFont.secondaryMedium)
                                     .foregroundStyle(.secondary)
                                 ForEach(inputURLs, id: \.self) { url in
@@ -225,7 +225,7 @@ struct ImageOptimizerView: View {
                 if !results.isEmpty {
                     OmniCard {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("处理完成 (\(results.count) 张)")
+                            Text(OmniL10n.locf("处理完成 (%@ 张)", "\(results.count)"))
                                 .font(.headline)
                             ForEach(results) { res in
                                 HStack {
@@ -239,11 +239,11 @@ struct ImageOptimizerView: View {
                                     Spacer()
                                     OmniBadge(
                                         text: res.savedPercent >= 0
-                                            ? String(format: "节省 %.1f%%", res.savedPercent)
-                                            : String(format: "增大 %.1f%%", abs(res.savedPercent)),
+                                            ? String(format: OmniL10n.loc("节省 %.1f%%"), res.savedPercent)
+                                            : String(format: OmniL10n.loc("增大 %.1f%%"), abs(res.savedPercent)),
                                         color: res.savedPercent > 0 ? .green : (res.savedPercent < 0 ? .orange : .secondary)
                                     )
-                                    OmniActionButton(title: "在访达显示", systemImage: "folder", role: .secondary, height: 26) {
+                                    OmniActionButton(title: OmniL10n.loc("在访达显示"), systemImage: "folder", role: .secondary, height: 26) {
                                         NSWorkspace.shared.activateFileViewerSelecting([res.outputURL])
                                     }
                                 }
@@ -316,10 +316,10 @@ struct ImageOptimizerView: View {
             isOptimizing = false
             results = outcome.results
             if outcome.failed == 0 {
-                ToastHUDController.shared.show(message: "已优化 \(outcome.results.count) 张图片", symbol: "photo.stack.fill", accent: .green)
+                ToastHUDController.shared.show(message: OmniL10n.locf("已优化 %@ 张图片", "\(outcome.results.count)"), symbol: "photo.stack.fill", accent: .green)
             } else {
                 ToastHUDController.shared.show(
-                    message: "成功 \(outcome.results.count) 张，\(outcome.failed) 张处理失败",
+                    message: OmniL10n.locf("成功 %@ 张，%@ 张处理失败", "\(outcome.results.count)", "\(outcome.failed)"),
                     symbol: "exclamationmark.triangle.fill",
                     accent: outcome.results.isEmpty ? .red : .orange
                 )
@@ -357,9 +357,9 @@ struct SnippetsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                OmniSearchField(placeholder: "搜索标题、关键词或命令内容…", text: $query)
-                OmniBadge(text: "\(filtered.count) 条片段", color: .yellow)
-                OmniActionButton(title: "新建片段", systemImage: "plus", role: .primary) {
+                OmniSearchField(placeholder: OmniL10n.loc("搜索标题、关键词或命令内容…"), text: $query)
+                OmniBadge(text: OmniL10n.locf("%@ 条片段", "\(filtered.count)"), color: .yellow)
+                OmniActionButton(title: OmniL10n.loc("新建片段"), systemImage: "plus", role: .primary) {
                     newTitle = ""
                     newKeyword = ""
                     newCategory = "Shell"
@@ -374,8 +374,8 @@ struct SnippetsView: View {
             if filtered.isEmpty {
                 OmniEmptyState(
                     icon: "text.badge.star",
-                    title: "没有匹配的代码片段",
-                    subtitle: "点击右上角「新建片段」添加常用的 CLI 命令或脚本模板"
+                    title: OmniL10n.loc("没有匹配的代码片段"),
+                    subtitle: OmniL10n.loc("点击右上角「新建片段」添加常用的 CLI 命令或脚本模板")
                 )
             } else {
                 ScrollView {
@@ -389,8 +389,8 @@ struct SnippetsView: View {
                                         OmniBadge(text: item.category, color: .accentColor)
                                         ShortcutBadge(text: item.keyword)
                                         Spacer()
-                                        CopyActionButton(title: "复制", valueToCopy: item.content)
-                                        OmniActionButton(title: "删除", systemImage: "trash", role: .destructive, height: 26) {
+                                        CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: item.content)
+                                        OmniActionButton(title: OmniL10n.loc("删除"), systemImage: "trash", role: .destructive, height: 26) {
                                             pendingDeleteSnippet = item
                                         }
                                     }
@@ -411,20 +411,20 @@ struct SnippetsView: View {
         }
         .sheet(isPresented: $showAddSheet) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("新建代码片段")
+                Text(OmniL10n.loc("新建代码片段"))
                     .font(.system(size: 15, weight: .semibold))
-                OmniTextField(placeholder: "标题（如：查看占用端口）", text: $newTitle, monospaced: false)
+                OmniTextField(placeholder: OmniL10n.loc("标题（如：查看占用端口）"), text: $newTitle, monospaced: false)
                 HStack(spacing: 8) {
-                    OmniTextField(placeholder: "快捷关键词（如：lsof-port）", text: $newKeyword)
-                    OmniTextField(placeholder: "分类（如：Shell / Git）", text: $newCategory, monospaced: false)
+                    OmniTextField(placeholder: OmniL10n.loc("快捷关键词（如：lsof-port）"), text: $newKeyword)
+                    OmniTextField(placeholder: OmniL10n.loc("分类（如：Shell / Git）"), text: $newCategory, monospaced: false)
                 }
-                OmniCodeEditor(title: "命令 / 代码内容", text: $newContent, showPasteClear: true, showLineNumbers: false)
+                OmniCodeEditor(title: OmniL10n.loc("命令 / 代码内容"), text: $newContent, showPasteClear: true, showLineNumbers: false)
                     .frame(height: 160)
 
                 HStack {
                     Spacer()
-                    OmniActionButton(title: "取消", role: .secondary) { showAddSheet = false }
-                    OmniActionButton(title: "保存", role: .primary) {
+                    OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary) { showAddSheet = false }
+                    OmniActionButton(title: OmniL10n.loc("保存"), role: .primary) {
                         let trimmedTitle = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         let trimmedContent = newContent.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmedTitle.isEmpty, !trimmedContent.isEmpty else { return }
@@ -433,7 +433,7 @@ struct SnippetsView: View {
                         appState.addSnippet(
                             title: trimmedTitle,
                             keyword: trimmedKeyword.isEmpty ? "snippet" : trimmedKeyword,
-                            category: trimmedCat.isEmpty ? "通用" : trimmedCat,
+                            category: trimmedCat.isEmpty ? OmniL10n.loc("通用") : trimmedCat,
                             content: trimmedContent
                         )
                         showAddSheet = false
@@ -444,17 +444,17 @@ struct SnippetsView: View {
             .padding(20)
             .frame(width: 480)
         }
-        .alert("确认删除代码片段？", isPresented: Binding(
+        .alert(OmniL10n.loc("确认删除代码片段？"), isPresented: Binding(
             get: { pendingDeleteSnippet != nil },
             set: { if !$0 { pendingDeleteSnippet = nil } }
         ), presenting: pendingDeleteSnippet) { item in
-            Button("取消", role: .cancel) { pendingDeleteSnippet = nil }
-            Button("删除", role: .destructive) {
+            Button(OmniL10n.loc("取消"), role: .cancel) { pendingDeleteSnippet = nil }
+            Button(OmniL10n.loc("删除"), role: .destructive) {
                 appState.deleteSnippet(id: item.id)
                 pendingDeleteSnippet = nil
             }
         } message: { item in
-            Text("将永久删除片段「\(item.title)」。")
+            Text(OmniL10n.locf("将永久删除片段「%@」。", "\(item.title)"))
         }
     }
 }

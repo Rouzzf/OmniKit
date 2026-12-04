@@ -84,21 +84,21 @@ struct InputPeripheralsView: View {
                         .font(.system(size: 13, weight: .semibold))
 
                     HStack(spacing: 10) {
-                        Picker("应用", selection: $selectedAppIndex) {
+                        Picker(OmniL10n.loc("应用"), selection: $selectedAppIndex) {
                             ForEach(Array(installedApps.enumerated()), id: \.offset) { idx, item in
                                 Text(item.name).tag(idx)
                             }
                         }
                         .frame(maxWidth: 240)
 
-                        Picker("目标输入法", selection: $selectedInputSourceID) {
+                        Picker(OmniL10n.loc("目标输入法"), selection: $selectedInputSourceID) {
                             ForEach(service.availableInputSources) { src in
                                 Text("\(src.localizedName) [\(src.shortBadge)]").tag(src.id)
                             }
                         }
                         .frame(maxWidth: 260)
 
-                        OmniActionButton(title: "添加 / 覆盖规则", systemImage: "plus", role: .primary) {
+                        OmniActionButton(title: OmniL10n.loc("添加 / 覆盖规则"), systemImage: "plus", role: .primary) {
                             guard installedApps.indices.contains(selectedAppIndex),
                                   let source = service.availableInputSources.first(where: { $0.id == selectedInputSourceID }) else { return }
                             let app = installedApps[selectedAppIndex]
@@ -151,28 +151,28 @@ struct InputPeripheralsView: View {
 
             OmniCard(padding: 16) {
                 VStack(alignment: .leading, spacing: 14) {
-                    Toggle("启用外接鼠标滚轮独立反转与倍速 (保持 Mac 触控板自然滚动不变)", isOn: svc.mouseScrollConfig.enabled)
+                    Toggle(OmniL10n.loc("启用外接鼠标滚轮独立反转与倍速 (保持 Mac 触控板自然滚动不变)"), isOn: svc.mouseScrollConfig.enabled)
                         .font(.system(size: 13.5, weight: .semibold))
 
                     Divider().opacity(0.45)
 
-                    Toggle("仅反转外接鼠标垂直滚轮方向 (Scroll-Reverser 经典手感)", isOn: svc.mouseScrollConfig.reverseExternalWheelY)
+                    Toggle(OmniL10n.loc("仅反转外接鼠标垂直滚轮方向 (Scroll-Reverser 经典手感)"), isOn: svc.mouseScrollConfig.reverseExternalWheelY)
                         .font(.system(size: 12.5))
                         .disabled(!service.mouseScrollConfig.enabled)
 
-                    Toggle("同时反转水平侧滚轮方向", isOn: svc.mouseScrollConfig.reverseExternalWheelX)
+                    Toggle(OmniL10n.loc("同时反转水平侧滚轮方向"), isOn: svc.mouseScrollConfig.reverseExternalWheelX)
                         .font(.system(size: 12.5))
                         .disabled(!service.mouseScrollConfig.enabled)
 
                     HStack(spacing: 12) {
-                        Text(String(format: "滚轮速度倍率：%.1fx", service.mouseScrollConfig.speedMultiplier))
+                        Text(String(format: OmniL10n.loc("滚轮速度倍率：%.1fx"), service.mouseScrollConfig.speedMultiplier))
                             .font(.system(size: 12.5, weight: .medium))
                             .frame(width: 150, alignment: .leading)
                         Slider(value: svc.mouseScrollConfig.speedMultiplier, in: 0.5...3.0, step: 0.25)
                             .disabled(!service.mouseScrollConfig.enabled)
                     }
 
-                    Text("说明：通过识别 CGEvent 的 Continuous 属性精确区分「触控板」与「离散刻度鼠标滚轮」，需「辅助功能」权限。")
+                    Text(OmniL10n.loc("说明：通过识别 CGEvent 的 Continuous 属性精确区分「触控板」与「离散刻度鼠标滚轮」，需「辅助功能」权限。"))
                         .font(OmniFont.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -186,9 +186,9 @@ struct InputPeripheralsView: View {
         VStack(alignment: .leading, spacing: 12) {
             OmniCard(padding: 14) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle("启用全局文本缩写自动展开 (在任意输入框敲出触发词自动替换)", isOn: svc.textExpanderEnabled)
+                    Toggle(OmniL10n.loc("启用全局文本缩写自动展开 (在任意输入框敲出触发词自动替换)"), isOn: svc.textExpanderEnabled)
                         .font(.system(size: 13.5, weight: .semibold))
-                    Text("支持动态变量宏：{{date}}（今日日期）、{{datetime}}、{{timestamp}}、{{uuid}}、{{clipboard}}")
+                    Text(OmniL10n.loc("支持动态变量宏：{{date}}（今日日期）、{{datetime}}、{{timestamp}}、{{uuid}}、{{clipboard}}"))
                         .font(OmniFont.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -196,15 +196,15 @@ struct InputPeripheralsView: View {
 
             OmniCard(padding: 14) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("新增缩写展开规则")
+                    Text(OmniL10n.loc("新增缩写展开规则"))
                         .font(.system(size: 13, weight: .semibold))
                     HStack(spacing: 8) {
-                        OmniTextField(placeholder: "触发词，如 ;mail", text: $newTrigger)
+                        OmniTextField(placeholder: OmniL10n.loc("触发词，如 ;mail"), text: $newTrigger)
                             .frame(width: 140)
-                        OmniTextField(placeholder: "替换内容或宏，如 {{date}} 已完成", text: $newExpansion)
-                        OmniTextField(placeholder: "备注", text: $newNote)
+                        OmniTextField(placeholder: OmniL10n.loc("替换内容或宏，如 {{date}} 已完成"), text: $newExpansion)
+                        OmniTextField(placeholder: OmniL10n.loc("备注"), text: $newNote)
                             .frame(width: 120)
-                        OmniActionButton(title: "添加规则", systemImage: "plus", role: .primary) {
+                        OmniActionButton(title: OmniL10n.loc("添加规则"), systemImage: "plus", role: .primary) {
                             let t = newTrigger.trimmingCharacters(in: .whitespacesAndNewlines)
                             guard !t.isEmpty, !newExpansion.isEmpty else { return }
                             service.addTextRule(TextExpansionRule(trigger: t, expansion: newExpansion, note: newNote))
@@ -256,13 +256,13 @@ struct InputPeripheralsView: View {
 
             OmniCard(padding: 12) {
                 HStack(spacing: 10) {
-                    OmniTextField(placeholder: "沙盒试输测试（例如输入 ;date 或 ;uuid）", text: $expanderTestInput)
+                    OmniTextField(placeholder: OmniL10n.loc("沙盒试输测试（例如输入 ;date 或 ;uuid）"), text: $expanderTestInput)
                     if let matched = TextExpanderEngine.matchSuffix(
                         buffer: expanderTestInput,
                         rules: service.textRules,
                         clipboardText: NSPasteboard.general.string(forType: .string) ?? ""
                     ) {
-                        OmniBadge(text: "预览：\(matched.expanded)", color: .green, showDot: true)
+                        OmniBadge(text: OmniL10n.locf("预览：%@", "\(matched.expanded)"), color: .green, showDot: true)
                     }
                 }
             }

@@ -12,12 +12,12 @@ public enum FocusPreset: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .pomodoro25: return "番茄 25m"
-        case .deepWork50: return "深度 50m"
-        case .shortBreak5: return "短休 5m"
-        case .longBreak15: return "长休 15m"
-        case .custom: return "自定义"
-        case .stopwatch: return "正计时"
+        case .pomodoro25: return OmniL10n.loc("番茄 25m")
+        case .deepWork50: return OmniL10n.loc("深度 50m")
+        case .shortBreak5: return OmniL10n.loc("短休 5m")
+        case .longBreak15: return OmniL10n.loc("长休 15m")
+        case .custom: return OmniL10n.loc("自定义")
+        case .stopwatch: return OmniL10n.loc("正计时")
         }
     }
 

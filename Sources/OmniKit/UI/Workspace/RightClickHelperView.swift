@@ -42,9 +42,9 @@ struct RightClickHelperView: View {
                 HStack {
                     OmniSegmentedControl(
                         options: [
-                            (0, appState.t("应用管理 (\(appState.rightClickConfig.apps.count))", "Apps (\(appState.rightClickConfig.apps.count))")),
-                            (1, appState.t("新建文件模板 (\(appState.rightClickConfig.templates.count))", "Templates (\(appState.rightClickConfig.templates.count))")),
-                            (2, appState.t("访达原生右键 (\(installedIDs.count)/\(generatedActions.count))", "Finder Actions (\(installedIDs.count)/\(generatedActions.count))"))
+                            (0, OmniL10n.locf("应用管理 (%@)", "\(appState.rightClickConfig.apps.count)")),
+                            (1, OmniL10n.locf("新建文件模板 (%@)", "\(appState.rightClickConfig.templates.count)")),
+                            (2, OmniL10n.locf("访达原生右键 (%@/%@)", "\(installedIDs.count)", "\(generatedActions.count)"))
                         ],
                         selection: $tab
                     )
@@ -73,21 +73,21 @@ struct RightClickHelperView: View {
         .sheet(isPresented: $showNewTemplateSheet) {
             newTemplateSheetView
         }
-        .alert("确认卸载全部右键操作？", isPresented: $showUninstallAllConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("全部卸载", role: .destructive) {
+        .alert(OmniL10n.loc("确认卸载全部右键操作？"), isPresented: $showUninstallAllConfirm) {
+            Button(OmniL10n.loc("取消"), role: .cancel) {}
+            Button(OmniL10n.loc("全部卸载"), role: .destructive) {
                 uninstallAll()
             }
         } message: {
-            Text("将移除 ~/Library/Services 下所有由 OmniKit 创建的访达快速操作。")
+            Text(OmniL10n.loc("将移除 ~/Library/Services 下所有由 OmniKit 创建的访达快速操作。"))
         }
-        .alert("确认重启访达 (Finder)？", isPresented: $showRestartFinderConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("立即重启", role: .destructive) {
+        .alert(OmniL10n.loc("确认重启访达 (Finder)？"), isPresented: $showRestartFinderConfirm) {
+            Button(OmniL10n.loc("取消"), role: .cancel) {}
+            Button(OmniL10n.loc("立即重启"), role: .destructive) {
                 restartFinder()
             }
         } message: {
-            Text("Finder 窗口将会短暂关闭并重新打开，请确认当前没有正在进行的文件拷贝。")
+            Text(OmniL10n.loc("Finder 窗口将会短暂关闭并重新打开，请确认当前没有正在进行的文件拷贝。"))
         }
     }
 
@@ -106,21 +106,21 @@ struct RightClickHelperView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("访达右键与超级菜单自定义")
+                    Text(OmniL10n.loc("访达右键与超级菜单自定义"))
                         .font(.system(size: 16, weight: .bold))
                     HStack(spacing: 6) {
                         OmniBadge(
-                            text: "\(activeInstalledAppCount) 个已启用本机应用",
+                            text: OmniL10n.locf("%@ 个已启用本机应用", "\(activeInstalledAppCount)"),
                             color: .blue,
                             showDot: true
                         )
                         OmniBadge(
-                            text: "已同步 \(installedIDs.count)/\(generatedActions.count) 项右键",
+                            text: OmniL10n.locf("已同步 %@/%@ 项右键", "\(installedIDs.count)", "\(generatedActions.count)"),
                             color: installedIDs.count == generatedActions.count && !generatedActions.isEmpty ? .green : .orange,
                             showDot: true
                         )
                     }
-                    Text("自动识别本机已装应用（只展示真实存在的应用），支持自由配置「选中文件在哪里打开」「当前位置打开应用」「当前位置进入终端」；修改后可立即用于 \(appState.hotkeyManager.displayLabel(for: .rightClickMenu)) 超级菜单，也可一键同步到访达原生右键。")
+                    Text(OmniL10n.locf("自动识别本机已装应用（只展示真实存在的应用），支持自由配置「选中文件在哪里打开」「当前位置打开应用」「当前位置进入终端」；修改后可立即用于 %@ 超级菜单，也可一键同步到访达原生右键。", "\(appState.hotkeyManager.displayLabel(for: .rightClickMenu))"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
@@ -129,10 +129,10 @@ struct RightClickHelperView: View {
 
                 VStack(alignment: .trailing, spacing: 8) {
                     HStack(spacing: 8) {
-                        OmniActionButton(title: "呼出超级菜单 (\(appState.hotkeyManager.displayLabel(for: .rightClickMenu)))", systemImage: "sparkles", role: .secondary, height: 28) {
+                        OmniActionButton(title: OmniL10n.locf("呼出超级菜单 (%@)", "\(appState.hotkeyManager.displayLabel(for: .rightClickMenu))"), systemImage: "sparkles", role: .secondary, height: 28) {
                             appState.onTriggerRightClickMenu?()
                         }
-                        OmniActionButton(title: "一键同步到访达右键", systemImage: "arrow.triangle.2.circlepath.circle.fill", role: .primary, height: 28) {
+                        OmniActionButton(title: OmniL10n.loc("一键同步到访达右键"), systemImage: "arrow.triangle.2.circlepath.circle.fill", role: .primary, height: 28) {
                             syncWorkflowsToFinder()
                         }
                     }
@@ -147,16 +147,16 @@ struct RightClickHelperView: View {
         VStack(alignment: .leading, spacing: 12) {
             OmniCard(padding: 13) {
                 HStack(spacing: 10) {
-                    OmniActionButton(title: "从本机应用添加", systemImage: "plus.app.fill", role: .primary, height: 28) {
+                    OmniActionButton(title: OmniL10n.loc("从本机应用添加"), systemImage: "plus.app.fill", role: .primary, height: 28) {
                         openAppPicker()
                     }
-                    OmniActionButton(title: "手动选择 .app…", systemImage: "folder.badge.plus", role: .secondary, height: 28) {
+                    OmniActionButton(title: OmniL10n.loc("手动选择 .app…"), systemImage: "folder.badge.plus", role: .secondary, height: 28) {
                         browseCustomAppBundle()
                     }
-                    OmniActionButton(title: "自动识别本机应用", systemImage: "wand.and.stars", role: .secondary, height: 28) {
+                    OmniActionButton(title: OmniL10n.loc("自动识别本机应用"), systemImage: "wand.and.stars", role: .secondary, height: 28) {
                         let added = appState.rediscoverRightClickApps()
                         ToastHUDController.shared.show(
-                            message: added > 0 ? "新识别并添加了 \(added) 个本机应用" : "本机常见编辑器与终端已全部在列表中",
+                            message: added > 0 ? OmniL10n.locf("新识别并添加了 %@ 个本机应用", "\(added)") : OmniL10n.loc("本机常见编辑器与终端已全部在列表中"),
                             symbol: "wand.and.stars",
                             accent: .blue
                         )
@@ -164,7 +164,7 @@ struct RightClickHelperView: View {
 
                     Spacer()
 
-                    Text("共 \(appState.rightClickConfig.apps.count) 项 · 修改即时生效于超级菜单")
+                    Text(OmniL10n.locf("共 %@ 项 · 修改即时生效于超级菜单", "\(appState.rightClickConfig.apps.count)"))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -173,9 +173,9 @@ struct RightClickHelperView: View {
             if appState.rightClickConfig.apps.isEmpty {
                 OmniEmptyState(
                     icon: "app.dashed",
-                    title: "尚未配置右键打开应用",
-                    subtitle: "点击「从本机应用添加」或「自动识别本机应用」添加 Sublime Text、VS Code、终端等常用工具",
-                    actionTitle: "从本机应用添加"
+                    title: OmniL10n.loc("尚未配置右键打开应用"),
+                    subtitle: OmniL10n.loc("点击「从本机应用添加」或「自动识别本机应用」添加 Sublime Text、VS Code、终端等常用工具"),
+                    actionTitle: OmniL10n.loc("从本机应用添加")
                 ) {
                     openAppPicker()
                 }
@@ -201,7 +201,7 @@ struct RightClickHelperView: View {
                         Text(app.appName)
                             .font(.system(size: 13.5, weight: .semibold))
                         if !installed {
-                            OmniBadge(text: "本机未找到", color: .red)
+                            OmniBadge(text: OmniL10n.loc("本机未找到"), color: .red)
                         }
                     }
                     Text(app.appPath)
@@ -216,7 +216,7 @@ struct RightClickHelperView: View {
                 // 3 Independent Action Modes
                 HStack(spacing: 6) {
                     modeTogglePill(
-                        title: "选中文件打开",
+                        title: OmniL10n.loc("选中文件打开"),
                         systemImage: "doc.viewfinder",
                         isOn: app.enableOpenSelectedFiles,
                         tint: .blue
@@ -227,7 +227,7 @@ struct RightClickHelperView: View {
                     }
 
                     modeTogglePill(
-                        title: "当前位置打开",
+                        title: OmniL10n.loc("当前位置打开"),
                         systemImage: "folder.badge.gearshape",
                         isOn: app.enableOpenCurrentDirectory,
                         tint: .indigo
@@ -238,7 +238,7 @@ struct RightClickHelperView: View {
                     }
 
                     modeTogglePill(
-                        title: "当前位置进入终端",
+                        title: OmniL10n.loc("当前位置进入终端"),
                         systemImage: "apple.terminal",
                         isOn: app.enableEnterTerminal,
                         tint: .green
@@ -289,7 +289,7 @@ struct RightClickHelperView: View {
 
                 Button {
                     appState.removeRightClickApp(id: app.id)
-                    ToastHUDController.shared.show(message: "已移除「\(app.appName)」", symbol: "trash", accent: .secondary)
+                    ToastHUDController.shared.show(message: OmniL10n.locf("已移除「%@」", "\(app.appName)"), symbol: "trash", accent: .secondary)
                 } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 12))
@@ -298,7 +298,7 @@ struct RightClickHelperView: View {
                         .background(RoundedRectangle(cornerRadius: 6).fill(Color.red.opacity(0.10)))
                 }
                 .buttonStyle(.plain)
-                .help("移除此应用")
+                .help(OmniL10n.loc("移除此应用"))
             }
         }
     }
@@ -332,7 +332,7 @@ struct RightClickHelperView: View {
         VStack(alignment: .leading, spacing: 12) {
             OmniCard(padding: 13) {
                 HStack(spacing: 10) {
-                    OmniActionButton(title: "新增新建文件模板", systemImage: "doc.badge.plus", role: .primary, height: 28) {
+                    OmniActionButton(title: OmniL10n.loc("新增新建文件模板"), systemImage: "doc.badge.plus", role: .primary, height: 28) {
                         tmplTitle = ""
                         tmplExt = "yaml"
                         tmplStem = "config"
@@ -341,7 +341,7 @@ struct RightClickHelperView: View {
                         showNewTemplateSheet = true
                     }
                     Spacer()
-                    Text("自定义常用文件扩展名与初始内容，支持在当前访达目录一键新建")
+                    Text(OmniL10n.loc("自定义常用文件扩展名与初始内容，支持在当前访达目录一键新建"))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -370,7 +370,7 @@ struct RightClickHelperView: View {
                                         OmniBadge(text: "+x", color: .orange)
                                     }
                                 }
-                                Text("默认文件名：\(tmpl.stem).\(tmpl.fileExtension)")
+                                Text(OmniL10n.locf("默认文件名：%@.%@", "\(tmpl.stem)", "\(tmpl.fileExtension)"))
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(.secondary)
                             }
@@ -415,34 +415,34 @@ struct RightClickHelperView: View {
             OmniCard(padding: 14) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 10) {
-                        Label("访达常用开关与实用项", systemImage: "folder.fill")
+                        Label(OmniL10n.loc("访达常用开关与实用项"), systemImage: "folder.fill")
                             .font(OmniFont.cardTitle)
                             .foregroundStyle(.blue)
 
                         Spacer()
 
-                        OmniActionButton(title: "刷新系统服务缓存", role: .secondary, height: 26) {
+                        OmniActionButton(title: OmniL10n.loc("刷新系统服务缓存"), role: .secondary, height: 26) {
                             RightClickHelperEngine.refreshServicesRegistry()
                             refreshInstallStates()
-                            ToastHUDController.shared.show(message: "已刷新 macOS 右键快速操作注册表", symbol: "arrow.clockwise", accent: .blue)
+                            ToastHUDController.shared.show(message: OmniL10n.loc("已刷新 macOS 右键快速操作注册表"), symbol: "arrow.clockwise", accent: .blue)
                         }
                         if !installedIDs.isEmpty {
-                            OmniActionButton(title: "全部卸载", role: .destructive, height: 26) {
+                            OmniActionButton(title: OmniL10n.loc("全部卸载"), role: .destructive, height: 26) {
                                 showUninstallAllConfirm = true
                             }
                         }
-                        OmniActionButton(title: "打开 ~/Library/Services", systemImage: "folder", role: .secondary, height: 26) {
+                        OmniActionButton(title: OmniL10n.loc("打开 ~/Library/Services"), systemImage: "folder", role: .secondary, height: 26) {
                             try? FileManager.default.createDirectory(at: RightClickHelperEngine.userServicesDirectory, withIntermediateDirectories: true)
                             NSWorkspace.shared.activateFileViewerSelecting([RightClickHelperEngine.userServicesDirectory])
                         }
-                        OmniActionButton(title: "重启访达", systemImage: "arrow.triangle.2.circlepath", role: .secondary, height: 26) {
+                        OmniActionButton(title: OmniL10n.loc("重启访达"), systemImage: "arrow.triangle.2.circlepath", role: .secondary, height: 26) {
                             showRestartFinderConfirm = true
                         }
                     }
 
                     FlowLayout(spacing: 8) {
                         OmniPillToggle(
-                            title: "显示所有隐藏文件 (.*)",
+                            title: OmniL10n.loc("显示所有隐藏文件 (.*)"),
                             isOn: Binding(
                                 get: { showHiddenFiles },
                                 set: { toggleHiddenFiles($0) }
@@ -450,27 +450,27 @@ struct RightClickHelperView: View {
                             systemImage: "eye"
                         )
                         OmniPillToggle(
-                            title: "复制完整路径",
+                            title: OmniL10n.loc("复制完整路径"),
                             isOn: utilityBinding(\.copyPosixPath),
                             systemImage: "doc.on.doc"
                         )
                         OmniPillToggle(
-                            title: "复制转义 Shell 路径",
+                            title: OmniL10n.loc("复制转义 Shell 路径"),
                             isOn: utilityBinding(\.copyEscapedPath),
                             systemImage: "chevron.forward.square"
                         )
                         OmniPillToggle(
-                            title: "计算 SHA256 校验值",
+                            title: OmniL10n.loc("计算 SHA256 校验值"),
                             isOn: utilityBinding(\.fileSHA256),
                             systemImage: "number.square"
                         )
                         OmniPillToggle(
-                            title: "发送到文件中转站（超级菜单）",
+                            title: OmniL10n.loc("发送到文件中转站（超级菜单）"),
                             isOn: utilityBinding(\.sendToDropShelf),
                             systemImage: "tray.and.arrow.down"
                         )
                         OmniPillToggle(
-                            title: "隐藏文件快捷键（超级菜单）",
+                            title: OmniL10n.loc("隐藏文件快捷键（超级菜单）"),
                             isOn: utilityBinding(\.toggleHiddenFiles),
                             systemImage: "eye"
                         )
@@ -494,14 +494,14 @@ struct RightClickHelperView: View {
 
                             VStack(alignment: .leading, spacing: 2.5) {
                                 HStack(spacing: 6) {
-                                    Text(action.name)
+                                    Text(OmniL10n.loc(action.name))
                                         .font(OmniFont.cardTitle)
                                         .lineLimit(1)
                                     if isInstalled {
-                                        OmniBadge(text: "已安装", color: .green, showDot: true)
+                                        OmniBadge(text: OmniL10n.loc("已安装"), color: .green, showDot: true)
                                     }
                                 }
-                                Text(action.subtitle)
+                                Text(OmniL10n.loc(action.subtitle))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)
@@ -510,7 +510,7 @@ struct RightClickHelperView: View {
                             Spacer()
 
                             OmniActionButton(
-                                title: isInstalled ? "卸载" : "安装",
+                                title: isInstalled ? OmniL10n.loc("卸载") : OmniL10n.loc("安装"),
                                 role: isInstalled ? .destructive : .primary,
                                 height: 28
                             ) {
@@ -537,20 +537,20 @@ struct RightClickHelperView: View {
         let configuredPaths = Set(appState.rightClickConfig.apps.map(\.appPath))
         return VStack(spacing: 0) {
             HStack {
-                Text("选择本机已安装应用添加到右键菜单")
+                Text(OmniL10n.loc("选择本机已安装应用添加到右键菜单"))
                     .font(.system(size: 15, weight: .bold))
                 Spacer()
-                OmniActionButton(title: "手动浏览 .app…", systemImage: "folder", role: .secondary, height: 26) {
+                OmniActionButton(title: OmniL10n.loc("手动浏览 .app…"), systemImage: "folder", role: .secondary, height: 26) {
                     showAppPickerSheet = false
                     browseCustomAppBundle()
                 }
-                OmniActionButton(title: "完成", role: .primary, height: 26) {
+                OmniActionButton(title: OmniL10n.loc("完成"), role: .primary, height: 26) {
                     showAppPickerSheet = false
                 }
             }
             .padding(16)
 
-            OmniSearchField(placeholder: "搜索应用名称或拼音（如 Sublime / Xcode / Chrome / Warp）…", text: $appPickerQuery)
+            OmniSearchField(placeholder: OmniL10n.loc("搜索应用名称或拼音（如 Sublime / Xcode / Chrome / Warp）…"), text: $appPickerQuery)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
 
@@ -572,12 +572,12 @@ struct RightClickHelperView: View {
                             }
                             Spacer()
                             if alreadyAdded {
-                                OmniBadge(text: "已添加", color: .green, showDot: true)
+                                OmniBadge(text: OmniL10n.loc("已添加"), color: .green, showDot: true)
                             } else {
-                                OmniActionButton(title: "添加（打开选中/目录）", role: .primary, height: 25) {
+                                OmniActionButton(title: OmniL10n.loc("添加（打开选中/目录）"), role: .primary, height: 25) {
                                     addManagedApp(app, isTerminal: false)
                                 }
-                                OmniActionButton(title: "按终端添加", role: .secondary, height: 25) {
+                                OmniActionButton(title: OmniL10n.loc("按终端添加"), role: .secondary, height: 25) {
                                     addManagedApp(app, isTerminal: true)
                                 }
                             }
@@ -595,41 +595,41 @@ struct RightClickHelperView: View {
 
     private var newTemplateSheetView: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("新增访达新建文件模板")
+            Text(OmniL10n.loc("新增访达新建文件模板"))
                 .font(.system(size: 15, weight: .bold))
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("菜单名称").font(.system(size: 11)).foregroundStyle(.secondary)
-                    OmniTextField(placeholder: "例如：新建 YAML 配置 (.yaml)", text: $tmplTitle, monospaced: false)
+                    Text(OmniL10n.loc("菜单名称")).font(.system(size: 11)).foregroundStyle(.secondary)
+                    OmniTextField(placeholder: OmniL10n.loc("例如：新建 YAML 配置 (.yaml)"), text: $tmplTitle, monospaced: false)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("扩展名").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(OmniL10n.loc("扩展名")).font(.system(size: 11)).foregroundStyle(.secondary)
                     OmniTextField(placeholder: "yaml", text: $tmplExt)
                         .frame(width: 90)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("默认文件名").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(OmniL10n.loc("默认文件名")).font(.system(size: 11)).foregroundStyle(.secondary)
                     OmniTextField(placeholder: "config", text: $tmplStem)
                         .frame(width: 120)
                 }
             }
 
-            Toggle("新建后自动赋予可执行权限 (chmod +x)", isOn: $tmplExec)
+            Toggle(OmniL10n.loc("新建后自动赋予可执行权限 (chmod +x)"), isOn: $tmplExec)
                 .font(.system(size: 12))
 
-            Text("初始文件内容").font(.system(size: 11)).foregroundStyle(.secondary)
-            OmniCodeEditor(title: "内容", text: $tmplContent, showPasteClear: false, language: .plain)
+            Text(OmniL10n.loc("初始文件内容")).font(.system(size: 11)).foregroundStyle(.secondary)
+            OmniCodeEditor(title: OmniL10n.loc("内容"), text: $tmplContent, showPasteClear: false, language: .plain)
                 .frame(height: 150)
 
             HStack {
                 Spacer()
-                OmniActionButton(title: "取消", role: .secondary) { showNewTemplateSheet = false }
-                OmniActionButton(title: "保存模板", role: .primary) {
+                OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary) { showNewTemplateSheet = false }
+                OmniActionButton(title: OmniL10n.loc("保存模板"), role: .primary) {
                     let cleanTitle = tmplTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                     let cleanExt = tmplExt.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
                     let cleanStem = tmplStem.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let finalTitle = cleanTitle.isEmpty ? "新建 .\(cleanExt.isEmpty ? "txt" : cleanExt)" : cleanTitle
+                    let finalTitle = cleanTitle.isEmpty ? OmniL10n.locf("新建 .%@", "\(cleanExt.isEmpty ? "txt" : cleanExt)") : cleanTitle
                     let newTmpl = CustomNewFileTemplate(
                         title: finalTitle,
                         stem: cleanStem.isEmpty ? "Untitled" : cleanStem,
@@ -641,7 +641,7 @@ struct RightClickHelperView: View {
                     )
                     appState.addCustomNewFileTemplate(newTmpl)
                     showNewTemplateSheet = false
-                    ToastHUDController.shared.show(message: "已添加模板「\(finalTitle)」", symbol: "checkmark.circle.fill", accent: .green)
+                    ToastHUDController.shared.show(message: OmniL10n.locf("已添加模板「%@」", "\(finalTitle)"), symbol: "checkmark.circle.fill", accent: .green)
                 }
             }
         }
@@ -692,12 +692,12 @@ struct RightClickHelperView: View {
             isEnabled: true
         )
         appState.addRightClickApp(managed)
-        ToastHUDController.shared.show(message: "已添加「\(app.displayName)」", symbol: "checkmark.circle.fill", accent: .green)
+        ToastHUDController.shared.show(message: OmniL10n.locf("已添加「%@」", "\(app.displayName)"), symbol: "checkmark.circle.fill", accent: .green)
     }
 
     private func browseCustomAppBundle() {
         let panel = NSOpenPanel()
-        panel.title = "选择要添加到右键助手的应用程序"
+        panel.title = OmniL10n.loc("选择要添加到右键助手的应用程序")
         panel.allowedContentTypes = [.applicationBundle]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -720,7 +720,7 @@ struct RightClickHelperView: View {
             enableEnterTerminal: looksTerminal,
             isEnabled: true
         ))
-        ToastHUDController.shared.show(message: "已添加「\(name)」", symbol: "checkmark.circle.fill", accent: .green)
+        ToastHUDController.shared.show(message: OmniL10n.locf("已添加「%@」", "\(name)"), symbol: "checkmark.circle.fill", accent: .green)
     }
 
     private func refreshInstallStates() {
@@ -731,15 +731,15 @@ struct RightClickHelperView: View {
         do {
             if currentlyInstalled {
                 try RightClickHelperEngine.uninstallAction(action)
-                ToastHUDController.shared.show(message: "已移除右键项「\(action.name)」", symbol: "trash", accent: .secondary)
+                ToastHUDController.shared.show(message: OmniL10n.locf("已移除右键项「%@」", "\(action.name)"), symbol: "trash", accent: .secondary)
             } else {
                 try RightClickHelperEngine.installAction(action)
-                ToastHUDController.shared.show(message: "已安装「\(action.name)」到访达快速操作", symbol: "checkmark.circle.fill", accent: .green)
+                ToastHUDController.shared.show(message: OmniL10n.locf("已安装「%@」到访达快速操作", "\(action.name)"), symbol: "checkmark.circle.fill", accent: .green)
             }
             RightClickHelperEngine.refreshServicesRegistry()
             refreshInstallStates()
         } catch {
-            ToastHUDController.shared.show(message: "操作失败：\(error.localizedDescription)", symbol: "exclamationmark.triangle.fill", accent: .red)
+            ToastHUDController.shared.show(message: OmniL10n.locf("操作失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle.fill", accent: .red)
         }
     }
 
@@ -751,7 +751,7 @@ struct RightClickHelperView: View {
             Task { @MainActor in
                 refreshInstallStates()
                 ToastHUDController.shared.show(
-                    message: "已同步安装 \(result.installed) 项、清理 \(result.removed) 项旧操作" + (result.failed > 0 ? "（\(result.failed) 项失败）" : ""),
+                    message: OmniL10n.locf("已同步安装 %@ 项、清理 %@ 项旧操作", "\(result.installed)", "\(result.removed)") + (result.failed > 0 ? OmniL10n.locf("（%@ 项失败）", "\(result.failed)") : ""),
                     symbol: result.failed > 0 ? "exclamationmark.triangle.fill" : "checkmark.seal.fill",
                     accent: result.failed > 0 ? .orange : .green
                 )
@@ -780,7 +780,7 @@ struct RightClickHelperView: View {
             Task { @MainActor in
                 refreshInstallStates()
                 ToastHUDController.shared.show(
-                    message: failed == 0 ? "已清理所有 \(totalRemoved) 项 OmniKit 访达右键项" : "已卸载 \(totalRemoved) 项，\(failed) 项卸载失败",
+                    message: failed == 0 ? OmniL10n.locf("已清理所有 %@ 项 OmniKit 访达右键项", "\(totalRemoved)") : OmniL10n.locf("已卸载 %@ 项，%@ 项卸载失败", "\(totalRemoved)", "\(failed)"),
                     symbol: failed == 0 ? "trash" : "exclamationmark.triangle.fill",
                     accent: failed == 0 ? .secondary : .orange
                 )

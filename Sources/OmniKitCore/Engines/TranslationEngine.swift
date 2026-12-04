@@ -15,13 +15,13 @@ public enum TranslationLanguage: String, CaseIterable, Codable, Sendable, Identi
 
     public var title: String {
         switch self {
-        case .auto: return "自动检测"
-        case .zhHans: return "简体中文"
-        case .en: return "英语"
-        case .ja: return "日语"
-        case .ko: return "韩语"
-        case .fr: return "法语"
-        case .de: return "德语"
+        case .auto: return OmniL10n.loc("自动检测")
+        case .zhHans: return OmniL10n.loc("简体中文")
+        case .en: return OmniL10n.loc("英语")
+        case .ja: return OmniL10n.loc("日语")
+        case .ko: return OmniL10n.loc("韩语")
+        case .fr: return OmniL10n.loc("法语")
+        case .de: return OmniL10n.loc("德语")
         }
     }
 
@@ -304,7 +304,7 @@ public enum TranslationEngine {
                 engineName: "OmniKit",
                 sourceLanguage: source.googleCode,
                 targetLanguage: resolvedTarget.googleCode,
-                errorMessage: "请输入需要翻译的文本"
+                errorMessage: OmniL10n.loc("请输入需要翻译的文本")
             )
         }
 
@@ -319,7 +319,7 @@ public enum TranslationEngine {
                     sourceText: trimmed,
                     translatedText: customText,
                     dictionaryDefinitions: dictDef,
-                    engineName: "自定义 AI (\(api.model))",
+                    engineName: OmniL10n.locf("自定义 AI (%@)", "\(api.model)"),
                     sourceLanguage: source.googleCode,
                     targetLanguage: resolvedTarget.googleCode,
                     latencyMs: ms
@@ -330,11 +330,11 @@ public enum TranslationEngine {
                     sourceText: trimmed,
                     translatedText: dictDef ?? "",
                     dictionaryDefinitions: dictDef,
-                    engineName: "自定义 AI (\(api.model))",
+                    engineName: OmniL10n.locf("自定义 AI (%@)", "\(api.model)"),
                     sourceLanguage: source.googleCode,
                     targetLanguage: resolvedTarget.googleCode,
                     latencyMs: ms,
-                    errorMessage: "自定义 AI 请求失败：\(apiErr)"
+                    errorMessage: OmniL10n.locf("自定义 AI 请求失败：%@", "\(apiErr)")
                 )
             }
         }
@@ -347,7 +347,7 @@ public enum TranslationEngine {
                 translatedText: g.translated,
                 phonetic: g.phonetic,
                 dictionaryDefinitions: dictDef,
-                engineName: "Google 翻译",
+                engineName: OmniL10n.loc("Google 翻译"),
                 sourceLanguage: g.detectedLang ?? source.googleCode,
                 targetLanguage: resolvedTarget.googleCode,
                 latencyMs: ms
@@ -387,7 +387,7 @@ public enum TranslationEngine {
                 sourceText: trimmed,
                 translatedText: dictDef,
                 dictionaryDefinitions: dictDef,
-                engineName: "macOS 系统词典 (离线)",
+                engineName: OmniL10n.loc("macOS 系统词典 (离线)"),
                 sourceLanguage: source.googleCode,
                 targetLanguage: resolvedTarget.googleCode,
                 latencyMs: ms
@@ -397,11 +397,11 @@ public enum TranslationEngine {
         return TranslationResult(
             sourceText: trimmed,
             translatedText: "",
-            engineName: "离线状态",
+            engineName: OmniL10n.loc("离线状态"),
             sourceLanguage: source.googleCode,
             targetLanguage: resolvedTarget.googleCode,
             latencyMs: ms,
-            errorMessage: "在线翻译服务暂不可用，请检查网络连接或配置自定义 API"
+            errorMessage: OmniL10n.loc("在线翻译服务暂不可用，请检查网络连接或配置自定义 API")
         )
     }
 
@@ -473,7 +473,7 @@ public enum TranslationEngine {
     ) async -> CustomAPIResult {
         let base = apiConfig.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let endpointString = base.hasSuffix("/chat/completions") ? base : "\(base)/chat/completions"
-        guard let url = URL(string: endpointString) else { return .failure("API 地址无效") }
+        guard let url = URL(string: endpointString) else { return .failure(OmniL10n.loc("API 地址无效")) }
 
         let modelName = apiConfig.model.trimmingCharacters(in: .whitespacesAndNewlines)
         let body: [String: Any] = [
@@ -491,7 +491,7 @@ public enum TranslationEngine {
             ]
         ]
 
-        guard let bodyData = try? JSONSerialization.data(withJSONObject: body) else { return .failure("请求序列化失败") }
+        guard let bodyData = try? JSONSerialization.data(withJSONObject: body) else { return .failure(OmniL10n.loc("请求序列化失败")) }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.httpBody = bodyData
@@ -501,7 +501,7 @@ public enum TranslationEngine {
         do {
             let (data, resp) = try await customAPISession.data(for: req)
             guard let http = resp as? HTTPURLResponse else {
-                return .failure("无 HTTP 响应")
+                return .failure(OmniL10n.loc("无 HTTP 响应"))
             }
             guard (200...299).contains(http.statusCode) else {
                 return .failure("HTTP \(http.statusCode)")
@@ -509,7 +509,7 @@ public enum TranslationEngine {
             if let text = parseOpenAIChatJSON(data) {
                 return .success(text)
             }
-            return .failure("响应解析为空")
+            return .failure(OmniL10n.loc("响应解析为空"))
         } catch {
             return .failure(error.localizedDescription)
         }

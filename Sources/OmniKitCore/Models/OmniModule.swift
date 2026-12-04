@@ -76,6 +76,7 @@ public enum ModuleID: String, CaseIterable, Codable, Sendable, Identifiable, Has
     case diskLens
     case privacyGuard
     case miniCalendar
+    case aiAssistant
 
     public var id: String { rawValue }
 }
@@ -396,6 +397,15 @@ public struct OmniModuleDescriptor: Identifiable, Sendable, Hashable {
             category: .productivity,
             sfSymbol: "calendar.badge.clock",
             accentHex: "#F43F5E"
+        ),
+        OmniModuleDescriptor(
+            id: .aiAssistant,
+            name: "AI 智能助手",
+            subtitle: "接入本机 Ollama / LM Studio 或自带 API Key 处理问答、报错、代码与 OCR 总结",
+            category: .productivity,
+            sfSymbol: "sparkles",
+            accentHex: "#A855F7",
+            defaultShortcutLabel: "⇧⌘I"
         )
     ]
 
@@ -437,6 +447,7 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
     case usbInspector
     case diskLens
     case miniCalendar
+    case aiAssistant
 
     public var id: String { rawValue }
 
@@ -479,6 +490,7 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
         case .usbInspector: return "线缆检测"
         case .diskLens: return "磁盘透视"
         case .miniCalendar: return "极简日历"
+        case .aiAssistant: return "AI 助手"
         }
     }
 
@@ -516,6 +528,7 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
         case .usbInspector: return "cable.connector"
         case .diskLens: return "chart.pie.fill"
         case .miniCalendar: return "calendar.badge.clock"
+        case .aiAssistant: return "sparkles"
         }
     }
 
@@ -552,6 +565,7 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
         case .usbInspector: return "#06B6D4"
         case .diskLens: return "#F59E0B"
         case .miniCalendar: return "#F43F5E"
+        case .aiAssistant: return "#A855F7"
         }
     }
 
@@ -586,6 +600,7 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
         case .usbInspector: return .usbInspector
         case .diskLens: return .diskLens
         case .miniCalendar: return .miniCalendar
+        case .aiAssistant: return .aiAssistant
         }
     }
 }

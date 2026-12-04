@@ -31,6 +31,7 @@ struct SystemMonitorView: View {
         case pid = "PID"
 
         var id: String { rawValue }
+        var localizedTitle: String { OmniL10n.loc(rawValue) }
         var defaultAscending: Bool { self == .name || self == .pid }
     }
 
@@ -103,13 +104,13 @@ struct SystemMonitorView: View {
             for p in pList { protoSet.insert(p.protocolName) }
             for c in cList { protoSet.insert(c.protocolName) }
 
-            let bestConn = cList.first(where: { $0.routeBadge.contains("公网") }) ?? cList.first
+            let bestConn = cList.first(where: { $0.routeKind == .publicNet }) ?? cList.first
             let remoteLabel = bestConn.map { c in
                 c.remoteAddress.isEmpty ? c.remoteEndpoint : "\(c.remoteAddress):\(c.remotePort)"
             }
             let remoteGeo: String? = bestConn.map { c in
                 let ip = NetworkDiagnosticsEngine.stripBracketsAndScope(c.remoteAddress)
-                return traffic.remoteGeoLabels[ip] ?? c.routeBadge
+                return traffic.remoteGeoLabels[ip] ?? c.localizedRouteBadge()
             }
 
             merged.append(UnifiedProcessRowData(
@@ -131,11 +132,11 @@ struct SystemMonitorView: View {
             var protoSet = Set(t.protocols)
             for p in pList { protoSet.insert(p.protocolName) }
             for c in cList { protoSet.insert(c.protocolName) }
-            let bestConn = cList.first(where: { $0.routeBadge.contains("公网") }) ?? cList.first
+            let bestConn = cList.first(where: { $0.routeKind == .publicNet }) ?? cList.first
             let remoteLabel = bestConn.map { $0.remoteAddress.isEmpty ? $0.remoteEndpoint : "\($0.remoteAddress):\($0.remotePort)" }
             let remoteGeo: String? = bestConn.map {
                 let ip = NetworkDiagnosticsEngine.stripBracketsAndScope($0.remoteAddress)
-                return traffic.remoteGeoLabels[ip] ?? $0.routeBadge
+                return traffic.remoteGeoLabels[ip] ?? $0.localizedRouteBadge()
             }
             merged.append(UnifiedProcessRowData(
                 id: t.pid,
@@ -236,7 +237,7 @@ struct SystemMonitorView: View {
                 OmniSegmentedControl(
                     options: [
                         (0, appState.t("系统概览", "Overview")),
-                        (1, appState.t("全维进程监控 (\(appState.processCatalog.count))", "Processes (\(appState.processCatalog.count))"))
+                        (1, OmniL10n.locf("全维进程监控 (%@)", "\(appState.processCatalog.count)"))
                     ],
                     selection: tabBinding
                 )
@@ -245,7 +246,7 @@ struct SystemMonitorView: View {
 
                 Spacer()
 
-                OmniActionButton(title: "立即采样", systemImage: "arrow.clockwise", role: .secondary, height: 28) {
+                OmniActionButton(title: OmniL10n.loc("立即采样"), systemImage: "arrow.clockwise", role: .secondary, height: 28) {
                     appState.sampleOnce()
                     appState.refreshProcessTopLists()
                     Task {
@@ -292,14 +293,14 @@ struct SystemMonitorView: View {
             }
         }
         .alert(
-            "确认结束进程？",
+            OmniL10n.loc("确认结束进程？"),
             isPresented: Binding(
                 get: { pendingKill != nil },
                 set: { if !$0 { pendingKill = nil } }
             )
         ) {
-            Button("取消", role: .cancel) { pendingKill = nil }
-            Button("结束进程", role: .destructive) {
+            Button(OmniL10n.loc("取消"), role: .cancel) { pendingKill = nil }
+            Button(OmniL10n.loc("结束进程"), role: .destructive) {
                 if let target = pendingKill {
                     pendingKill = nil
                     appState.killAnyProcess(pid: target.pid, name: target.name, force: false)
@@ -307,7 +308,7 @@ struct SystemMonitorView: View {
             }
         } message: {
             if let target = pendingKill {
-                Text("将终止进程「\(target.name)」(PID \(target.pid))。")
+                Text(OmniL10n.locf("将终止进程「%@」(PID %@)。", "\(target.name)", "\(target.pid)"))
             }
         }
     }
@@ -333,7 +334,7 @@ struct SystemMonitorView: View {
                                 VStack(alignment: .leading, spacing: 1.5) {
                                     Text("\(appState.metrics.cpuBrand) · \(appState.metrics.modelIdentifier)")
                                         .font(.system(size: 13.5, weight: .semibold))
-                                    Text("\(appState.metrics.performanceCores)P + \(appState.metrics.efficiencyCores)E 核心 · 已运行 \(SystemMetricsFormatter.formatUptime(appState.metrics.uptimeSeconds))")
+                                    Text(OmniL10n.locf("%@P + %@E 核心 · 已运行 %@", lang: appState.appLanguage, "\(appState.metrics.performanceCores)", "\(appState.metrics.efficiencyCores)", SystemMetricsFormatter.formatUptime(appState.metrics.uptimeSeconds, lang: appState.appLanguage)))
                                         .font(.system(size: 11))
                                         .foregroundStyle(.secondary)
                                         .monospacedDigit()
@@ -349,7 +350,7 @@ struct SystemMonitorView: View {
                                         .foregroundStyle(.secondary)
                                     OmniBadge(
                                         text: appState.metrics.thermalStateLabel,
-                                        color: appState.metrics.thermalStateLabel == "温度正常" ? .green : .orange,
+                                        color: (appState.metrics.thermalStateLabel == OmniL10n.loc("温度正常") || appState.metrics.thermalStateLabel == "温度正常") ? .green : .orange,
                                         showDot: true
                                     )
                                 }
@@ -362,7 +363,7 @@ struct SystemMonitorView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ipChip(
-                                    badge: "内网",
+                                    badge: OmniL10n.loc("内网"),
                                     badgeColor: .cyan,
                                     value: "\(appState.metrics.localIPAddress)\(appState.metrics.primaryInterface != "—" ? " (\(appState.metrics.primaryInterface))" : "")",
                                     copyValue: appState.metrics.localIPAddress
@@ -379,7 +380,7 @@ struct SystemMonitorView: View {
 
                                 if let gw = traffic.gatewayIP, !gw.isEmpty {
                                     ipChip(
-                                        badge: "网关",
+                                        badge: OmniL10n.loc("网关"),
                                         badgeColor: .secondary,
                                         value: gw,
                                         copyValue: gw
@@ -388,7 +389,7 @@ struct SystemMonitorView: View {
 
                                 if let ip = traffic.publicIPInfo {
                                     ipChip(
-                                        badge: "出口",
+                                        badge: OmniL10n.loc("出口"),
                                         badgeColor: .green,
                                         value: "\(ip.flagEmoji) \(ip.ip) · \(ip.compactGeoSummary)",
                                         copyValue: ip.ip
@@ -397,7 +398,7 @@ struct SystemMonitorView: View {
 
                                 if let dom = traffic.domesticIPInfo, dom.ip != traffic.publicIPInfo?.ip {
                                     ipChip(
-                                        badge: "直连",
+                                        badge: OmniL10n.loc("直连"),
                                         badgeColor: .blue,
                                         value: "\(dom.flagEmoji) \(dom.ip) · \(dom.compactGeoSummary)",
                                         copyValue: dom.ip
@@ -414,8 +415,8 @@ struct SystemMonitorView: View {
                         OmniRingGauge(
                             progress: appState.metrics.cpuTotal,
                             valueText: SystemMetricsFormatter.formatPercent(appState.metrics.cpuTotal),
-                            label: "CPU 负载",
-                            sublabel: String(format: "用户 %.0f%% · 系统 %.0f%%", appState.metrics.cpuUser * 100, appState.metrics.cpuSystem * 100),
+                            label: OmniL10n.loc("CPU 负载"),
+                            sublabel: String(format: OmniL10n.loc("用户 %.0f%% · 系统 %.0f%%"), appState.metrics.cpuUser * 100, appState.metrics.cpuSystem * 100),
                             tint: .blue
                         )
                         .frame(maxWidth: .infinity)
@@ -425,8 +426,8 @@ struct SystemMonitorView: View {
                         OmniRingGauge(
                             progress: appState.metrics.gpuUtilizationPercent / 100.0,
                             valueText: String(format: "%.0f%%", appState.metrics.gpuUtilizationPercent),
-                            label: "GPU 占用",
-                            sublabel: String(format: "渲染 %.0f%% · Tiler %.0f%%", appState.metrics.gpuRendererPercent, appState.metrics.gpuTilerPercent),
+                            label: OmniL10n.loc("GPU 占用"),
+                            sublabel: String(format: OmniL10n.loc("渲染 %.0f%% · Tiler %.0f%%"), appState.metrics.gpuRendererPercent, appState.metrics.gpuTilerPercent),
                             tint: .cyan
                         )
                         .frame(maxWidth: .infinity)
@@ -436,7 +437,7 @@ struct SystemMonitorView: View {
                         OmniRingGauge(
                             progress: appState.metrics.memoryPressureRatio,
                             valueText: SystemMetricsFormatter.formatPercent(appState.metrics.memoryPressureRatio),
-                            label: "内存占用",
+                            label: OmniL10n.loc("内存占用"),
                             sublabel: "\(SystemMetricsFormatter.formatBytes(appState.metrics.memoryUsedBytes)) / \(SystemMetricsFormatter.formatBytes(appState.metrics.memoryTotalBytes))",
                             tint: .purple
                         )
@@ -447,7 +448,7 @@ struct SystemMonitorView: View {
                         OmniRingGauge(
                             progress: appState.metrics.diskUsageRatio,
                             valueText: SystemMetricsFormatter.formatPercent(appState.metrics.diskUsageRatio),
-                            label: "磁盘空间",
+                            label: OmniL10n.loc("磁盘空间"),
                             sublabel: "\(SystemMetricsFormatter.formatBytes(appState.metrics.diskUsedBytes)) / \(SystemMetricsFormatter.formatBytes(appState.metrics.diskTotalBytes))",
                             tint: .teal
                         )
@@ -456,12 +457,12 @@ struct SystemMonitorView: View {
 
                     OmniCard {
                         if appState.metrics.hasBattery {
-                            let healthStr = appState.metrics.batteryHealthPercent.map { String(format: "健康 %.0f%%", $0) } ?? "电池"
-                            let cycleStr = appState.metrics.batteryCycleCount.map { "\($0) 次循环" } ?? ""
+                            let healthStr = appState.metrics.batteryHealthPercent.map { String(format: OmniL10n.loc("健康 %.0f%%"), $0) } ?? OmniL10n.loc("电池")
+                            let cycleStr = appState.metrics.batteryCycleCount.map { OmniL10n.locf("%@ 次循环", "\($0)") } ?? ""
                             OmniRingGauge(
                                 progress: appState.metrics.batteryPercent / 100.0,
                                 valueText: String(format: "%.0f%%", appState.metrics.batteryPercent),
-                                label: appState.metrics.isCharging ? "正在充电" : (appState.metrics.isPluggedIn ? "电源供电" : "使用电池"),
+                                label: appState.metrics.isCharging ? OmniL10n.loc("正在充电") : (appState.metrics.isPluggedIn ? OmniL10n.loc("电源供电") : OmniL10n.loc("使用电池")),
                                 sublabel: [healthStr, cycleStr].filter { !$0.isEmpty }.joined(separator: " · "),
                                 tint: appState.metrics.batteryPercent < 20 ? .red : .green
                             )
@@ -470,8 +471,8 @@ struct SystemMonitorView: View {
                             OmniRingGauge(
                                 progress: 1.0,
                                 valueText: "AC",
-                                label: "桌面电源",
-                                sublabel: "交流供电",
+                                label: OmniL10n.loc("桌面电源"),
+                                sublabel: OmniL10n.loc("交流供电"),
                                 tint: .green
                             )
                             .frame(maxWidth: .infinity)
@@ -483,26 +484,26 @@ struct SystemMonitorView: View {
                 if appState.metrics.hasBattery {
                     OmniCard(padding: 12) {
                         HStack(spacing: 20) {
-                            Label("电池健康详情", systemImage: "battery.100.bolt")
+                            Label(OmniL10n.loc("电池健康详情"), systemImage: "battery.100.bolt")
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(.green)
                             if let cycles = appState.metrics.batteryCycleCount {
-                                Text("循环次数：\(cycles)")
+                                Text(OmniL10n.locf("循环次数：%@", "\(cycles)"))
                                     .font(.system(size: 12))
                                     .monospacedDigit()
                             }
                             if let health = appState.metrics.batteryHealthPercent {
-                                Text(String(format: "最大容量健康度：%.1f%%", health))
+                                Text(String(format: OmniL10n.loc("最大容量健康度：%.1f%%"), health))
                                     .font(.system(size: 12))
                                     .monospacedDigit()
                             }
                             if let temp = appState.metrics.batteryTemperatureC {
-                                Text(String(format: "电池温度：%.1f°C", temp))
+                                Text(String(format: OmniL10n.loc("电池温度：%.1f°C"), temp))
                                     .font(.system(size: 12))
                                     .monospacedDigit()
                             }
                             if let watts = appState.metrics.batteryPowerWatts {
-                                Text(String(format: "实时功率：%.1f W", watts))
+                                Text(String(format: OmniL10n.loc("实时功率：%.1f W"), watts))
                                     .font(.system(size: 12))
                                     .monospacedDigit()
                             }
@@ -516,7 +517,7 @@ struct SystemMonitorView: View {
                     OmniCard {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Label("CPU / GPU 负载趋势", systemImage: "cpu")
+                                Label(OmniL10n.loc("CPU / GPU 负载趋势"), systemImage: "cpu")
                                     .font(.system(size: 13, weight: .semibold))
                                 Spacer()
                                 HStack(spacing: 10) {
@@ -558,7 +559,7 @@ struct SystemMonitorView: View {
                     OmniCard {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Label("磁盘 I/O 读写 (KB/s)", systemImage: "internaldrive")
+                                Label(OmniL10n.loc("磁盘 I/O 读写 (KB/s)"), systemImage: "internaldrive")
                                     .font(.system(size: 13, weight: .semibold))
                                 Spacer()
                                 Text(String(format: "IOPS R %.0f · W %.0f", appState.metrics.diskReadIOPS, appState.metrics.diskWriteIOPS))
@@ -570,18 +571,18 @@ struct SystemMonitorView: View {
                             HStack(spacing: 18) {
                                 HStack(spacing: 5) {
                                     Circle().fill(.teal).frame(width: 7, height: 7)
-                                    Text("读 \(SystemMetricsFormatter.formatRate(appState.metrics.diskReadBps))")
+                                    Text(OmniL10n.locf("读 %@", "\(SystemMetricsFormatter.formatRate(appState.metrics.diskReadBps))"))
                                         .font(.system(size: 12.5, weight: .bold))
                                         .monospacedDigit()
                                 }
                                 HStack(spacing: 5) {
                                     Circle().fill(.orange).frame(width: 7, height: 7)
-                                    Text("写 \(SystemMetricsFormatter.formatRate(appState.metrics.diskWriteBps))")
+                                    Text(OmniL10n.locf("写 %@", "\(SystemMetricsFormatter.formatRate(appState.metrics.diskWriteBps))"))
                                         .font(.system(size: 12.5, weight: .bold))
                                         .monospacedDigit()
                                 }
                                 Spacer()
-                                Text("会话 R \(SystemMetricsFormatter.formatBytes(appState.metrics.diskSessionReadBytes)) · W \(SystemMetricsFormatter.formatBytes(appState.metrics.diskSessionWriteBytes))")
+                                Text(OmniL10n.locf("会话 R %@ · W %@", "\(SystemMetricsFormatter.formatBytes(appState.metrics.diskSessionReadBytes))", "\(SystemMetricsFormatter.formatBytes(appState.metrics.diskSessionWriteBytes))"))
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(.tertiary)
                                     .monospacedDigit()
@@ -614,7 +615,7 @@ struct SystemMonitorView: View {
                 OmniCard {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Label("内存组成明细", systemImage: "memorychip")
+                            Label(OmniL10n.loc("内存组成明细"), systemImage: "memorychip")
                                 .font(.system(size: 13.5, weight: .semibold))
                             Spacer()
                             Text("\(SystemMetricsFormatter.formatBytes(appState.metrics.memoryUsedBytes)) / \(SystemMetricsFormatter.formatBytes(appState.metrics.memoryTotalBytes))")
@@ -626,17 +627,17 @@ struct SystemMonitorView: View {
                             ? appState.metrics.memoryTotalBytes - appState.metrics.memoryUsedBytes
                             : 0
                         OmniStackedBar(segments: [
-                            OmniStackedSegment(label: "活跃", value: Double(appState.metrics.memoryActiveBytes), color: .blue),
-                            OmniStackedSegment(label: "联动", value: Double(appState.metrics.memoryWiredBytes), color: .orange),
-                            OmniStackedSegment(label: "压缩", value: Double(appState.metrics.memoryCompressedBytes), color: .purple),
-                            OmniStackedSegment(label: "可用", value: Double(freeBytes), color: Color.primary.opacity(0.08))
+                            OmniStackedSegment(label: OmniL10n.loc("活跃"), value: Double(appState.metrics.memoryActiveBytes), color: .blue),
+                            OmniStackedSegment(label: OmniL10n.loc("联动"), value: Double(appState.metrics.memoryWiredBytes), color: .orange),
+                            OmniStackedSegment(label: OmniL10n.loc("压缩"), value: Double(appState.metrics.memoryCompressedBytes), color: .purple),
+                            OmniStackedSegment(label: OmniL10n.loc("可用"), value: Double(freeBytes), color: Color.primary.opacity(0.08))
                         ], height: 12)
 
                         HStack {
-                            memPill("活跃内存", appState.metrics.memoryActiveBytes, .blue)
-                            memPill("联动内存", appState.metrics.memoryWiredBytes, .orange)
-                            memPill("已压缩", appState.metrics.memoryCompressedBytes, .purple)
-                            memPill("交换空间 (Swap)", appState.metrics.swapUsedBytes, .pink)
+                            memPill(OmniL10n.loc("活跃内存"), appState.metrics.memoryActiveBytes, .blue)
+                            memPill(OmniL10n.loc("联动内存"), appState.metrics.memoryWiredBytes, .orange)
+                            memPill(OmniL10n.loc("已压缩"), appState.metrics.memoryCompressedBytes, .purple)
+                            memPill(OmniL10n.loc("交换空间 (Swap)"), appState.metrics.swapUsedBytes, .pink)
                         }
                     }
                 }
@@ -647,11 +648,11 @@ struct SystemMonitorView: View {
                     OmniCard {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Label("CPU 消耗 Top 10 进程", systemImage: "flame.fill")
+                                Label(OmniL10n.loc("CPU 消耗 Top 10 进程"), systemImage: "flame.fill")
                                     .font(.system(size: 13.5, weight: .semibold))
                                     .foregroundStyle(.orange)
                                 Spacer()
-                                Button("进入全维进程表 →") {
+                                Button(OmniL10n.loc("进入全维进程表 →")) {
                                     appState.systemMonitorTab = 1
                                 }
                                 .buttonStyle(.plain)
@@ -665,7 +666,7 @@ struct SystemMonitorView: View {
                                     process: proc,
                                     traffic: trafficByPID[proc.pid],
                                     metricText: String(format: "%.1f%%", proc.cpuPercent),
-                                    subDetail: "\(proc.threadCount) 线程",
+                                    subDetail: OmniL10n.locf("%@ 线程", "\(proc.threadCount)"),
                                     accent: proc.cpuPercent > 50 ? .red : .blue,
                                     onInspect: { inspectedPID = proc.pid },
                                     onKill: { pendingKill = (proc.pid, proc.name) }
@@ -677,11 +678,11 @@ struct SystemMonitorView: View {
                     OmniCard {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Label("内存占用 Top 10 进程", systemImage: "memorychip.fill")
+                                Label(OmniL10n.loc("内存占用 Top 10 进程"), systemImage: "memorychip.fill")
                                     .font(.system(size: 13.5, weight: .semibold))
                                     .foregroundStyle(.purple)
                                 Spacer()
-                                Text("点击行查看端口/出口/流量")
+                                Text(OmniL10n.loc("点击行查看端口/出口/流量"))
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(.tertiary)
                             }
@@ -692,7 +693,7 @@ struct SystemMonitorView: View {
                                     process: proc,
                                     traffic: trafficByPID[proc.pid],
                                     metricText: SystemMetricsFormatter.formatBytes(proc.memoryBytes),
-                                    subDetail: "\(proc.threadCount) 线程 · \(proc.user)",
+                                    subDetail: OmniL10n.locf("%@ 线程 · %@", "\(proc.threadCount)", "\(proc.user)"),
                                     accent: .purple,
                                     onInspect: { inspectedPID = proc.pid },
                                     onKill: { pendingKill = (proc.pid, proc.name) }
@@ -706,7 +707,7 @@ struct SystemMonitorView: View {
                 if !appState.metrics.perCoreLoads.isEmpty {
                     OmniCard {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("逻辑核心实时负载 (\(appState.metrics.perCoreLoads.count) 核)")
+                            Text(OmniL10n.locf("逻辑核心实时负载 (%@ 核)", "\(appState.metrics.perCoreLoads.count)"))
                                 .font(.system(size: 13.5, weight: .semibold))
 
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 95, maximum: 140), spacing: 10)], spacing: 10) {
@@ -744,10 +745,10 @@ struct SystemMonitorView: View {
         return VStack(spacing: 0) {
             VStack(spacing: 8) {
                 HStack(spacing: 10) {
-                    OmniSearchField(placeholder: "搜索进程名、PID、可执行路径、端口 (如 3000) 或出口 IP…", text: $processQuery)
+                    OmniSearchField(placeholder: OmniL10n.loc("搜索进程名、PID、可执行路径、端口 (如 3000) 或出口 IP…"), text: $processQuery)
 
-                    OmniPillToggle(title: "仅看联网", isOn: $filterNetworkOnly, systemImage: "network")
-                    OmniPillToggle(title: "监听端口", isOn: $filterPortsOnly, systemImage: "door.left.hand.open")
+                    OmniPillToggle(title: OmniL10n.loc("仅看联网"), isOn: $filterNetworkOnly, systemImage: "network")
+                    OmniPillToggle(title: OmniL10n.loc("监听端口"), isOn: $filterPortsOnly, systemImage: "door.left.hand.open")
 
                     Button {
                         if isListPaused {
@@ -761,7 +762,7 @@ struct SystemMonitorView: View {
                         HStack(spacing: 4) {
                             Image(systemName: isListPaused ? "play.fill" : "pause.fill")
                                 .font(.system(size: 10.5))
-                            Text(isListPaused ? "恢复刷新" : "暂停刷新")
+                            Text(isListPaused ? OmniL10n.loc("恢复刷新") : OmniL10n.loc("暂停刷新"))
                                 .font(.system(size: 11.5, weight: .medium))
                         }
                         .padding(.horizontal, 10)
@@ -775,13 +776,13 @@ struct SystemMonitorView: View {
                         .foregroundStyle(isListPaused ? .orange : .primary)
                     }
                     .buttonStyle(.plain)
-                    .help(isListPaused ? "恢复 1.5s 实时刷新列表" : "冻结当前列表便于查找和排序")
+                    .help(isListPaused ? OmniL10n.loc("恢复 1.5s 实时刷新列表") : OmniL10n.loc("冻结当前列表便于查找和排序"))
                 }
 
                 HStack(spacing: 8) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 5) {
-                            Text("排序:")
+                            Text(OmniL10n.loc("排序:"))
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.secondary)
                             ForEach(ProcessSortMode.allCases) { mode in
@@ -790,7 +791,7 @@ struct SystemMonitorView: View {
                                     toggleSort(mode)
                                 } label: {
                                     HStack(spacing: 3) {
-                                        Text(mode.rawValue)
+                                        Text(mode.localizedTitle)
                                         if active {
                                             Image(systemName: sortAscending ? "chevron.up" : "chevron.down")
                                                 .font(.system(size: 8.5, weight: .bold))
@@ -817,7 +818,7 @@ struct SystemMonitorView: View {
                         HStack(spacing: 3) {
                             Image(systemName: sortAscending ? "arrow.up" : "arrow.down")
                                 .font(.system(size: 10, weight: .semibold))
-                            Text(sortAscending ? "升序" : "降序")
+                            Text(sortAscending ? OmniL10n.loc("升序") : OmniL10n.loc("降序"))
                                 .font(.system(size: 11, weight: .medium))
                         }
                         .padding(.horizontal, 8)
@@ -827,7 +828,7 @@ struct SystemMonitorView: View {
                     }
                     .buttonStyle(.plain)
 
-                    Text("共 \(rows.count) 个进程 · 点击表头亦可排序")
+                    Text(OmniL10n.locf("共 %@ 个进程 · 点击表头亦可排序", "\(rows.count)"))
                         .font(.system(size: 10.5))
                         .foregroundStyle(.tertiary)
                         .monospacedDigit()
@@ -840,24 +841,24 @@ struct SystemMonitorView: View {
             if rows.isEmpty {
                 OmniEmptyState(
                     icon: "cpu",
-                    title: "没有匹配的进程",
-                    subtitle: "调整搜索词或取消过滤条件即可恢复显示"
+                    title: OmniL10n.loc("没有匹配的进程"),
+                    subtitle: OmniL10n.loc("调整搜索词或取消过滤条件即可恢复显示")
                 )
             } else {
                 ScrollView(.horizontal, showsIndicators: true) {
                     VStack(spacing: 0) {
                         // Clickable Sortable Column Headers
                         HStack(spacing: 10) {
-                            sortableHeader(title: "进程 / 架构 / PID", mode: .name, alignment: .leading, minWidth: 195)
+                            sortableHeader(title: OmniL10n.loc("进程 / 架构 / PID"), mode: .name, alignment: .leading, minWidth: 195)
                             sortableHeader(title: "CPU", mode: .cpu, alignment: .trailing, width: 56)
                             sortableHeader(title: "GPU", mode: .gpu, alignment: .trailing, width: 52)
-                            sortableHeader(title: "内存", mode: .memory, alignment: .trailing, width: 64)
-                            sortableHeader(title: "磁盘 R / W", mode: .disk, alignment: .trailing, width: 88)
-                            sortableHeader(title: "实时流量 ↓ / ↑", mode: .network, alignment: .trailing, width: 94)
+                            sortableHeader(title: OmniL10n.loc("内存"), mode: .memory, alignment: .trailing, width: 64)
+                            sortableHeader(title: OmniL10n.loc("磁盘 R / W"), mode: .disk, alignment: .trailing, width: 88)
+                            sortableHeader(title: OmniL10n.loc("实时流量 ↓ / ↑"), mode: .network, alignment: .trailing, width: 94)
                                 .padding(.trailing, 6)
-                            sortableHeader(title: "监听端口 / 协议", mode: .ports, alignment: .leading, width: 118)
-                            sortableHeader(title: "活跃出口 IP 与归属地", mode: .connections, alignment: .leading, width: 175)
-                            Text("操作")
+                            sortableHeader(title: OmniL10n.loc("监听端口 / 协议"), mode: .ports, alignment: .leading, width: 118)
+                            sortableHeader(title: OmniL10n.loc("活跃出口 IP 与归属地"), mode: .connections, alignment: .leading, width: 175)
+                            Text(OmniL10n.loc("操作"))
                                 .frame(width: 50, alignment: .trailing)
                         }
                         .font(.system(size: 10.5, weight: .semibold))
@@ -924,12 +925,12 @@ struct SystemMonitorView: View {
             alignment: alignment
         )
         .frame(width: minWidth == nil ? width : nil, alignment: alignment)
-        .help("点击按「\(mode.rawValue)」排序 / 切换升降序")
+        .help(OmniL10n.locf("点击按「%@」排序 / 切换升降序", mode.localizedTitle))
     }
 
     private func ipChip(badge: String, badgeColor: Color, value: String, copyValue: String) -> some View {
         Button {
-            appState.clipboardService.copyPlainText(copyValue, toastMessage: "已复制 \(copyValue)")
+            appState.clipboardService.copyPlainText(copyValue, toastMessage: OmniL10n.locf("已复制 %@", "\(copyValue)"))
         } label: {
             HStack(spacing: 5) {
                 OmniBadge(text: badge, color: badgeColor)
@@ -944,7 +945,7 @@ struct SystemMonitorView: View {
             .background(RoundedRectangle(cornerRadius: 7).fill(OmniPalette.subtleSurface(colorScheme)))
         }
         .buttonStyle(.plain)
-        .help("点击复制 \(copyValue)")
+        .help(OmniL10n.locf("点击复制 %@", "\(copyValue)"))
     }
 
     private func memPill(_ title: String, _ bytes: UInt64, _ color: Color) -> some View {
@@ -1056,12 +1057,14 @@ struct SystemMonitorView: View {
                         Text(remote)
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                             .lineLimit(1)
-                        Text("\(item.primaryRemoteGeo ?? "公网")\(item.connections.count > 1 ? " (共\(item.connections.count)条)" : "")")
+                        let geoBase = item.primaryRemoteGeo.map { OmniL10n.loc($0) } ?? OmniL10n.loc("公网")
+                        let countSuffix = item.connections.count > 1 ? OmniL10n.locf(" (共%@条)", "\(item.connections.count)") : ""
+                        Text("\(geoBase)\(countSuffix)")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     } else {
-                        Text("无活跃外连")
+                        Text(OmniL10n.loc("无活跃外连"))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.quaternary)
                     }
@@ -1071,7 +1074,7 @@ struct SystemMonitorView: View {
                 // Actions
                 HStack(spacing: 4) {
                     if isHovered && item.id != ProcessInfo.processInfo.processIdentifier {
-                        OmniActionButton(title: "结束", role: .destructive, height: 22, action: onKill)
+                        OmniActionButton(title: OmniL10n.loc("结束"), role: .destructive, height: 22, action: onKill)
                     } else {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
@@ -1113,7 +1116,7 @@ private struct ProcessMonitorRow: View {
                     if let t = traffic, (t.downloadBps + t.uploadBps) > 10 {
                         return " · ↓\(SystemMetricsFormatter.formatCompactRate(t.downloadBps))"
                     } else if let t = traffic, t.connectionCount > 0 {
-                        return " · \(t.connectionCount)连接"
+                        return OmniL10n.locf(" · %@连接", "\(t.connectionCount)")
                     }
                     return ""
                 }()
@@ -1131,7 +1134,7 @@ private struct ProcessMonitorRow: View {
                 .monospacedDigit()
 
             if isHovered && process.pid != ProcessInfo.processInfo.processIdentifier {
-                OmniActionButton(title: "结束", role: .destructive, height: 22, action: onKill)
+                OmniActionButton(title: OmniL10n.loc("结束"), role: .destructive, height: 22, action: onKill)
             } else {
                 Image(systemName: "info.circle")
                     .font(.system(size: 11))
@@ -1144,6 +1147,6 @@ private struct ProcessMonitorRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: onInspect)
         .onHover { isHovered = $0 }
-        .help("点击查看进程全维详情（资源、端口、协议、出口 IP）")
+        .help(OmniL10n.loc("点击查看进程全维详情（资源、端口、协议、出口 IP）"))
     }
 }

@@ -23,22 +23,22 @@ public enum WindowSnapAction: String, CaseIterable, Codable, Sendable, Identifia
 
     public var title: String {
         switch self {
-        case .leftHalf: return "左半屏"
-        case .rightHalf: return "右半屏"
-        case .topHalf: return "上半屏"
-        case .bottomHalf: return "下半屏"
-        case .maximize: return "最大化"
-        case .almostMaximize: return "居中大窗 (90%)"
-        case .center: return "居中 (65%)"
-        case .topLeft: return "左上四分屏"
-        case .topRight: return "右上四分屏"
-        case .bottomLeft: return "左下四分屏"
-        case .bottomRight: return "右下四分屏"
-        case .leftThird: return "左三分之一"
-        case .centerThird: return "中三分之一"
-        case .rightThird: return "右三分之一"
-        case .nextDisplay: return "移至下一显示器"
-        case .previousDisplay: return "移至上一显示器"
+        case .leftHalf: return OmniL10n.loc("左半屏")
+        case .rightHalf: return OmniL10n.loc("右半屏")
+        case .topHalf: return OmniL10n.loc("上半屏")
+        case .bottomHalf: return OmniL10n.loc("下半屏")
+        case .maximize: return OmniL10n.loc("最大化")
+        case .almostMaximize: return OmniL10n.loc("居中大窗 (90%)")
+        case .center: return OmniL10n.loc("居中 (65%)")
+        case .topLeft: return OmniL10n.loc("左上四分屏")
+        case .topRight: return OmniL10n.loc("右上四分屏")
+        case .bottomLeft: return OmniL10n.loc("左下四分屏")
+        case .bottomRight: return OmniL10n.loc("右下四分屏")
+        case .leftThird: return OmniL10n.loc("左三分之一")
+        case .centerThird: return OmniL10n.loc("中三分之一")
+        case .rightThird: return OmniL10n.loc("右三分之一")
+        case .nextDisplay: return OmniL10n.loc("移至下一显示器")
+        case .previousDisplay: return OmniL10n.loc("移至上一显示器")
         }
     }
 

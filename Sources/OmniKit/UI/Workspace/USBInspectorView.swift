@@ -13,12 +13,12 @@ struct USBInspectorView: View {
             HStack(spacing: 10) {
                 if let snap = snapshot {
                     if snap.powerAdapter.isConnected {
-                        let wattsLabel = snap.powerAdapter.watts.map { "USB-C PD \($0)W 供电中" } ?? "外接电源已连接"
+                        let wattsLabel = snap.powerAdapter.watts.map { OmniL10n.locf("USB-C PD %@W 供电中", "\($0)") } ?? OmniL10n.loc("外接电源已连接")
                         OmniBadge(text: wattsLabel, color: .green, showDot: true)
                     } else {
-                        OmniBadge(text: "电池供电中", color: .secondary)
+                        OmniBadge(text: OmniL10n.loc("电池供电中"), color: .secondary)
                     }
-                    OmniBadge(text: "USB 设备 \(snap.usbDevices.count) · 雷电 \(snap.thunderboltDevices.count)", color: .cyan)
+                    OmniBadge(text: OmniL10n.locf("USB 设备 %@ · 雷电 %@", "\(snap.usbDevices.count)", "\(snap.thunderboltDevices.count)"), color: .cyan)
                 }
 
                 Spacer()
@@ -42,7 +42,7 @@ struct USBInspectorView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         if !snap.thunderboltDevices.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("Thunderbolt / USB4 总线与高速设备")
+                                Text(OmniL10n.loc("Thunderbolt / USB4 总线与高速设备"))
                                     .font(.system(size: 13.5, weight: .semibold))
                                 ForEach(snap.thunderboltDevices) { dev in
                                     deviceCard(dev)
@@ -51,13 +51,13 @@ struct USBInspectorView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("USB 外设与线缆实际协商速率 (WhatCable 洞察)")
+                            Text(OmniL10n.loc("USB 外设与线缆实际协商速率 (WhatCable 洞察)"))
                                 .font(.system(size: 13.5, weight: .semibold))
                             if snap.usbDevices.isEmpty {
                                 OmniEmptyState(
                                     icon: "cable.connector.slash",
-                                    title: "当前未挂载外部 USB 设备",
-                                    subtitle: "插入移动硬盘、拓展坞、采集卡或手机数据线后点击扫描，即可看清实际跑在 USB 2.0 还是 USB 3.2/USB4"
+                                    title: OmniL10n.loc("当前未挂载外部 USB 设备"),
+                                    subtitle: OmniL10n.loc("插入移动硬盘、拓展坞、采集卡或手机数据线后点击扫描，即可看清实际跑在 USB 2.0 还是 USB 3.2/USB4")
                                 )
                             } else {
                                 ForEach(snap.usbDevices) { dev in
@@ -71,8 +71,8 @@ struct USBInspectorView: View {
             } else {
                 OmniEmptyState(
                     icon: "cable.connector",
-                    title: "点击「重新扫描硬件链路」读取真实协商速率",
-                    subtitle: "一眼揪出降速成 480Mbps USB 2.0 的假高速线材"
+                    title: OmniL10n.loc("点击「重新扫描硬件链路」读取真实协商速率"),
+                    subtitle: OmniL10n.loc("一眼揪出降速成 480Mbps USB 2.0 的假高速线材")
                 )
             }
         }
@@ -100,7 +100,7 @@ struct USBInspectorView: View {
                         Text("·")
                         Text(dev.busType)
                         if let mA = dev.currentMa {
-                            Text("· 电流 \(mA)")
+                            Text(OmniL10n.locf("· 电流 %@", "\(mA)"))
                         }
                     }
                     .font(OmniFont.caption)
@@ -139,10 +139,10 @@ struct PrivacyGuardView: View {
 
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Toggle("开启摄像头 / 麦克风后台占用实时提醒 (OverSight)", isOn: $bindableGuard.isEnabled)
+                Toggle(OmniL10n.loc("开启摄像头 / 麦克风后台占用实时提醒 (OverSight)"), isOn: $bindableGuard.isEnabled)
                     .font(.system(size: 13.5, weight: .semibold))
                 Spacer()
-                OmniActionButton(title: "立即检测", systemImage: "shield.lefthalf.filled", role: .secondary, height: 26) {
+                OmniActionButton(title: OmniL10n.loc("立即检测"), systemImage: "shield.lefthalf.filled", role: .secondary, height: 26) {
                     guardSvc.sampleNow()
                 }
             }
@@ -160,14 +160,18 @@ struct PrivacyGuardView: View {
                                     .font(.title2)
                                     .foregroundStyle(guardSvc.isMicActive ? .orange : .green)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("麦克风状态")
+                                    Text(OmniL10n.loc("麦克风状态"))
                                         .font(.system(size: 13, weight: .semibold))
-                                    Text(guardSvc.isMicActive ? "正在使用（\(guardSvc.activeMicName ?? "音频输入")）" : "空闲，未被任何应用调用")
+                                    Text(
+                                        guardSvc.isMicActive
+                                            ? OmniL10n.locf("正在使用（%@）", "\(guardSvc.activeMicName ?? OmniL10n.loc("音频输入"))")
+                                            : OmniL10n.loc("空闲，未被任何应用调用")
+                                    )
                                         .font(OmniFont.caption)
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                OmniBadge(text: guardSvc.isMicActive ? "占用中" : "安全", color: guardSvc.isMicActive ? .orange : .green, showDot: true)
+                                OmniBadge(text: guardSvc.isMicActive ? OmniL10n.loc("占用中") : OmniL10n.loc("安全"), color: guardSvc.isMicActive ? .orange : .green, showDot: true)
                             }
                         }
 
@@ -177,26 +181,30 @@ struct PrivacyGuardView: View {
                                     .font(.title2)
                                     .foregroundStyle(guardSvc.isCameraActive ? .red : .green)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("摄像头状态")
+                                    Text(OmniL10n.loc("摄像头状态"))
                                         .font(.system(size: 13, weight: .semibold))
-                                    Text(guardSvc.isCameraActive ? "已激活（\(guardSvc.activeCameraName ?? "摄像头")）" : "空闲，未被任何应用开启")
+                                    Text(
+                                        guardSvc.isCameraActive
+                                            ? OmniL10n.locf("已激活（%@）", "\(guardSvc.activeCameraName ?? OmniL10n.loc("摄像头"))")
+                                            : OmniL10n.loc("空闲，未被任何应用开启")
+                                    )
                                         .font(OmniFont.caption)
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                OmniBadge(text: guardSvc.isCameraActive ? "开启中" : "安全", color: guardSvc.isCameraActive ? .red : .green, showDot: true)
+                                OmniBadge(text: guardSvc.isCameraActive ? OmniL10n.loc("开启中") : OmniL10n.loc("安全"), color: guardSvc.isCameraActive ? .red : .green, showDot: true)
                             }
                         }
                     }
 
-                    Text("近期传感器激活日志 (\(guardSvc.events.count))")
+                    Text(OmniL10n.locf("近期传感器激活日志 (%@)", "\(guardSvc.events.count)"))
                         .font(.system(size: 13, weight: .semibold))
 
                     if guardSvc.events.isEmpty {
                         OmniEmptyState(
                             icon: "eye.slash.circle",
-                            title: "暂无摄像头或麦克风异常激活记录",
-                            subtitle: "开启监控后，一旦系统麦克风或摄像头被任意软件唤醒，将在右上角/顶部即时弹窗提醒"
+                            title: OmniL10n.loc("暂无摄像头或麦克风异常激活记录"),
+                            subtitle: OmniL10n.loc("开启监控后，一旦系统麦克风或摄像头被任意软件唤醒，将在右上角/顶部即时弹窗提醒")
                         )
                     } else {
                         let df: DateFormatter = {
@@ -208,8 +216,8 @@ struct PrivacyGuardView: View {
                             ForEach(guardSvc.events) { ev in
                                 OmniCard(padding: 9) {
                                     HStack(spacing: 10) {
-                                        OmniBadge(text: ev.hardwareKind, color: ev.hardwareKind == "摄像头" ? .red : .orange)
-                                        Text(ev.becameActive ? "开始调用：\(ev.deviceName)" : "已释放：\(ev.deviceName)")
+                                        OmniBadge(text: OmniL10n.loc(ev.hardwareKind), color: ev.hardwareKind == "摄像头" ? .red : .orange)
+                                        Text(ev.becameActive ? OmniL10n.locf("开始调用：%@", "\(ev.deviceName)") : OmniL10n.locf("已释放：%@", "\(ev.deviceName)"))
                                             .font(.system(size: 12.5))
                                         Spacer()
                                         Text(df.string(from: ev.timestamp))

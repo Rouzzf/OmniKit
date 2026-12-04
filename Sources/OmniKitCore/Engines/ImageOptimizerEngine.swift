@@ -62,9 +62,9 @@ public enum ImageOptimizerEngine {
 
         public var errorDescription: String? {
             switch self {
-            case .cannotLoadImage: return "无法读取该图片文件"
-            case .cannotCreateDestination: return "无法创建输出文件"
-            case .cannotFinalizeImage: return "图片编码写入失败"
+            case .cannotLoadImage: return OmniL10n.loc("无法读取该图片文件")
+            case .cannotCreateDestination: return OmniL10n.loc("无法创建输出文件")
+            case .cannotFinalizeImage: return OmniL10n.loc("图片编码写入失败")
             }
         }
     }

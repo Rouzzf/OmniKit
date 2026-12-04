@@ -1,0 +1,5 @@
+"NSScreenCaptureUsageDescription" = "OmniKit 需要螢幕錄製權限，以提供區域截圖、桌面貼圖、區域錄影與 OCR 文字辨識功能。";
+"NSMicrophoneUsageDescription" = "OmniKit 區域錄影開啟「麥克風旁白收音」時需要存取麥克風；僅於您主動開始錄影時擷取。";
+"NSAppleEventsUsageDescription" = "OmniKit 需要自動化控制權限，以讀取目前 Finder 視窗路徑並執行右鍵快捷動作。";
+"NSCalendarsFullAccessUsageDescription" = "OmniKit 極簡行事曆需要讀取系統行事曆，以便顯示今日行程與一鍵加入線上會議。";
+"NSCalendarsUsageDescription" = "OmniKit 極簡行事曆需要讀取系統行事曆，以便顯示今日行程與一鍵加入線上會議。";

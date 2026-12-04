@@ -1,0 +1,19 @@
+{
+  "id": "dev-cheatsheet",
+  "name": "Dev Cheatsheet (List Mode)",
+  "version": "1.2.0",
+  "author": "OmniKit Community",
+  "description": "Search Git, Docker, Swift, and Unix commands in an interactive Command Palette list.",
+  "entryScript": "run.py",
+  "interpreter": "/usr/bin/python3",
+  "trigger": "cheat",
+  "keywords": ["cheatsheet", "git", "docker", "swift", "commands", "list"],
+  "sfSymbol": "list.bullet.rectangle.portrait",
+  "outputMode": "list",
+  "argument": {
+    "name": "filter",
+    "placeholder": "Filter keyword (e.g. git, docker, port)",
+    "required": false
+  },
+  "homepage": "https://github.com/Rouzzf/OmniKit"
+}

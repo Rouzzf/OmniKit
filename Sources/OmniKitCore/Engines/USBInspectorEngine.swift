@@ -70,7 +70,7 @@ public enum USBInspectorEngine {
     public static func classifySpeed(_ raw: String) -> (label: String, colorHex: String) {
         let lower = raw.lowercased()
         if lower.contains("80 gb") || lower.contains("40 gb") || lower.contains("20 gb") {
-            return ("USB4 / 雷电高速 (\(raw))", "#10B981")
+            return (OmniL10n.locf("USB4 / 雷电高速 (%@)", "\(raw)"), "#10B981")
         }
         if lower.contains("10 gb") {
             return ("USB 3.2 Gen2 · 10 Gbps", "#06B6D4")
@@ -79,12 +79,12 @@ public enum USBInspectorEngine {
             return ("USB 3.0 · 5 Gbps", "#3B82F6")
         }
         if lower.contains("480 mb") {
-            return ("USB 2.0 · 480 Mbps (仅低速/充电线)", "#F59E0B")
+            return (OmniL10n.loc("USB 2.0 · 480 Mbps (仅低速/充电线)"), "#F59E0B")
         }
         if lower.contains("12 mb") || lower.contains("1.5 mb") {
             return ("USB 1.1 · \(raw)", "#EF4444")
         }
-        return (raw.isEmpty ? "未知速率" : raw, "#64748B")
+        return (raw.isEmpty ? OmniL10n.loc("未知速率") : raw, "#64748B")
     }
 
     public static func parseSystemProfilerJSON(usbData: Data?, thunderboltData: Data?, powerData: Data?) -> HardwareConnectivitySnapshot {
@@ -119,8 +119,8 @@ public enum USBInspectorEngine {
                 ))
                 if let subItems = bus["_items"] as? [[String: Any]] {
                     for dev in subItems {
-                        let dName = (dev["_name"] as? String) ?? "雷电设备"
-                        let dVendor = (dev["vendor_name_key"] as? String) ?? "第三方"
+                        let dName = (dev["_name"] as? String) ?? OmniL10n.loc("雷电设备")
+                        let dVendor = (dev["vendor_name_key"] as? String) ?? OmniL10n.loc("第三方")
                         let dSpeed = (dev["current_speed_key"] as? String) ?? (dev["link_speed_key"] as? String) ?? "40 Gb/s"
                         let dInfo = classifySpeed(dSpeed)
                         tbDevices.append(USBDeviceRecord(
@@ -130,7 +130,7 @@ public enum USBInspectorEngine {
                             speedRaw: dSpeed,
                             speedTierLabel: dInfo.label,
                             speedColorHex: dInfo.colorHex,
-                            busType: "Thunderbolt 外设"
+                            busType: OmniL10n.loc("Thunderbolt 外设")
                         ))
                     }
                 }
@@ -178,7 +178,7 @@ public enum USBInspectorEngine {
 
     private static func collectUSBItems(_ items: [[String: Any]], busName: String, into out: inout [USBDeviceRecord]) {
         for item in items {
-            let name = (item["_name"] as? String) ?? "USB 设备"
+            let name = (item["_name"] as? String) ?? OmniL10n.loc("USB 设备")
             let vendor = (item["manufacturer"] as? String) ?? "—"
             let speed = (item["device_speed"] as? String) ?? ""
             let current = (item["bus_power_used"] as? String) ?? (item["Extra_Current_Required"] as? String)

@@ -32,9 +32,9 @@ public enum ReleaseUpdateError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidEndpoint: return "无效的 GitHub Releases 地址"
-        case .httpFailure(let code): return "GitHub API 返回状态码 \(code)"
-        case .malformedPayload: return "无法解析 GitHub Release 响应数据"
+        case .invalidEndpoint: return OmniL10n.loc("无效的 GitHub Releases 地址")
+        case .httpFailure(let code): return OmniL10n.locf("GitHub API 返回状态码 %@", "\(code)")
+        case .malformedPayload: return OmniL10n.loc("无法解析 GitHub Release 响应数据")
         }
     }
 }

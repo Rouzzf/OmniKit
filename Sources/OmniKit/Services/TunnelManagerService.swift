@@ -10,10 +10,10 @@ enum TunnelRuntimeStatus: Equatable {
 
     var label: String {
         switch self {
-        case .stopped: return "未连接"
-        case .connecting: return "连接中…"
-        case .running: return "运行中"
-        case .error(let msg): return "异常：\(msg)"
+        case .stopped: return OmniL10n.loc("未连接")
+        case .connecting: return OmniL10n.loc("连接中…")
+        case .running: return OmniL10n.loc("运行中")
+        case .error(let msg): return OmniL10n.locf("异常：%@", "\(msg)")
         }
     }
 }
@@ -105,7 +105,7 @@ final class TunnelManagerService {
             let exists = profiles.contains { $0.sshHost.caseInsensitiveCompare(host) == .orderedSame }
             if !exists {
                 profiles.append(TunnelProfile(
-                    name: "SSH 穿透 · \(host)",
+                    name: OmniL10n.locf("SSH 穿透 · %@", "\(host)"),
                     mode: .remoteForward,
                     sshHost: host,
                     sshUser: "",
@@ -138,16 +138,16 @@ final class TunnelManagerService {
         let arguments: [String]
         if profile.mode == .cloudflareQuick {
             guard let cfPath = TunnelEngine.detectCloudflaredPath() else {
-                statusByID[id] = .error("未检测到 cloudflared")
-                appendLog("[\(timestampString())] 未找到 cloudflared，可通过 brew install cloudflared 安装。", for: id)
-                ToastHUDController.shared.show(message: "未安装 cloudflared（请运行 brew install cloudflared）", symbol: "exclamationmark.triangle.fill", accent: .orange)
+                statusByID[id] = .error(OmniL10n.loc("未检测到 cloudflared"))
+                appendLog(OmniL10n.locf("[%@] 未找到 cloudflared，可通过 brew install cloudflared 安装。", "\(timestampString())"), for: id)
+                ToastHUDController.shared.show(message: OmniL10n.loc("未安装 cloudflared（请运行 brew install cloudflared）"), symbol: "exclamationmark.triangle.fill", accent: .orange)
                 return
             }
             executablePath = cfPath
             arguments = profile.buildCloudflaredArguments()
         } else {
             guard !profile.sshHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                statusByID[id] = .error("请填写公网 SSH 主机")
+                statusByID[id] = .error(OmniL10n.loc("请填写公网 SSH 主机"))
                 return
             }
             executablePath = "/usr/bin/ssh"
@@ -157,7 +157,7 @@ final class TunnelManagerService {
         statusByID[id] = .connecting
         cloudflareURLByID.removeValue(forKey: id)
         startedAtByID[id] = Date()
-        appendLog("[\(timestampString())] 启动命令: \(executablePath) \(arguments.joined(separator: " "))", for: id)
+        appendLog(OmniL10n.locf("[%@] 启动命令: %@ %@", "\(timestampString())", "\(executablePath)", "\(arguments.joined(separator: " "))"), for: id)
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executablePath)
@@ -177,7 +177,7 @@ final class TunnelManagerService {
                 if let cfURL = TunnelEngine.extractCloudflareURL(from: str) {
                     self.cloudflareURLByID[id] = cfURL
                     self.statusByID[id] = .running
-                    ToastHUDController.shared.show(message: "Cloudflare 穿透已就绪：\(cfURL)", symbol: "cloud.bolt.fill", accent: .green)
+                    ToastHUDController.shared.show(message: OmniL10n.locf("Cloudflare 穿透已就绪：%@", "\(cfURL)"), symbol: "cloud.bolt.fill", accent: .green)
                 }
             }
         }
@@ -212,12 +212,12 @@ final class TunnelManagerService {
                 self.bag.processes.removeValue(forKey: id)
                 if self.manuallyStopped.contains(id) {
                     self.statusByID[id] = .stopped
-                    self.appendLog("[\(self.timestampString())] 隧道已手动停止", for: id)
+                    self.appendLog(OmniL10n.locf("[%@] 隧道已手动停止", "\(self.timestampString())"), for: id)
                 } else {
-                    self.statusByID[id] = .error("退出码 \(code)")
-                    self.appendLog("[\(self.timestampString())] 连接已断开（退出码 \(code)）", for: id)
+                    self.statusByID[id] = .error(OmniL10n.locf("退出码 %@", "\(code)"))
+                    self.appendLog(OmniL10n.locf("[%@] 连接已断开（退出码 %@）", "\(self.timestampString())", "\(code)"), for: id)
                     if let currentProfile = self.profiles.first(where: { $0.id == id }), currentProfile.autoReconnect {
-                        self.appendLog("[\(self.timestampString())] 将在 3 秒后自动重连…", for: id)
+                        self.appendLog(OmniL10n.locf("[%@] 将在 3 秒后自动重连…", "\(self.timestampString())"), for: id)
                         self.bag.reconnectTasks[id] = Task { @MainActor [weak self] in
                             try? await Task.sleep(for: .seconds(3))
                             guard !Task.isCancelled else { return }
@@ -239,7 +239,7 @@ final class TunnelManagerService {
                     if case .connecting = self.status(for: id) {
                         self.statusByID[id] = .running
                         let endpointDesc = profile.publicAccessURL ?? profile.commandPreview
-                        self.appendLog("[\(self.timestampString())] 隧道通道已建立：\(endpointDesc)", for: id)
+                        self.appendLog(OmniL10n.locf("[%@] 隧道通道已建立：%@", "\(self.timestampString())", "\(endpointDesc)"), for: id)
                     }
                 }
             }
@@ -247,7 +247,7 @@ final class TunnelManagerService {
             stdoutPipe.fileHandleForReading.readabilityHandler = nil
             stderrPipe.fileHandleForReading.readabilityHandler = nil
             statusByID[id] = .error(error.localizedDescription)
-            appendLog("[\(timestampString())] 启动失败: \(error.localizedDescription)", for: id)
+            appendLog(OmniL10n.locf("[%@] 启动失败: %@", "\(timestampString())", "\(error.localizedDescription)"), for: id)
         }
     }
 

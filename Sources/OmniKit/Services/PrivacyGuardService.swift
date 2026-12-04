@@ -2,6 +2,7 @@ import CoreAudio
 import CoreMediaIO
 import Foundation
 import Observation
+import OmniKitCore
 
 struct PrivacyGuardEvent: Identifiable, Sendable {
     let id = UUID()
@@ -62,19 +63,19 @@ final class PrivacyGuardService {
 
         if !suppressNotifications {
             if mic.active && !isMicActive {
-                let dev = mic.name ?? "默认麦克风"
-                events.insert(PrivacyGuardEvent(hardwareKind: "麦克风", deviceName: dev, becameActive: true), at: 0)
-                ToastHUDController.shared.show(message: "隐私提醒：麦克风正在被调用（\(dev)）", symbol: "mic.fill", accent: .orange)
+                let dev = mic.name ?? OmniL10n.loc("默认麦克风")
+                events.insert(PrivacyGuardEvent(hardwareKind: OmniL10n.loc("麦克风"), deviceName: dev, becameActive: true), at: 0)
+                ToastHUDController.shared.show(message: OmniL10n.locf("隐私提醒：麦克风正在被调用（%@）", "\(dev)"), symbol: "mic.fill", accent: .orange)
             } else if !mic.active && isMicActive {
-                events.insert(PrivacyGuardEvent(hardwareKind: "麦克风", deviceName: activeMicName ?? "麦克风", becameActive: false), at: 0)
+                events.insert(PrivacyGuardEvent(hardwareKind: OmniL10n.loc("麦克风"), deviceName: activeMicName ?? OmniL10n.loc("麦克风"), becameActive: false), at: 0)
             }
 
             if cam.active && !isCameraActive {
-                let dev = cam.name ?? "内置摄像头"
-                events.insert(PrivacyGuardEvent(hardwareKind: "摄像头", deviceName: dev, becameActive: true), at: 0)
-                ToastHUDController.shared.show(message: "隐私提醒：摄像头已开启（\(dev)）", symbol: "video.fill", accent: .red)
+                let dev = cam.name ?? OmniL10n.loc("内置摄像头")
+                events.insert(PrivacyGuardEvent(hardwareKind: OmniL10n.loc("摄像头"), deviceName: dev, becameActive: true), at: 0)
+                ToastHUDController.shared.show(message: OmniL10n.locf("隐私提醒：摄像头已开启（%@）", "\(dev)"), symbol: "video.fill", accent: .red)
             } else if !cam.active && isCameraActive {
-                events.insert(PrivacyGuardEvent(hardwareKind: "摄像头", deviceName: activeCameraName ?? "摄像头", becameActive: false), at: 0)
+                events.insert(PrivacyGuardEvent(hardwareKind: OmniL10n.loc("摄像头"), deviceName: activeCameraName ?? OmniL10n.loc("摄像头"), becameActive: false), at: 0)
             }
         }
 

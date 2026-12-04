@@ -79,10 +79,10 @@ final class MeetingReminderService {
         if let next = upcoming {
             let delta = next.startDate.timeIntervalSince(now)
             if delta <= 0 && next.endDate > now {
-                menuBarShortLabel = "开会中"
+                menuBarShortLabel = OmniL10n.loc("开会中")
             } else if delta > 0 && delta <= 3600 {
                 let mins = max(1, Int(ceil(delta / 60.0)))
-                menuBarShortLabel = "\(mins)m 会议"
+                menuBarShortLabel = OmniL10n.locf("%@m 会议", "\(mins)")
             } else {
                 menuBarShortLabel = nil
             }
@@ -216,7 +216,7 @@ private struct MeetingReminderCardView: View {
                     }
                 }
                 Spacer(minLength: 8)
-                OmniActionButton(title: "一键入会", systemImage: "video.fill", role: .primary, height: 28, action: onJoin)
+                OmniActionButton(title: OmniL10n.loc("一键入会"), systemImage: "video.fill", role: .primary, height: 28, action: onJoin)
             }
         }
         .padding(12)

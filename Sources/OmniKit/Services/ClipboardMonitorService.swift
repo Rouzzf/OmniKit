@@ -115,11 +115,11 @@ final class ClipboardMonitorService {
                 Self.sendPasteKeystroke()
             }
         } else {
-            ToastHUDController.shared.show(message: "已复制到剪贴板", symbol: "doc.on.clipboard.fill", accent: .green)
+            ToastHUDController.shared.show(message: OmniL10n.loc("已复制到剪贴板"), symbol: "doc.on.clipboard.fill", accent: .green)
         }
     }
 
-    func copyPlainText(_ text: String, toastMessage: String = "已复制") {
+    func copyPlainText(_ text: String, toastMessage: String = OmniL10n.loc("已复制")) {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(text, forType: .string)
@@ -141,7 +141,7 @@ final class ClipboardMonitorService {
                 Self.sendPasteKeystroke()
             }
         } else {
-            ToastHUDController.shared.show(message: "已复制结果", symbol: "doc.on.clipboard.fill", accent: .green)
+            ToastHUDController.shared.show(message: OmniL10n.loc("已复制结果"), symbol: "doc.on.clipboard.fill", accent: .green)
         }
     }
 

@@ -100,10 +100,10 @@ final class MenuBarController: NSObject {
 
         if isMenuBarCollapsed {
             collapseSpacerItem?.length = 10_000
-            collapseToggleItem?.button?.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "展开菜单栏图标")
+            collapseToggleItem?.button?.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: OmniL10n.loc("展开菜单栏图标"))
         } else {
             collapseSpacerItem?.length = 14
-            collapseToggleItem?.button?.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "收纳菜单栏图标")
+            collapseToggleItem?.button?.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: OmniL10n.loc("收纳菜单栏图标"))
             let delay = appState.menuBarAutoRehideSeconds
             if delay > 0 {
                 autoRehideTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(delay), repeats: false) { [weak self] _ in
@@ -231,9 +231,7 @@ final class MenuBarController: NSObject {
         if appState.screenRecorderService.isRecording {
             menu.addItem(.separator())
             let stopRecItem = NSMenuItem(
-                title: OmniL10n.tr("停止录屏并导出 (\(SystemMetricsFormatter.formatCountdown(appState.screenRecorderService.elapsedSeconds)))",
-                                   "Stop Recording (\(SystemMetricsFormatter.formatCountdown(appState.screenRecorderService.elapsedSeconds)))",
-                                   lang: lang),
+                title: OmniL10n.locf("停止录屏并导出 (%@)", lang: lang, "\(SystemMetricsFormatter.formatCountdown(appState.screenRecorderService.elapsedSeconds))"),
                 action: #selector(stopRecordingAction),
                 keyEquivalent: ""
             )
@@ -261,7 +259,7 @@ final class MenuBarController: NSObject {
         if appState.isEnabled(.tunnelManager) {
             let tunnelCount = appState.tunnelService.activeTunnelCount
             let tunnelTitle = tunnelCount > 0
-                ? OmniL10n.tr("内网穿透 (已连接 \(tunnelCount) 条)", "SSH Tunnels (\(tunnelCount) active)", lang: lang)
+                ? OmniL10n.locf("内网穿透 (已连接 %@ 条)", lang: lang, "\(tunnelCount)")
                 : "\(OmniL10n.tr("内网穿透", "SSH Tunnels", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .tunnelManager)))"
             let tunnelItem = NSMenuItem(title: tunnelTitle, action: #selector(openTunnelAction), keyEquivalent: "")
             tunnelItem.target = self
@@ -328,7 +326,7 @@ final class MenuBarController: NSObject {
 
         if appState.isEnabled(.focusTimer) {
             let focusTitle = appState.focusTimerService.isRunning
-                ? OmniL10n.tr("番茄专注 (进行中 \(appState.focusTimerService.menuBarLabel))", "Focus Timer (\(appState.focusTimerService.menuBarLabel))", lang: lang)
+                ? OmniL10n.locf("番茄专注 (进行中 %@)", lang: lang, "\(appState.focusTimerService.menuBarLabel)")
                 : "\(OmniL10n.tr("番茄专注", "Focus Timer", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .focusTimer)))"
             let focusItem = NSMenuItem(title: focusTitle, action: #selector(openFocusAction), keyEquivalent: "")
             focusItem.target = self

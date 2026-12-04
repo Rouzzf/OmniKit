@@ -377,7 +377,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                 NSBezierPath(ovalIn: handleRect).stroke()
             }
 
-            drawSizeBadge(for: sel, hintSuffix: activeTool == .none ? " · 双击复制" : nil)
+            drawSizeBadge(for: sel, hintSuffix: activeTool == .none ? OmniL10n.loc(" · 双击复制") : nil)
         } else if let winRect = hoveredWindowRect {
             let fullPath = NSBezierPath(rect: bounds)
             let holePath = NSBezierPath(rect: winRect)
@@ -389,7 +389,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             border.lineWidth = 2.0
             border.stroke()
 
-            drawSizeBadge(for: winRect, hintSuffix: " · 单击截取窗口 / 拖拽框选")
+            drawSizeBadge(for: winRect, hintSuffix: OmniL10n.loc(" · 单击截取窗口 / 拖拽框选"))
         } else {
             NSBezierPath(rect: bounds).fill()
             drawPromptBanner()
@@ -444,8 +444,8 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
 
     private func drawPromptBanner() {
         let text = mode == .ocrOnly
-            ? "拖拽框选或单击窗口识别文字 · 按 ESC 取消"
-            : "拖拽框选区域或单击高亮窗口 · 按 C 取色 · ESC 取消"
+            ? OmniL10n.loc("拖拽框选或单击窗口识别文字 · 按 ESC 取消")
+            : OmniL10n.loc("拖拽框选区域或单击高亮窗口 · 按 C 取色 · ESC 取消")
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 13.5, weight: .medium),
             .foregroundColor: NSColor.white
@@ -724,7 +724,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                     selectionRect = nil
                 }
             }
-            if mode == .ocrOnly, let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
+            if (mode == .ocrOnly || mode == .ocrToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
                 dragMode = .none
                 commitOCR()
                 return
@@ -734,7 +734,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                 return
             }
         case .movingSelection, .resizing:
-            if mode == .ocrOnly, let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
+            if (mode == .ocrOnly || mode == .ocrToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
                 dragMode = .none
                 commitOCR()
                 return
@@ -815,7 +815,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
 
         let fieldWidth = max(140, min(320, (normalizedSelection?.maxX ?? bounds.width) - point.x - 10))
         let tf = NSTextField(frame: NSRect(x: point.x - 4, y: point.y - 12, width: fieldWidth, height: 30))
-        tf.placeholderString = "输入文字，按 ↩ 完成"
+        tf.placeholderString = OmniL10n.loc("输入文字，按 ↩ 完成")
         tf.font = NSFont.systemFont(ofSize: 18, weight: .bold)
         tf.textColor = activeColor
         tf.isBordered = false
@@ -1150,21 +1150,21 @@ private struct ScreenshotToolbarView: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            toolButton(.rectangle, icon: "rectangle", help: "矩形框")
-            toolButton(.ellipse, icon: "circle", help: "椭圆")
-            toolButton(.arrow, icon: "arrow.up.right", help: "箭头")
-            toolButton(.pen, icon: "pencil.tip", help: "画笔")
-            toolButton(.highlighter, icon: "highlighter", help: "荧光笔")
-            toolButton(.stepStamp, icon: "1.circle.fill", help: "序号标注 ①②③")
-            toolButton(.mosaic, icon: "checkerboard.rectangle", help: "像素马赛克")
-            toolButton(.text, icon: "textformat", help: "画布文字标注")
+            toolButton(.rectangle, icon: "rectangle", help: OmniL10n.loc("矩形框"))
+            toolButton(.ellipse, icon: "circle", help: OmniL10n.loc("椭圆"))
+            toolButton(.arrow, icon: "arrow.up.right", help: OmniL10n.loc("箭头"))
+            toolButton(.pen, icon: "pencil.tip", help: OmniL10n.loc("画笔"))
+            toolButton(.highlighter, icon: "highlighter", help: OmniL10n.loc("荧光笔"))
+            toolButton(.stepStamp, icon: "1.circle.fill", help: OmniL10n.loc("序号标注 ①②③"))
+            toolButton(.mosaic, icon: "checkerboard.rectangle", help: OmniL10n.loc("像素马赛克"))
+            toolButton(.text, icon: "textformat", help: OmniL10n.loc("画布文字标注"))
 
             Divider().frame(height: 18)
 
             HStack(spacing: 3) {
-                widthButton(2.0, size: 5, help: "细线")
-                widthButton(3.5, size: 8, help: "中线")
-                widthButton(6.0, size: 11, help: "粗线")
+                widthButton(2.0, size: 5, help: OmniL10n.loc("细线"))
+                widthButton(3.5, size: 8, help: OmniL10n.loc("中线"))
+                widthButton(6.0, size: 11, help: OmniL10n.loc("粗线"))
             }
 
             HStack(spacing: 4) {
@@ -1196,14 +1196,14 @@ private struct ScreenshotToolbarView: View {
             }
             .buttonStyle(.plain)
             .disabled(!state.canUndo)
-            .help("撤销 (⌘Z)")
+            .help(OmniL10n.loc("撤销 (⌘Z)"))
 
             Divider().frame(height: 18)
 
-            actionButton("贴图", icon: "pin.fill", tint: .orange) { state.onPin?() }
+            actionButton(OmniL10n.loc("贴图"), icon: "pin.fill", tint: .orange) { state.onPin?() }
             actionButton("OCR", icon: "text.viewfinder", tint: .blue) { state.onOCR?() }
-            actionButton("翻译", icon: "character.book.closed.fill", tint: .indigo) { state.onTranslate?() }
-            actionButton("保存", icon: "square.and.arrow.down", tint: .secondary) { state.onSave?() }
+            actionButton(OmniL10n.loc("翻译"), icon: "character.book.closed.fill", tint: .indigo) { state.onTranslate?() }
+            actionButton(OmniL10n.loc("保存"), icon: "square.and.arrow.down", tint: .secondary) { state.onSave?() }
 
             Button {
                 state.onCancel?()
@@ -1214,12 +1214,12 @@ private struct ScreenshotToolbarView: View {
                     .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.08)))
             }
             .buttonStyle(.plain)
-            .help("取消 (ESC)")
+            .help(OmniL10n.loc("取消 (ESC)"))
 
             Button {
                 state.onCopy?()
             } label: {
-                Label("复制", systemImage: "checkmark")
+                Label(OmniL10n.loc("复制"), systemImage: "checkmark")
                     .font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -1227,7 +1227,7 @@ private struct ScreenshotToolbarView: View {
                     .foregroundStyle(.white)
             }
             .buttonStyle(.plain)
-            .help("复制截图 (↩)")
+            .help(OmniL10n.loc("复制截图 (↩)"))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)

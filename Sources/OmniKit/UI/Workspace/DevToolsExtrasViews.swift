@@ -27,28 +27,28 @@ struct NumberBaseToolPane: View {
                         options: [(2, "BIN (2)"), (8, "OCT (8)"), (10, "DEC (10)"), (16, "HEX (16)")],
                         selection: $base
                     )
-                    OmniTextField(placeholder: "输入数值（如 255、0xFF、11111111）…", text: $input)
+                    OmniTextField(placeholder: OmniL10n.loc("输入数值（如 255、0xFF、11111111）…"), text: $input)
                 }
             }
 
             if let res = result {
                 OmniCard {
                     VStack(alignment: .leading, spacing: 12) {
-                        baseRow("十进制 (DEC)", res.decimal)
+                        baseRow(OmniL10n.loc("十进制 (DEC)"), res.decimal)
                         Divider().opacity(0.45)
-                        baseRow("十六进制 (HEX)", res.hex)
+                        baseRow(OmniL10n.loc("十六进制 (HEX)"), res.hex)
                         Divider().opacity(0.45)
-                        baseRow("二进制 (BIN)", res.binary)
+                        baseRow(OmniL10n.loc("二进制 (BIN)"), res.binary)
                         Divider().opacity(0.45)
-                        baseRow("八进制 (OCT)", res.octal)
+                        baseRow(OmniL10n.loc("八进制 (OCT)"), res.octal)
                         Divider().opacity(0.45)
-                        baseRow("ASCII 字符", res.asciiPreview)
+                        baseRow(OmniL10n.loc("ASCII 字符"), res.asciiPreview)
                     }
                 }
             } else if !input.trimmingCharacters(in: .whitespaces).isEmpty {
-                OmniBadge(text: "输入数值与所选进制不匹配", color: .red)
+                OmniBadge(text: OmniL10n.loc("输入数值与所选进制不匹配"), color: .red)
             } else {
-                OmniEmptyState(icon: "number", title: "输入任意整数实时转换", subtitle: "支持 2 / 8 / 10 / 16 进制互转及 ASCII 码查看")
+                OmniEmptyState(icon: "number", title: OmniL10n.loc("输入任意整数实时转换"), subtitle: OmniL10n.loc("支持 2 / 8 / 10 / 16 进制互转及 ASCII 码查看"))
             }
         }
     }
@@ -64,7 +64,7 @@ struct NumberBaseToolPane: View {
                 .textSelection(.enabled)
             Spacer()
             if value != "—" {
-                CopyActionButton(title: "复制", valueToCopy: value)
+                CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: value)
             }
         }
     }
@@ -100,7 +100,7 @@ struct FormatConvertToolPane: View {
                 )
                 .onChange(of: targetFormat) { _, _ in convert() }
 
-                OmniActionButton(title: "立即转换", role: .primary) { convert() }
+                OmniActionButton(title: OmniL10n.loc("立即转换"), role: .primary) { convert() }
                 Spacer()
             }
 
@@ -109,9 +109,9 @@ struct FormatConvertToolPane: View {
             }
 
             HStack(spacing: 12) {
-                OmniCodeEditor(title: "输入 \(sourceFormat.rawValue)", text: $input, language: syntaxLang(for: sourceFormat))
+                OmniCodeEditor(title: OmniL10n.locf("输入 %@", "\(sourceFormat.rawValue)"), text: $input, language: syntaxLang(for: sourceFormat))
                     .onChange(of: input) { _, _ in convert() }
-                OmniCodeViewer(title: "输出 \(targetFormat.rawValue)", text: output, language: syntaxLang(for: targetFormat))
+                OmniCodeViewer(title: OmniL10n.locf("输出 %@", "\(targetFormat.rawValue)"), text: output, language: syntaxLang(for: targetFormat))
             }
             .frame(minHeight: 340, maxHeight: .infinity)
         }
@@ -158,7 +158,7 @@ struct QRCodeToolPane: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 12) {
-                OmniCodeEditor(title: "输入生成二维码的文本或 URL", text: $input)
+                OmniCodeEditor(title: OmniL10n.loc("输入生成二维码的文本或 URL"), text: $input)
                     .frame(height: 220)
 
                 OmniCard(padding: 14) {
@@ -166,10 +166,10 @@ struct QRCodeToolPane: View {
                         Image(systemName: "qrcode.viewfinder")
                             .font(.system(size: 24))
                             .foregroundStyle(isDropTargeted ? .blue : .secondary)
-                        Text("拖拽包含二维码的图片到此处离线识别，或点击选择")
+                        Text(OmniL10n.loc("拖拽包含二维码的图片到此处离线识别，或点击选择"))
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
-                        OmniActionButton(title: "选择二维码图片…", systemImage: "photo", role: .secondary, height: 26) {
+                        OmniActionButton(title: OmniL10n.loc("选择二维码图片…"), systemImage: "photo", role: .secondary, height: 26) {
                             pickImageForQRDecode()
                         }
 
@@ -181,7 +181,7 @@ struct QRCodeToolPane: View {
                                         .font(.system(size: 12, design: .monospaced))
                                         .textSelection(.enabled)
                                     Spacer()
-                                    CopyActionButton(title: "复制", valueToCopy: text)
+                                    CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: text)
                                 }
                             }
                         }
@@ -207,7 +207,7 @@ struct QRCodeToolPane: View {
                                         }.value
                                         decodedResults = res
                                         if res.isEmpty {
-                                            ToastHUDController.shared.show(message: "未识别到二维码", symbol: "qrcode.viewfinder", accent: .orange)
+                                            ToastHUDController.shared.show(message: OmniL10n.loc("未识别到二维码"), symbol: "qrcode.viewfinder", accent: .orange)
                                         }
                                     }
                                 }
@@ -229,16 +229,16 @@ struct QRCodeToolPane: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10))
 
                         HStack(spacing: 10) {
-                            OmniActionButton(title: "复制图片", systemImage: "doc.on.doc", role: .primary) {
+                            OmniActionButton(title: OmniL10n.loc("复制图片"), systemImage: "doc.on.doc", role: .primary) {
                                 let rep = NSBitmapImageRep(cgImage: qrCGImage)
                                 if let png = rep.representation(using: .png, properties: [:]) {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setData(png, forType: .png)
-                                    ToastHUDController.shared.show(message: "已复制二维码图片", symbol: "qrcode", accent: .green)
+                                    ToastHUDController.shared.show(message: OmniL10n.loc("已复制二维码图片"), symbol: "qrcode", accent: .green)
                                 }
                             }
 
-                            OmniActionButton(title: "保存 PNG", systemImage: "square.and.arrow.down", role: .secondary) {
+                            OmniActionButton(title: OmniL10n.loc("保存 PNG"), systemImage: "square.and.arrow.down", role: .secondary) {
                                 saveQRCode(qrCGImage)
                             }
                         }
@@ -247,7 +247,7 @@ struct QRCodeToolPane: View {
                             Image(systemName: "qrcode")
                                 .font(.system(size: 46))
                                 .foregroundStyle(.tertiary)
-                            Text("在左侧输入内容生成二维码")
+                            Text(OmniL10n.loc("在左侧输入内容生成二维码"))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.secondary)
                         }
@@ -280,7 +280,7 @@ struct QRCodeToolPane: View {
                 }.value
                 decodedResults = res
                 if res.isEmpty {
-                    ToastHUDController.shared.show(message: "未识别到二维码", symbol: "qrcode.viewfinder", accent: .orange)
+                    ToastHUDController.shared.show(message: OmniL10n.loc("未识别到二维码"), symbol: "qrcode.viewfinder", accent: .orange)
                 }
             }
         }
@@ -295,10 +295,10 @@ struct QRCodeToolPane: View {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try png.write(to: url, options: .atomic)
-                ToastHUDController.shared.show(message: "已保存二维码", symbol: "square.and.arrow.down", accent: .green)
+                ToastHUDController.shared.show(message: OmniL10n.loc("已保存二维码"), symbol: "square.and.arrow.down", accent: .green)
             } catch {
                 ToastHUDController.shared.show(
-                    message: "保存失败：\(error.localizedDescription)",
+                    message: OmniL10n.locf("保存失败：%@", "\(error.localizedDescription)"),
                     symbol: "exclamationmark.triangle.fill",
                     accent: .red
                 )
@@ -326,7 +326,7 @@ struct ColorLabToolPane: View {
                             .frame(width: 30, height: 30)
                             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.15)))
                     }
-                    OmniTextField(placeholder: "输入 HEX 色值（如 #3B82F6 或 #F60）", text: $hexInput)
+                    OmniTextField(placeholder: OmniL10n.loc("输入 HEX 色值（如 #3B82F6 或 #F60）"), text: $hexInput)
                 }
             }
 
@@ -338,15 +338,15 @@ struct ColorLabToolPane: View {
                             CopyActionButton(title: info.rgb, valueToCopy: info.rgb)
                             CopyActionButton(title: info.hsl, valueToCopy: info.hsl)
                             CopyActionButton(title: "SwiftUI", valueToCopy: info.swiftUI)
-                            CopyActionButton(title: "CSS 变量", valueToCopy: info.cssVar)
+                            CopyActionButton(title: OmniL10n.loc("CSS 变量"), valueToCopy: info.cssVar)
                         }
 
                         Divider().opacity(0.45)
 
                         HStack(spacing: 16) {
-                            Text(String(format: "白底对比度 %.2f:1 (%@)", info.contrastWhite, info.contrastWhite >= 4.5 ? "WCAG AA 通过" : "对比度偏低"))
+                            Text(String(format: OmniL10n.loc("白底对比度 %.2f:1 (%@)"), info.contrastWhite, info.contrastWhite >= 4.5 ? OmniL10n.loc("WCAG AA 通过") : OmniL10n.loc("对比度偏低")))
                                 .foregroundStyle(info.contrastWhite >= 4.5 ? .green : .orange)
-                            Text(String(format: "黑底对比度 %.2f:1 (%@)", info.contrastBlack, info.contrastBlack >= 4.5 ? "WCAG AA 通过" : "对比度偏低"))
+                            Text(String(format: OmniL10n.loc("黑底对比度 %.2f:1 (%@)"), info.contrastBlack, info.contrastBlack >= 4.5 ? OmniL10n.loc("WCAG AA 通过") : OmniL10n.loc("对比度偏低")))
                                 .foregroundStyle(info.contrastBlack >= 4.5 ? .green : .orange)
                         }
                         .font(.system(size: 12, weight: .medium))
@@ -356,14 +356,14 @@ struct ColorLabToolPane: View {
 
                 OmniCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Tailwind 风格明暗色阶（点击色块复制 HEX）")
+                        Text(OmniL10n.loc("Tailwind 风格明暗色阶（点击色块复制 HEX）"))
                             .font(.system(size: 13, weight: .semibold))
                         HStack(spacing: 6) {
                             ForEach(info.scales) { step in
                                 Button {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(step.hex, forType: .string)
-                                    ToastHUDController.shared.show(message: "已复制 \(step.weight): \(step.hex)", symbol: "paintpalette.fill", accent: Color(hex: step.hex))
+                                    ToastHUDController.shared.show(message: OmniL10n.locf("已复制 %@: %@", "\(step.weight)", "\(step.hex)"), symbol: "paintpalette.fill", accent: Color(hex: step.hex))
                                 } label: {
                                     VStack(spacing: 5) {
                                         RoundedRectangle(cornerRadius: 8)
@@ -384,7 +384,7 @@ struct ColorLabToolPane: View {
                     }
                 }
             } else {
-                OmniBadge(text: "请输入合法的 3/6 位十六进制色值", color: .red)
+                OmniBadge(text: OmniL10n.loc("请输入合法的 3/6 位十六进制色值"), color: .red)
             }
         }
     }
@@ -403,22 +403,22 @@ struct TextInspectorToolPane: View {
         VStack(alignment: .leading, spacing: 12) {
             OmniCard(padding: 12) {
                 HStack(spacing: 16) {
-                    statItem("总字符", "\(stats.totalChars)")
-                    statItem("非空白", "\(stats.nonWhitespaceChars)")
-                    statItem("词数", "\(stats.words)")
-                    statItem("中文字符", "\(stats.cjkChars)")
-                    statItem("行数", "\(stats.lines)")
-                    statItem("UTF-8 字节", "\(stats.utf8Bytes) B")
+                    statItem(OmniL10n.loc("总字符"), "\(stats.totalChars)")
+                    statItem(OmniL10n.loc("非空白"), "\(stats.nonWhitespaceChars)")
+                    statItem(OmniL10n.loc("词数"), "\(stats.words)")
+                    statItem(OmniL10n.loc("中文字符"), "\(stats.cjkChars)")
+                    statItem(OmniL10n.loc("行数"), "\(stats.lines)")
+                    statItem(OmniL10n.loc("UTF-8 字节"), "\(stats.utf8Bytes) B")
                     Spacer()
                 }
             }
 
-            OmniCodeEditor(title: "文本内容", text: $text)
+            OmniCodeEditor(title: OmniL10n.loc("文本内容"), text: $text)
                 .frame(minHeight: 180, maxHeight: .infinity)
 
             OmniCard(padding: 12) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("命名风格转换")
+                    Text(OmniL10n.loc("命名风格转换"))
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 115, maximum: 145), spacing: 8)], spacing: 8) {
@@ -431,24 +431,24 @@ struct TextInspectorToolPane: View {
 
                     Divider().opacity(0.45)
 
-                    Text("行处理工具")
+                    Text(OmniL10n.loc("行处理工具"))
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                     HStack(spacing: 8) {
-                        OmniActionButton(title: "行去重", role: .secondary, height: 26) {
+                        OmniActionButton(title: OmniL10n.loc("行去重"), role: .secondary, height: 26) {
                             text = DevToolsExtrasEngine.deduplicateLines(text)
                         }
-                        OmniActionButton(title: "A → Z 排序", role: .secondary, height: 26) {
+                        OmniActionButton(title: OmniL10n.loc("A → Z 排序"), role: .secondary, height: 26) {
                             text = DevToolsExtrasEngine.sortLines(text, ascending: true)
                         }
-                        OmniActionButton(title: "Z → A 排序", role: .secondary, height: 26) {
+                        OmniActionButton(title: OmniL10n.loc("Z → A 排序"), role: .secondary, height: 26) {
                             text = DevToolsExtrasEngine.sortLines(text, ascending: false)
                         }
-                        OmniActionButton(title: "去除空行", role: .secondary, height: 26) {
+                        OmniActionButton(title: OmniL10n.loc("去除空行"), role: .secondary, height: 26) {
                             text = DevToolsExtrasEngine.removeEmptyLines(text)
                         }
                         Spacer()
-                        CopyActionButton(title: "复制全文", valueToCopy: text)
+                        CopyActionButton(title: OmniL10n.loc("复制全文"), valueToCopy: text)
                     }
                 }
             }
@@ -484,16 +484,16 @@ struct SubnetToolPane: View {
             OmniCard(padding: 13) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 10) {
-                        Text("CIDR / IPv4 网段")
+                        Text(OmniL10n.loc("CIDR / IPv4 网段"))
                             .font(.system(size: 12.5, weight: .semibold))
-                        OmniTextField(placeholder: "例如 192.168.1.10/24 或 10.0.0.1 255.255.252.0", text: $input)
+                        OmniTextField(placeholder: OmniL10n.loc("例如 192.168.1.10/24 或 10.0.0.1 255.255.252.0"), text: $input)
                             .onChange(of: input) { _, v in
                                 result = DevToolsExtrasEngine.calculateIPv4Subnet(v)
                             }
                     }
 
                     HStack(spacing: 6) {
-                        Text("常用前缀：")
+                        Text(OmniL10n.loc("常用前缀："))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                         ForEach(["192.168.1.0/24", "10.0.0.0/16", "172.16.0.0/28", "10.10.1.0/30", "192.168.1.1/32"], id: \.self) { sample in
@@ -508,26 +508,26 @@ struct SubnetToolPane: View {
 
             if let info = result {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    kvCard("标准 CIDR", info.cidr)
-                    kvCard("网络地址 (Network)", info.networkAddress)
-                    kvCard("子网掩码 (Netmask)", info.netmask)
-                    kvCard("广播地址 (Broadcast)", info.broadcastAddress)
-                    kvCard("可用首主机 (First)", info.firstHost)
-                    kvCard("可用末主机 (Last)", info.lastHost)
-                    kvCard("通配掩码 (Wildcard)", info.wildcardMask)
-                    kvCard("地址总数 / 可用主机", "\(info.totalAddresses) / \(info.usableHosts)")
+                    kvCard(OmniL10n.loc("标准 CIDR"), info.cidr)
+                    kvCard(OmniL10n.loc("网络地址 (Network)"), info.networkAddress)
+                    kvCard(OmniL10n.loc("子网掩码 (Netmask)"), info.netmask)
+                    kvCard(OmniL10n.loc("广播地址 (Broadcast)"), info.broadcastAddress)
+                    kvCard(OmniL10n.loc("可用首主机 (First)"), info.firstHost)
+                    kvCard(OmniL10n.loc("可用末主机 (Last)"), info.lastHost)
+                    kvCard(OmniL10n.loc("通配掩码 (Wildcard)"), info.wildcardMask)
+                    kvCard(OmniL10n.loc("地址总数 / 可用主机"), "\(info.totalAddresses) / \(info.usableHosts)")
                 }
 
                 OmniCard(padding: 13) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
                             OmniBadge(text: info.ipClass, color: .blue)
-                            OmniBadge(text: info.isPrivate ? "私网/保留地址 (RFC1918)" : "公网可路由地址", color: info.isPrivate ? .green : .orange)
+                            OmniBadge(text: info.isPrivate ? OmniL10n.loc("私网/保留地址 (RFC1918)") : OmniL10n.loc("公网可路由地址"), color: info.isPrivate ? .green : .orange)
                         }
-                        Text("IP 二进制:   \(info.binaryIP)")
+                        Text(OmniL10n.locf("IP 二进制:   %@", "\(info.binaryIP)"))
                             .font(.system(size: 11.5, design: .monospaced))
                             .textSelection(.enabled)
-                        Text("掩码二进制: \(info.binaryMask)")
+                        Text(OmniL10n.locf("掩码二进制: %@", "\(info.binaryMask)"))
                             .font(.system(size: 11.5, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
@@ -536,8 +536,8 @@ struct SubnetToolPane: View {
             } else {
                 OmniEmptyState(
                     icon: "network.badge.shield.half.filled",
-                    title: "请输入有效的 IPv4 / CIDR 格式",
-                    subtitle: "支持 192.168.1.10/24、10.0.0.1/16 或带子网掩码 192.168.1.1 255.255.255.0"
+                    title: OmniL10n.loc("请输入有效的 IPv4 / CIDR 格式"),
+                    subtitle: OmniL10n.loc("支持 192.168.1.10/24、10.0.0.1/16 或带子网掩码 192.168.1.1 255.255.255.0")
                 )
             }
         }
@@ -555,7 +555,7 @@ struct SubnetToolPane: View {
                         .textSelection(.enabled)
                 }
                 Spacer()
-                CopyActionButton(title: "复制", valueToCopy: value, compact: true)
+                CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: value, compact: true)
             }
         }
     }
@@ -574,7 +574,7 @@ struct ChmodToolPane: View {
             OmniCard(padding: 14) {
                 HStack(spacing: 14) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("八进制模式 (Octal)")
+                        Text(OmniL10n.loc("八进制模式 (Octal)"))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                         OmniTextField(placeholder: "755", text: $octalText)
@@ -588,7 +588,7 @@ struct ChmodToolPane: View {
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Unix 符号表示")
+                        Text(OmniL10n.loc("Unix 符号表示"))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                         HStack(spacing: 8) {
@@ -596,7 +596,7 @@ struct ChmodToolPane: View {
                                 .font(.system(size: 16, weight: .bold, design: .monospaced))
                                 .foregroundStyle(.cyan)
                                 .textSelection(.enabled)
-                            CopyActionButton(title: "符号", valueToCopy: perms.symbolic, compact: true)
+                            CopyActionButton(title: OmniL10n.loc("符号"), valueToCopy: perms.symbolic, compact: true)
                         }
                     }
 
@@ -619,25 +619,25 @@ struct ChmodToolPane: View {
             OmniCard(padding: 14) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("角色")
+                        Text(OmniL10n.loc("角色"))
                             .frame(width: 110, alignment: .leading)
-                        Text("读 (r = 4)").frame(maxWidth: .infinity)
-                        Text("写 (w = 2)").frame(maxWidth: .infinity)
-                        Text("执行 (x = 1)").frame(maxWidth: .infinity)
+                        Text(OmniL10n.loc("读 (r = 4)")).frame(maxWidth: .infinity)
+                        Text(OmniL10n.loc("写 (w = 2)")).frame(maxWidth: .infinity)
+                        Text(OmniL10n.loc("执行 (x = 1)")).frame(maxWidth: .infinity)
                     }
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
 
                     Divider().opacity(0.45)
 
-                    permRow("所有者 (Owner)", r: binding(\.ownerRead), w: binding(\.ownerWrite), x: binding(\.ownerExecute))
-                    permRow("所属组 (Group)", r: binding(\.groupRead), w: binding(\.groupWrite), x: binding(\.groupExecute))
-                    permRow("其他人 (Other)", r: binding(\.otherRead), w: binding(\.otherWrite), x: binding(\.otherExecute))
+                    permRow(OmniL10n.loc("所有者 (Owner)"), r: binding(\.ownerRead), w: binding(\.ownerWrite), x: binding(\.ownerExecute))
+                    permRow(OmniL10n.loc("所属组 (Group)"), r: binding(\.groupRead), w: binding(\.groupWrite), x: binding(\.groupExecute))
+                    permRow(OmniL10n.loc("其他人 (Other)"), r: binding(\.otherRead), w: binding(\.otherWrite), x: binding(\.otherExecute))
 
                     Divider().opacity(0.45)
 
                     HStack(spacing: 16) {
-                        Text("特殊权限位：")
+                        Text(OmniL10n.loc("特殊权限位："))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(.secondary)
                         Toggle("SetUID (4)", isOn: binding(\.setUID))
@@ -651,7 +651,7 @@ struct ChmodToolPane: View {
             // Generated Command
             OmniCard(padding: 13) {
                 HStack(spacing: 10) {
-                    Text("目标路径")
+                    Text(OmniL10n.loc("目标路径"))
                         .font(.system(size: 12, weight: .medium))
                     OmniTextField(placeholder: "script.sh", text: $targetPath)
                         .frame(width: 180)
@@ -660,7 +660,7 @@ struct ChmodToolPane: View {
                     Text(cmd)
                         .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                         .textSelection(.enabled)
-                    CopyActionButton(title: "复制命令", valueToCopy: cmd)
+                    CopyActionButton(title: OmniL10n.loc("复制命令"), valueToCopy: cmd)
                 }
             }
         }
@@ -710,25 +710,25 @@ struct SQLToolPane: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 8) {
-                Toggle("关键字大写", isOn: $uppercaseKeywords)
+                Toggle(OmniL10n.loc("关键字大写"), isOn: $uppercaseKeywords)
                     .font(.system(size: 12))
                     .onChange(of: uppercaseKeywords) { _, _ in
                         output = DevToolsExtrasEngine.formatSQL(input, uppercaseKeywords: uppercaseKeywords)
                     }
 
-                OmniActionButton(title: "格式化 SQL", systemImage: "text.alignleft", role: .primary) {
+                OmniActionButton(title: OmniL10n.loc("格式化 SQL"), systemImage: "text.alignleft", role: .primary) {
                     output = DevToolsExtrasEngine.formatSQL(input, uppercaseKeywords: uppercaseKeywords)
                 }
-                OmniActionButton(title: "单行压缩", systemImage: "arrow.down.right.and.arrow.up.left", role: .secondary) {
+                OmniActionButton(title: OmniL10n.loc("单行压缩"), systemImage: "arrow.down.right.and.arrow.up.left", role: .secondary) {
                     output = DevToolsExtrasEngine.minifySQL(input)
                 }
                 Spacer()
-                CopyActionButton(title: "复制结果", valueToCopy: output)
+                CopyActionButton(title: OmniL10n.loc("复制结果"), valueToCopy: output)
             }
 
             HStack(spacing: 12) {
-                OmniCodeEditor(title: "原始 SQL 语句", text: $input, language: .plain)
-                OmniCodeViewer(title: "格式化 / 压缩输出", text: output, language: .plain)
+                OmniCodeEditor(title: OmniL10n.loc("原始 SQL 语句"), text: $input, language: .plain)
+                OmniCodeViewer(title: OmniL10n.loc("格式化 / 压缩输出"), text: output, language: .plain)
             }
         }
     }
@@ -751,12 +751,12 @@ struct MockDataToolPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                OmniActionButton(title: "换一批", systemImage: "arrow.triangle.2.circlepath", role: .primary) {
+                OmniActionButton(title: OmniL10n.loc("换一批"), systemImage: "arrow.triangle.2.circlepath", role: .primary) {
                     records = MockDataEngine.generateRecords(count: batchCount)
                 }
 
                 OmniSegmentedControl(
-                    options: [(1, "1 条"), (5, "5 条"), (10, "10 条"), (20, "20 条"), (50, "50 条")],
+                    options: [(1, OmniL10n.loc("1 条")), (5, OmniL10n.loc("5 条")), (10, OmniL10n.loc("10 条")), (20, OmniL10n.loc("20 条")), (50, OmniL10n.loc("50 条"))],
                     selection: $batchCount
                 )
                 .onChange(of: batchCount) { _, next in
@@ -764,14 +764,14 @@ struct MockDataToolPane: View {
                 }
 
                 OmniSegmentedControl(
-                    options: [(0, "JSON 数组"), (1, "CSV 表格")],
+                    options: [(0, OmniL10n.loc("JSON 数组")), (1, OmniL10n.loc("CSV 表格"))],
                     selection: $exportFormat
                 )
 
                 Spacer()
 
-                OmniBadge(text: "GB 11643 & Luhn 校验通过", color: .green, showDot: true)
-                CopyActionButton(title: "复制全部 (\(records.count)条)", valueToCopy: batchOutput)
+                OmniBadge(text: OmniL10n.loc("GB 11643 & Luhn 校验通过"), color: .green, showDot: true)
+                CopyActionButton(title: OmniL10n.locf("复制全部 (%@条)", "\(records.count)"), valueToCopy: batchOutput)
             }
 
             HStack(alignment: .top, spacing: 12) {
@@ -779,7 +779,7 @@ struct MockDataToolPane: View {
                     OmniCard(padding: 12) {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text("首条记录单字段速拷")
+                                Text(OmniL10n.loc("首条记录单字段速拷"))
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .foregroundStyle(.secondary)
                                 Spacer()
@@ -790,17 +790,17 @@ struct MockDataToolPane: View {
                             Divider().opacity(0.45)
                             ScrollView {
                                 VStack(spacing: 7) {
-                                    mockFieldRow("中文姓名", primary.name)
-                                    mockFieldRow("英文名", primary.englishName)
-                                    mockFieldRow("手机号", primary.phone)
-                                    mockFieldRow("电子邮箱", primary.email)
-                                    mockFieldRow("身份证号", primary.idCard, badge: MockDataEngine.isValidChineseIDCard(primary.idCard) ? "GB校验" : nil)
-                                    mockFieldRow("银行卡号", primary.bankCard, badge: MockDataEngine.isValidLuhn(primary.bankCard) ? "Luhn" : nil)
+                                    mockFieldRow(OmniL10n.loc("中文姓名"), primary.name)
+                                    mockFieldRow(OmniL10n.loc("英文名"), primary.englishName)
+                                    mockFieldRow(OmniL10n.loc("手机号"), primary.phone)
+                                    mockFieldRow(OmniL10n.loc("电子邮箱"), primary.email)
+                                    mockFieldRow(OmniL10n.loc("身份证号"), primary.idCard, badge: MockDataEngine.isValidChineseIDCard(primary.idCard) ? OmniL10n.loc("GB校验") : nil)
+                                    mockFieldRow(OmniL10n.loc("银行卡号"), primary.bankCard, badge: MockDataEngine.isValidLuhn(primary.bankCard) ? "Luhn" : nil)
                                     mockFieldRow("IPv4", primary.ipv4)
-                                    mockFieldRow("MAC 地址", primary.macAddress)
+                                    mockFieldRow(OmniL10n.loc("MAC 地址"), primary.macAddress)
                                     mockFieldRow("UUID", primary.id.uuidString)
-                                    mockFieldRow("公司名称", primary.company)
-                                    mockFieldRow("联系地址", primary.address)
+                                    mockFieldRow(OmniL10n.loc("公司名称"), primary.company)
+                                    mockFieldRow(OmniL10n.loc("联系地址"), primary.address)
                                 }
                             }
                         }
@@ -809,7 +809,7 @@ struct MockDataToolPane: View {
                 }
 
                 OmniCodeViewer(
-                    title: exportFormat == 0 ? "批量 JSON 输出 (\(records.count) 条)" : "批量 CSV 输出 (\(records.count) 条)",
+                    title: exportFormat == 0 ? OmniL10n.locf("批量 JSON 输出 (%@ 条)", "\(records.count)") : OmniL10n.locf("批量 CSV 输出 (%@ 条)", "\(records.count)"),
                     text: batchOutput,
                     language: exportFormat == 0 ? .json : .plain
                 )
@@ -833,7 +833,7 @@ struct MockDataToolPane: View {
                 OmniBadge(text: badge, color: .green)
             }
             Spacer(minLength: 4)
-            CopyActionButton(title: "复制", valueToCopy: value, compact: true)
+            CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: value, compact: true)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
@@ -871,15 +871,15 @@ struct JSONPathToolPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                OmniTextField(placeholder: "JSONPath 表达式，如 $.services[*].name 或 $..port", text: $pathQuery)
+                OmniTextField(placeholder: OmniL10n.loc("JSONPath 表达式，如 $.services[*].name 或 $..port"), text: $pathQuery)
                     .onChange(of: pathQuery) { _, _ in evaluate() }
 
-                OmniActionButton(title: "查询", systemImage: "magnifyingglass", role: .primary) { evaluate() }
-                OmniBadge(text: "匹配 \(matchesCount) 项", color: matchesCount > 0 ? .green : .secondary, showDot: true)
+                OmniActionButton(title: OmniL10n.loc("查询"), systemImage: "magnifyingglass", role: .primary) { evaluate() }
+                OmniBadge(text: OmniL10n.locf("匹配 %@ 项", "\(matchesCount)"), color: matchesCount > 0 ? .green : .secondary, showDot: true)
             }
 
             HStack(spacing: 6) {
-                Text("常用示例:")
+                Text(OmniL10n.loc("常用示例:"))
                     .font(OmniFont.caption)
                     .foregroundStyle(.secondary)
                 ForEach(["$.services[*]", "$..name", "$.services[0:2]", "$.services[?(@.port>=8000)]", "$.services[?(@.healthy==true)]"], id: \.self) { preset in
@@ -897,9 +897,9 @@ struct JSONPathToolPane: View {
             }
 
             HStack(spacing: 12) {
-                OmniCodeEditor(title: "源 JSON 数据", text: $jsonInput, language: .json)
+                OmniCodeEditor(title: OmniL10n.loc("源 JSON 数据"), text: $jsonInput, language: .json)
                     .onChange(of: jsonInput) { _, _ in evaluate() }
-                OmniCodeViewer(title: "查询结果 (\(matchesCount) 项)", text: resultOutput, language: .json)
+                OmniCodeViewer(title: OmniL10n.locf("查询结果 (%@ 项)", "\(matchesCount)"), text: resultOutput, language: .json)
             }
             .frame(minHeight: 340, maxHeight: .infinity)
         }
@@ -943,9 +943,9 @@ struct CertInspectorToolPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                OmniTextField(placeholder: "输入域名与端口（如 github.com:443）", text: $hostInput)
+                OmniTextField(placeholder: OmniL10n.loc("输入域名与端口（如 github.com:443）"), text: $hostInput)
                 OmniActionButton(
-                    title: isFetching ? "探测中…" : "在线检测 HTTPS 证书",
+                    title: isFetching ? OmniL10n.loc("探测中…") : OmniL10n.loc("在线检测 HTTPS 证书"),
                     systemImage: "lock.shield",
                     role: .primary
                 ) {
@@ -953,7 +953,7 @@ struct CertInspectorToolPane: View {
                 }
                 .disabled(isFetching || hostInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-                OmniActionButton(title: "解析下方 PEM", systemImage: "doc.text.magnifyingglass", role: .secondary) {
+                OmniActionButton(title: OmniL10n.loc("解析下方 PEM"), systemImage: "doc.text.magnifyingglass", role: .secondary) {
                     inspectPEM()
                 }
                 .disabled(pemInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -965,7 +965,7 @@ struct CertInspectorToolPane: View {
 
             HStack(alignment: .top, spacing: 12) {
                 OmniCodeEditor(
-                    title: "PEM 证书原文（可选，粘贴 -----BEGIN CERTIFICATE-----）",
+                    title: OmniL10n.loc("PEM 证书原文（可选，粘贴 -----BEGIN CERTIFICATE-----）"),
                     text: $pemInput,
                     language: .plain
                 )
@@ -977,27 +977,27 @@ struct CertInspectorToolPane: View {
                             OmniCard(padding: 12) {
                                 VStack(alignment: .leading, spacing: 8) {
                                     HStack {
-                                        Text("证书有效性与过期倒计时")
+                                        Text(OmniL10n.loc("证书有效性与过期倒计时"))
                                             .font(.system(size: 13, weight: .semibold))
                                         Spacer()
                                         if let days = summary.daysRemaining {
                                             let badgeColor: Color = summary.isExpired ? .red : (days <= 30 ? .orange : .green)
-                                            let badgeText = summary.isExpired ? "已过期" : "有效 · 剩余 \(days) 天"
+                                            let badgeText = summary.isExpired ? OmniL10n.loc("已过期") : OmniL10n.locf("有效 · 剩余 %@ 天", "\(days)")
                                             OmniBadge(text: badgeText, color: badgeColor, showDot: true)
                                         }
                                     }
                                     certRow("Subject", summary.subject)
                                     certRow("Issuer", summary.issuer)
-                                    certRow("生效时间", summary.notBefore)
-                                    certRow("过期时间", summary.notAfter)
-                                    certRow("SHA-256 指纹", summary.sha256Fingerprint)
+                                    certRow(OmniL10n.loc("生效时间"), summary.notBefore)
+                                    certRow(OmniL10n.loc("过期时间"), summary.notAfter)
+                                    certRow(OmniL10n.loc("SHA-256 指纹"), summary.sha256Fingerprint)
                                 }
                             }
 
                             if !summary.sanDomains.isEmpty {
                                 OmniCard(padding: 12) {
                                     VStack(alignment: .leading, spacing: 8) {
-                                        Text("SAN 覆盖域名 (\(summary.sanDomains.count))")
+                                        Text(OmniL10n.locf("SAN 覆盖域名 (%@)", "\(summary.sanDomains.count)"))
                                             .font(.system(size: 12.5, weight: .semibold))
                                         Text(summary.sanDomains.joined(separator: "\n"))
                                             .font(.system(size: 11.5, design: .monospaced))
@@ -1010,8 +1010,8 @@ struct CertInspectorToolPane: View {
                 } else {
                     OmniEmptyState(
                         icon: "lock.shield",
-                        title: "输入域名探测或粘贴 PEM 证书",
-                        subtitle: "快速查看 SSL 证书颁发者、剩余有效天数、SAN 多域名与 SHA-256 指纹"
+                        title: OmniL10n.loc("输入域名探测或粘贴 PEM 证书"),
+                        subtitle: OmniL10n.loc("快速查看 SSL 证书颁发者、剩余有效天数、SAN 多域名与 SHA-256 指纹")
                     )
                 }
             }
@@ -1030,7 +1030,7 @@ struct CertInspectorToolPane: View {
                 .lineLimit(2)
                 .textSelection(.enabled)
             Spacer()
-            CopyActionButton(title: "复制", valueToCopy: value, compact: true)
+            CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: value, compact: true)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
