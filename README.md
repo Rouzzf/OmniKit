@@ -6,9 +6,11 @@
 
 **All-in-One Native macOS Power Suite — Built in Pure SwiftUI & AppKit with Zero External Dependencies**
 
+![Version](https://img.shields.io/badge/Version-v2.0.0-purple)
 [![CI](https://github.com/Rouzzf/OmniKit/actions/workflows/ci.yml/badge.svg)](https://github.com/Rouzzf/OmniKit/actions/workflows/ci.yml)
 ![macOS](https://img.shields.io/badge/macOS-14.0%2B%20(Apple%20Silicon%20%26%20Intel)-blue)
 ![Swift](https://img.shields.io/badge/Swift-5.10-orange)
+![i18n](https://img.shields.io/badge/i18n-6%20Languages-teal)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0%20External%20Packages-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
@@ -19,6 +21,12 @@
 ---
 
 **OmniKit v2.0.0** brings **57 native macOS tools** into one interconnected productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
+
+## What's New in v2.0.0
+
+- **Unified AI Configuration Hub & 30s Guided Setup**: Dedicated **Settings → AI Service** (6-tab Settings architecture) with real endpoint/key readiness checks (`isAIReady`), live Ollama/LM Studio discovery, macOS Keychain key storage (`com.omnikit.app.secrets`), reasoning-stream rendering, and two-way Translator AI unification with free-engine fallback.
+- **Deep AI Synergy & `ToolHandoffBus` Across 57 Tools**: Contextual AI triggers across Screenshot Vision (`A`) / OCR (`⇧⌘O`), Command Palette (`?` / `ai ` + `⌘O`), Clipboard stack-trace debugging (`⌘I`), Calendar Daily Brief & Meeting Prep, Scratchpad (`⌘E` + interactive Markdown `- [ ]`), Snippets, Batch Rename, PDF Tools, Disk Lens, Cleaner/Uninstaller, System Monitor, USB/Traffic/Tunnels/Services, API Client/Packet Proxy, and DevTools—strictly hidden/gated until AI is configured.
+- **Reliability, 6-Language Polish & `macos-15` Universal Builds**: Off-main-thread file/PDF/rename/LAN processing, destructive confirmation & self-protection guardrails, Light/Dark WCAG contrast polish, **2,701** verified `.lproj` strings across 6 locales (`check_i18n.py --strict`), **137** passing unit tests, and automated `arm64 + x86_64` Universal DMG builds on **`macos-15`**.
 
 ## Screenshots
 
@@ -91,10 +99,10 @@ On first launch (or anytime in **Settings -> Modules & Presets**), choose a pres
 
 | Preset | Designed For | What Gets Enabled |
 | :--- | :--- | :--- |
-| **Minimal Daily** | Everyday office, students & battery-first users | System Monitor, Screenshot & OCR, Quick Translator, Clipboard History, Window Snap, Keep Awake, Scratchpad, Focus Timer, Cleaner, Uninstaller, PDF Tools, LAN Share, Mini Calendar, Disk Lens |
-| **Full-Stack Dev** | Backend, frontend, DevOps & QA engineers | Packet Proxy, API Client, Ports & Processes, Local Services (Brew/Docker), Hosts Switcher, SSH Tunnels & Cloudflare, Code Snippets, Finder Menu, App Updater, 20 Dev Micro-Tools |
-| **Designer & Creator** | UI designers, educators & content creators | Screenshot & Pins, MP4/GIF Screen Recorder, KeyCastr Keystroke HUD, Color Picker + WCAG Lab, Pixel Screen Ruler, Image Compressor, PDF Toolkit, Batch Rename, Drop Shelf |
-| **All-in-One Pro** | Power users who want the entire workbench | All **34 core modules**, **20 developer micro-tools**, plus Screen Ruler, AltTab Window Switcher & App Shortcut Cheatsheet (**57 total**) |
+| **Minimal Daily (15 modules)** | Everyday office, students & battery-first users | System Monitor, Screenshot & OCR, Quick Translator, Clipboard History, Window Snap, Keep Awake, Scratchpad, Focus Timer, Cleaner, Uninstaller, PDF Tools, LAN Share, Mini Calendar, Disk Lens & AI Assistant |
+| **Full-Stack Dev (20 modules)** | Backend, frontend, DevOps & QA engineers | System Monitor, Traffic, Packet Proxy, Ports, Hosts Switcher, 20 Dev Micro-Tools, SSH Tunnels, API Client, Local Services (Brew/Docker), Screenshot, Clipboard, Window Snap, Snippets, Finder Menu, Translator, App Updater, Input Peripherals, Mini Calendar, USB Inspector & AI Assistant |
+| **Designer & Creator (16 modules)** | UI designers, educators & content creators | System Monitor, Screenshot & Pins, MP4/GIF Screen Recorder, Color Picker + WCAG Lab, Image Compressor, PDF Toolkit, Batch Rename, Drop Shelf, Clipboard, Window Snap, Scratchpad, Translator, LAN Share, Mini Calendar, Disk Lens & AI Assistant (+ Pixel Screen Ruler) |
+| **All-in-One Pro (34 modules)** | Power users who want the entire workbench | All **34 core modules**, **20 developer micro-tools**, plus Screen Ruler, AltTab Window Switcher & App Shortcut Cheatsheet (**57 total capabilities**) |
 
 ---
 
@@ -111,21 +119,21 @@ On first launch (or anytime in **Settings -> Modules & Presets**), choose a pres
 - **App & Brew Updater**: Outdated Homebrew formula/cask detection and local app Sparkle feed update checks.
 - **USB / Thunderbolt & PD Inspector**: Identify USB-C / Thunderbolt negotiated link speeds (`480M` / `5G` / `10G` / `40G`) and USB-C PD charging wattage.
 - **Mic & Camera Privacy Guard**: Live polling (auto-paused during display/system sleep) alerting you whenever background microphone or camera hardware activates.
-- **Keep Awake (Caffeine)**: Prevent display/system sleep indefinitely or on preset countdown timers.
+- **Keep Awake (Caffeine)**: Prevent display/system sleep indefinitely or on preset countdown timers, with automatic `<20%` low-battery pause protection.
 
 ### Visual, Capture & Recording
-- **Screenshot, Annotation & Floating Pins (`⇧⌘A` / `⇧⌘O`)**: Smart window highlight + pixel magnifier (`#HEX`, press `C` to pick color), 8 annotation tools (shapes, arrows, highlighter, numbered stamps `①②③`, pixel mosaic, inline text), wheel-zoomable desktop pins, and offline Apple Vision Chinese/English OCR.
-- **Streaming Screen Recorder (`⇧⌘G`)**: Optional 3-2-1 countdown, real-time disk streaming to **H.264 MP4 with system internal audio** (no virtual audio driver needed) + **macOS 15+ microphone narration**, bounded **GIF** export, KeyCastr keystroke overlay, top floating control HUD, and CleanShot-style bottom-right thumbnail preview card.
+- **Screenshot, Annotation & Floating Pins (`⇧⌘A` / `⇧⌘O`)**: Smart window highlight + pixel magnifier (`#HEX`, press `C` to pick color), 8 annotation tools (shapes, arrows, highlighter, numbered stamps `①②③`, pixel mosaic, inline text), wheel-zoomable desktop pins, offline Apple Vision CJK/English OCR, and one-key AI Vision / OCR analysis (`A`).
+- **Streaming Screen Recorder (`⇧⌘G`)**: Optional 3-2-1 countdown, real-time disk streaming to **H.264 MP4 with system internal audio** (no virtual audio driver needed) + **macOS 15+ microphone narration**, bounded **GIF** export, KeyCastr keystroke overlay (`⌥K`), top floating control HUD, and CleanShot-style bottom-right thumbnail preview card.
 - **Color Picker (`⇧⌘P`) & Pixel Screen Ruler (`⌥L`)**: Precision eyedropper + Tailwind shade/WCAG contrast lab and full-screen crosshair dimension ruler.
 
 ### Productivity, Calendar, AI & Workspace
 - **AI Workbench & Unified AI Service (`⇧⌘I`, Settings → AI Service, Inline `⌥Space` `ai `/`?`, OCR & Multimodal Vision)**: Zero-dependency SSE streaming client (with reasoning-process support and macOS Keychain storage) for local **Ollama** / **LM Studio** or BYOK **DeepSeek**, **OpenAI**, **OpenRouter**, and custom endpoints. Includes a 30s Guided Setup wizard, bidirectional Translator AI unification with free-engine fallback, multi-turn Markdown threads + interactive checklist/code copy, and strictly AI-ready-gated contextual triggers across **Screenshot OCR/Vision, Clipboard, Translator HUD, Mini Calendar, Scratchpad, Batch Rename, PDF Tools, Disk Lens, Cleaner/Uninstaller, System Monitor, USB/Traffic/Tunnels/Services, API Client/Packet Capture, and DevTools (JSON/JWT/Cert/Regex/Diff/Cron/SQL)**.
 - **Smart Command Palette (`⌥Space`)**: Adaptive **Frecency** memory, smart clipboard parsing (JSON, timestamps, `0x` hex, JWT, Cron, colors, Base64, URLs, math), app launcher, Spotlight file search (`~ /` path & `f` file prefix), `:3000` port kill, inline streaming `ai ` / `?` answers, interactive `list` extensions, and split live preview.
-- **Mini Calendar & Meeting Join (`⌥⌘C`)**: 6×7 month grid with week numbers, built-in **Chinese Lunar calendar & festivals**, EventKit agenda sync, menu bar countdown badge, **3-minute pre-meeting floating join card**, and 1-click links for Zoom, Google Meet, Teams, Tencent Meeting, Feishu, DingTalk, and Webex.
-- **Quick Translator (`⌥D` / `⌥S`)**: Global selection translate, Option-hover word lookup, macOS offline dictionary, and snapshot OCR translate.
-- **Clipboard History (`⇧⌘V`)**: Deduplication, privacy denylist (1Password, Bitwarden, Keychain, Apple Passwords), thumbnail previews, pinning, `⌘1~9` paste, and `⇧↩` plain-text paste.
+- **Mini Calendar & Meeting Join (`⌥⌘C`)**: 6×7 month grid with week numbers, built-in **Chinese Lunar calendar & festivals**, EventKit agenda sync, 30s live menu bar countdown badge, **3-minute pre-meeting floating join card**, and 1-click links for Zoom, Google Meet, Teams, Tencent Meeting, Feishu, DingTalk, and Webex.
+- **Quick Translator (`⌥D` / `⌥S`)**: Global selection translate, Option-hover word lookup, macOS offline dictionary, snapshot OCR translate, and optional Unified AI engine with automatic free-engine fallback.
+- **Clipboard History (`⇧⌘V`)**: Deduplication, privacy denylist (1Password, Bitwarden, Keychain, Apple Passwords), thumbnail previews, pinning, `⌘1~9` paste, `⇧↩` plain-text paste, stack-trace AI debug, and `⌘I` image Vision inspection.
 - **Window Manager (`⌃⌥Arrows`), AltTab Switcher (`⌥W`) & Shortcut Cheatsheet (`⌥/`)**: Screen snapping, multi-app window workspaces, per-window switcher, and live menu-bar shortcut inspector for any foreground app.
-- **Focus Timer (`⌥F`) & Floating Scratchpad (`⌥N`)**: Pomodoro countdown synced with menu bar + Keep Awake, plus Tot-style multi-color notes with inline math evaluator.
+- **Focus Timer (`⌥F`) & Floating Scratchpad (`⌥N`)**: Pomodoro countdown synced with menu bar + Keep Awake, plus Tot-style multi-color notes with `⌘E` inline math evaluation and interactive Markdown `- [ ]` checklists.
 - **Input & Peripherals**: Per-app automatic input source switching, independent external mouse wheel direction/speed, and Chinese-IME-safe text expander snippets.
 
 ### Developer, DevOps & File Workflows
@@ -155,7 +163,7 @@ On first launch (or anytime in **Settings -> Modules & Presets**), choose a pres
 
 ### Option 1: Homebrew Cask or DMG (macOS 14.0+ Sonoma / Sequoia, $0 Open-Source Builds)
 
-Install from the bundled Cask or download `OmniKit-v*-universal.dmg` from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases):
+Install from the bundled Cask or download `OmniKit-v2.0.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases):
 
 ```bash
 # Install directly from the Cask in this repository / release assets
@@ -184,11 +192,19 @@ cd OmniKit
 # Optional once: create a free local self-signed Code Signing cert to preserve TCC permissions
 bash scripts/setup_local_codesign.sh
 
-# Run unit tests
+# Validate 6-language i18n catalogs & Homebrew Cask syntax
+python3 scripts/check_i18n.py --strict
+ruby -c Casks/omnikit.rb
+
+# Run unit tests (137 tests)
 swift test
 
 # Build native .app bundle (add --universal for arm64 + x86_64 fat binary)
-bash scripts/build_app.sh
+bash scripts/build_app.sh --universal
+
+# Verify code signature & run smoke test
+codesign --verify --deep --strict build/OmniKit.app
+build/OmniKit.app/Contents/MacOS/OmniKit --smoke-test
 
 # Optional: Package compressed .dmg installer in build/
 bash scripts/build_dmg.sh --skip-build
@@ -216,20 +232,21 @@ See [**docs/EXTENSIONS.md**](docs/EXTENSIONS.md) for the full manifest schema an
 
 ```text
 OmniKit/
+├── .github/workflows/            # CI & Universal DMG Release workflows (macos-15)
 ├── Package.swift                 # Zero third-party SwiftPM dependencies
 ├── Casks/omnikit.rb              # Homebrew Cask formula (auto-updated in Releases)
 ├── Sources/
 │   ├── OmniKitCore/              # Pure headless engines, parsers & models (100% unit-testable)
-│   │   ├── Engines/              # Telemetry, Calendar/Lunar, L10n, Extensions, Proxy, Backup v2...
+│   │   ├── Engines/              # Telemetry, AI, ToolHandoffBus, Calendar/Lunar, 6-Locale L10n, Proxy, Backup v2...
 │   │   └── Models/               # AppMetadata, ModuleID, RolePresets, Config schemas
 │   └── OmniKit/                  # macOS SwiftUI + AppKit application layer
 │       ├── App/                  # AppDelegate (single-instance), AppState (sleep/wake), Hotkeys, MenuBar
-│       ├── Services/             # ScreenRecorder, MeetingReminder, Clipboard, Proxy, Tunnels, Privacy...
-│       └── UI/                   # Popover, Command Palette, Onboarding, Mini Calendar, 57 Tool Views
-├── Tests/OmniKitTests/           # XCTest unit suite covering OmniKitCore engines
+│       ├── Services/             # Unified AI, ScreenRecorder, MeetingReminder, Clipboard, Proxy, Tunnels, Privacy...
+│       └── UI/                   # Popover, Command Palette, Onboarding, Settings (6 tabs), Mini Calendar, 57 Tool Views
+├── Tests/OmniKitTests/           # 137 unit tests covering OmniKitCore engines
 ├── examples/extensions/          # Community omnikit-extension.json starter extensions
 ├── docs/EXTENSIONS.md            # Community extension manifest specification
-└── scripts/                      # build_app.sh (--universal), build_dmg.sh, setup_local_codesign.sh, update_cask.sh
+└── scripts/                      # build_app.sh (--universal), build_dmg.sh, check_i18n.py, setup_local_codesign.sh, update_cask.sh
 ```
 
 ---

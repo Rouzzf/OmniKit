@@ -6,9 +6,11 @@
 
 **纯原生 SwiftUI + AppKit 打造的 macOS 全能效率工具箱 · 零第三方依赖**
 
+![Version](https://img.shields.io/badge/Version-v2.0.0-purple)
 [![CI](https://github.com/Rouzzf/OmniKit/actions/workflows/ci.yml/badge.svg)](https://github.com/Rouzzf/OmniKit/actions/workflows/ci.yml)
 ![macOS](https://img.shields.io/badge/macOS-14.0%2B%20(Apple%20Silicon%20%26%20Intel)-blue)
 ![Swift](https://img.shields.io/badge/Swift-5.10-orange)
+![i18n](https://img.shields.io/badge/i18n-6%20Languages-teal)
 ![Dependencies](https://img.shields.io/badge/Dependencies-0%20外部依赖-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
@@ -19,6 +21,12 @@
 ---
 
 **OmniKit v2.0.0** 将 **57 项原生 macOS 高频能力**融合成一套彼此打通的生产力套件：以纯原生低耗 Swift 单二进制为底座，提供 **ToolHandoffBus 跨工具工作流总线**、**6 种主流语言实时热切换（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语）** 与 **全局统一 AI 智能引擎（Ollama 本地零密钥 / BYOK 云端密钥）**——一旦配好 AI，即可自动激活截图识图、批量重命名、系统排障、日历备会、便签提炼与开发工具全域智能联动。支持 **4 大场景角色预设**，无需重启即可生效。
+
+## v2.0.0 核心升级亮点
+
+- **全局统一 AI 服务中心 & 30 秒极速引导**：全新 **「设置 → AI 服务」**（设置页 6 大一级标签）支持真实连通性/就绪态校验（`isAIReady`）、本机 Ollama/LM Studio 自动发现、macOS 钥匙串（`com.omnikit.app.secrets`）密钥加密存储、思考过程流式渲染，并与划词/截图翻译双向联动且支持自动回退免费引擎。
+- **全站 `ToolHandoffBus` 跨工具流转与 AI 上下文协同**：未配 AI 前保持零噪音隐藏，就绪后自动激活截图识图（`A`）/OCR（`⇧⌘O`）、命令面板 `?`/`ai ` + `⌘O` 续聊、剪贴板异常排查与图片识图（`⌘I`）、日历简报与备会、悬浮便签（`⌘E` 计算 + Markdown `- [ ]` 勾选）、代码片段、批量重命名、PDF 摘要、磁盘/清理/卸载审计、系统体检、USB/流量/隧道/服务诊断、抓包/API 与 DevTools 全域联动。
+- **全量安全审计、6 语种精修与 `macos-15` 通用打包**：PDF/重命名/局域网传输文件读写全面后台异步化、高危清理/进程终止二次确认与自保护、Light/Dark WCAG 对比度统一、`2,701` 条 6 语种词条严格门禁（`check_i18n.py --strict`）、**137** 项单元测试通过，由 **`macos-15`** 构建 `arm64 + x86_64` Universal DMG。
 
 ## 实机预览
 
@@ -91,10 +99,10 @@
 
 | 预设模式 | 适用人群 | 默认开启核心能力 |
 | :--- | :--- | :--- |
-| **日常精简** | 普通办公、学生、极轻低耗党 | 系统监控、截图 OCR、划词翻译、剪贴板历史、窗口分屏、防休眠、灵感便签、番茄专注、缓存清理、软件彻底卸载、PDF 工具、扫码快传、极简日历、磁盘透视 |
-| **全栈开发** | 前后端、DevOps、测试工程师 | 简易抓包、API 调试器、端口进程管理、本地服务（Brew/Docker）、Hosts 切换、SSH 隧道/Cloudflare、代码片段、访达右键助手、应用更新、20 款开发微工具 |
-| **设计视觉** | UI/UX 设计师、教程录制、运营 | 截图贴图标注、流式 MP4/GIF 录屏、按键回显 HUD、取色器 + WCAG 色阶、屏幕像素标尺、批量压图转格式、PDF 工具、批量重命名、文件中转站 |
-| **全能旗舰** | 重度极客与多面手用户 | 全部 **34 项核心模块** + **20 款开发微工具** + 像素标尺 / 窗口切换器 / 快捷键速查（共 **57 项**） |
+| **日常精简（15 项模块）** | 普通办公、学生、极轻低耗党 | 系统监控、截图 OCR、划词翻译、剪贴板历史、窗口分屏、防休眠、灵感便签、番茄专注、缓存清理、软件彻底卸载、PDF 工具、扫码快传、极简日历、磁盘透视与 AI 智能助手 |
+| **全栈开发（20 项模块）** | 前后端、DevOps、测试工程师 | 系统监控、流量监控、简易抓包、端口进程管理、Hosts 切换、20 款开发微工具、SSH 隧道/Cloudflare、API 调试器、本地服务（Brew/Docker）、截图、剪贴板、窗口管理、代码片段、访达右键助手、翻译、应用更新、输入外设、极简日历、USB/PD 检测与 AI 智能助手 |
+| **设计视觉（16 项模块）** | UI/UX 设计师、教程录制、运营 | 系统监控、截图贴图标注、流式 MP4/GIF 录屏、取色器 + WCAG 色阶、批量压图转格式、PDF 工具、批量重命名、文件中转站、剪贴板、窗口分屏、便签、翻译、扫码快传、极简日历、磁盘透视与 AI 智能助手（+ 像素标尺） |
+| **全能旗舰（34 项模块）** | 重度极客与多面手用户 | 全部 **34 项核心模块** + **20 款开发微工具** + 像素标尺 / 窗口切换器 / 快捷键速查（共 **57 项能力**） |
 
 ---
 
@@ -108,20 +116,20 @@
 - **流量监控 & 网络诊断（`⇧⌘N`）**：出口/直连双 IP 归属地与延迟、网卡实时上下行趋势、进程带宽排行、TCP 活动连接（含代理/TUN 路由标识）、TCP Ping 与 DNS 解析。
 - **菜单栏图标折叠收纳（Ice / Hidden Bar 风格）**：可持久化的 `< |` 分隔折叠收纳与定时自动重新隐藏。
 - **系统缓存清理 & 软件彻底卸载**：扫描并安全移至废纸篓的 Xcode/Homebrew/npm/SwiftPM 缓存与 `~/Library` 残留容器/孤儿文件清理。
-- **应用与 Brew 更新 / USB-C 线缆功率检测 / 隐私卫士 / 防休眠咖啡**：Homebrew & Sparkle 更新检查、USB/雷电协商速率（480M/5G/10G/40G）与 PD 功率检测、麦克风/摄像头调用监控与防休眠倒计时。
+- **应用与 Brew 更新 / USB-C 线缆功率检测 / 隐私卫士 / 防休眠咖啡**：Homebrew & Sparkle 更新检查、USB/雷电协商速率（480M/5G/10G/40G）与 PD 功率检测、麦克风/摄像头调用监控与防休眠倒计时（支持 `<20%` 低电量自动暂停保护）。
 
 ### 视觉截图与录屏
-- **截图贴图标注 & OCR（`⇧⌘A` / `⇧⌘O`）**：自动窗口高亮识别、像素放大镜（按 `C` 直接取色）、8 种矢量与像素马赛克标注、滚轮缩放桌面置顶贴图、Apple Vision 离线中英文 OCR。
-- **流式屏幕录制（`⇧⌘G`）**：支持 3-2-1 倒计时、边录边写磁盘的 H.264 MP4（内录系统声 + macOS 15+ 麦克风人声）、有界内存 GIF 动图、KeyCastr 按键回显、顶部悬浮停止条与右下角缩略图导出卡片。
+- **截图贴图标注 & OCR（`⇧⌘A` / `⇧⌘O`）**：自动窗口高亮识别、像素放大镜（按 `C` 直接取色）、8 种矢量与像素马赛克标注、滚轮缩放桌面置顶贴图、Apple Vision 离线中英文 OCR 及一键 AI 识图/总结（`A`）。
+- **流式屏幕录制（`⇧⌘G`）**：支持 3-2-1 倒计时、边录边写磁盘的 H.264 MP4（内录系统声 + macOS 15+ 麦克风人声）、有界内存 GIF 动图、KeyCastr 按键回显（`⌥K`）、顶部悬浮停止条与右下角缩略图导出卡片。
 - **屏幕取色器（`⇧⌘P`） & 像素标尺（`⌥L`）**：HEX/RGB/HSL/SwiftUI 复制、WCAG 对比度检测与全屏十字标尺测量。
 
 ### 高效办公、AI 助手与日历议程
 - **全局统一 AI 工作台与全域联动（`⇧⌘I`、「设置 → AI 服务」、面板 `ai `/`?`、OCR & 识图）**：原生零三方包 SSE 流式客户端（支持思考过程 `reasoning` 展示与 macOS Keychain 密钥加密），支持本地零费用 **Ollama** / **LM Studio** 与自备 **DeepSeek** / **OpenAI** / **OpenRouter** 端点；内置 30 秒引导配置向导、翻译器引擎一键联动及失败自动回退免费引擎；并在 **截图 OCR/识图、剪贴板异常排查、日历今日简报/备会、悬浮便签待办提取、批量重命名自然语言生成规则、PDF 摘要、磁盘/缓存/残留审计、系统体检、USB/流量/隧道/服务日志诊断、抓包/API 调试、进程透视及 DevTools（JSON 修复与结构解读 / JWT 审计 / SSL 证书诊断 / 正则 / Diff / Cron / SQL）** 中严格按 AI 就绪态激活上下文能力。
 - **智能命令面板（`⌥Space`）**：Frecency 常用记忆加权、剪贴板意图自动识别（JSON/时间戳/`0x`/JWT/Cron/Base64/算式）并右侧实时高亮预览、支持应用启动、Spotlight 文件/路径搜索（`~/` 与 `f `）、`:3000` 查杀端口、`ai `/`?` 右侧直接流式作答（`⌘O` 可转完整窗口续聊）与交互式 `list` 扩展。
-- **极简日历 & 一键入会（`⌥⌘C`）**：带周数与 **原生中国农历/传统节日** 的 6×7 月视图，同步 `EventKit` 日程并在会前 3 分钟弹出桌面入会卡片（支持 Zoom / Google Meet / Teams / 腾讯会议 / 飞书会议 / 钉钉 / Webex），可选状态栏会议倒计时胶囊。
-- **划词/悬停翻译（`⌥D` / `⌥S`）**：划词气泡、Option 悬停取词、系统词典离线释义与截图一步直译。
-- **剪贴板历史（`⇧⌘V`）、窗口管理（`⌃⌥方向键` / AltTab 切换器 `⌥W` / 当前 App 快捷键速查 `⌥/`）**：隐私应用黑名单过滤、图片缩略图、桌面工作区恢复与全局单条快捷键禁用保护。
-- **番茄专注（`⌥F`）、悬浮便签（`⌥N`）与输入外设增强**：按 App 自动切输入法、外接鼠标独立滚轮方向与带中文输入法边界保护的全局缩写文本扩展。
+- **极简日历 & 一键入会（`⌥⌘C`）**：带周数与 **原生中国农历/传统节日** 的 6×7 月视图，同步 `EventKit` 日程、状态栏 30 秒实时倒计时胶囊与会前 3 分钟桌面入会卡片（支持 Zoom / Google Meet / Teams / 腾讯会议 / 飞书会议 / 钉钉 / Webex），已配 AI 时一键生成今日简报与备会清单。
+- **划词/悬停翻译（`⌥D` / `⌥S`）**：划词气泡、Option 悬停取词、系统词典离线释义、截图一步直译，可选默认使用全局统一 AI 引擎并支持失败自动回退免费翻译引擎。
+- **剪贴板历史（`⇧⌘V`）、窗口管理（`⌃⌥方向键` / AltTab 切换器 `⌥W` / 当前 App 快捷键速查 `⌥/`）**：隐私应用黑名单过滤、图片缩略图、桌面工作区恢复、全局单条快捷键禁用保护、报错堆栈识别排错与图片 `⌘I` 识图。
+- **番茄专注（`⌥F`）、悬浮便签（`⌥N`）与输入外设增强**：按 App 自动切输入法、外接鼠标独立滚轮方向与带中文输入法边界保护的全局缩写文本扩展；便签内置 `⌘E` 行内算式求值与交互式 Markdown `- [ ]` 待办勾选。
 
 ### 研发调试与文件工作流
 - **简易抓包（`⇧⌘X`） & API 请求调试器**：本地 `127.0.0.1:8888` 代理（异常强退后下次启动自动恢复并清理残留系统代理防断网）、JSON 美化、请求重放与 cURL 导入导出。
@@ -146,7 +154,7 @@
 
 ### 方式一：Homebrew Cask 或下载 DMG（零付费开发者账号 · macOS 14.0+）
 
-可通过仓库 / Release 自带的 Cask 一键安装，或从 [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases) 下载 `OmniKit-v*-universal.dmg`（同时支持 Apple Silicon 与 Intel 芯片）：
+可通过仓库 / Release 自带的 Cask 一键安装，或从 [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases) 下载 `OmniKit-v2.0.0-universal.dmg`（由 `macos-15` 构建，原生支持 Apple Silicon 与 Intel 双架构）：
 
 ```bash
 # 通过仓库内 Cask 安装（建议带上 --no-quarantine 跳过 Gatekeeper 隔离标记）
@@ -175,11 +183,19 @@ cd OmniKit
 # （可选，首次运行）创建免费本地代码签名证书，避免重编丢失权限
 bash scripts/setup_local_codesign.sh
 
-# 运行全量单元测试
+# 校验 6 语种词条完整性与 Homebrew Cask 语法
+python3 scripts/check_i18n.py --strict
+ruby -c Casks/omnikit.rb
+
+# 运行全量单元测试（137 项）
 swift test
 
-# 编译 Release 版本 .app（如需兼容 Intel+ARM 可追加 --universal）
-bash scripts/build_app.sh
+# 编译 Release 版本 .app（追加 --universal 生成 Apple Silicon + Intel 通用二进制）
+bash scripts/build_app.sh --universal
+
+# 校验代码签名并运行冒烟测试
+codesign --verify --deep --strict build/OmniKit.app
+build/OmniKit.app/Contents/MacOS/OmniKit --smoke-test
 
 # 可选：在 build/ 下生成可分发 .dmg 安装包与 SHA-256 校验码
 bash scripts/build_dmg.sh --skip-build
@@ -207,20 +223,21 @@ open build/OmniKit.app
 
 ```text
 OmniKit/
+├── .github/workflows/            # CI 与 Universal DMG 发版工作流（macos-15）
 ├── Package.swift                 # 零第三方 SwiftPM 依赖
 ├── Casks/omnikit.rb              # Homebrew Cask 安装配方（Release CI 自动更新）
 ├── Sources/
 │   ├── OmniKitCore/              # 纯无头核心引擎、解析器与模型（100% 可单元测试）
-│   │   ├── Engines/              # 遥测、农历/日历、双语 L10n、扩展引擎、抓包、备份 v2…
+│   │   ├── Engines/              # 遥测、AI、ToolHandoffBus、农历/日历、6 语种 L10n、扩展引擎、抓包、备份 v2…
 │   │   └── Models/               # AppMetadata、ModuleID、RolePresets、配置结构
 │   └── OmniKit/                  # macOS SwiftUI + AppKit 交互应用层
 │       ├── App/                  # AppDelegate（单实例）、AppState（休眠管理）、快捷键、菜单栏
-│       ├── Services/             # 流式录屏、会前提醒、剪贴板、抓包、隧道、隐私守卫…
-│       └── UI/                   # 托盘弹窗、命令面板、引导向导、极简日历及 57 项工具视图
-├── Tests/OmniKitTests/           # OmniKitCore 单元测试套件
+│       ├── Services/             # 统一 AI 服务、流式录屏、会前提醒、剪贴板、抓包、隧道、隐私守卫…
+│       └── UI/                   # 托盘弹窗、命令面板、引导向导、设置（6 标签页）、极简日历及 57 项工具视图
+├── Tests/OmniKitTests/           # 137 项 OmniKitCore 单元测试用例
 ├── examples/extensions/          # 社区 omnikit-extension.json 示例扩展
 ├── docs/EXTENSIONS.md            # 社区扩展开发与清单规范文档
-└── scripts/                      # build_app.sh、build_dmg.sh、setup_local_codesign.sh、update_cask.sh
+└── scripts/                      # build_app.sh、build_dmg.sh、check_i18n.py、setup_local_codesign.sh、update_cask.sh
 ```
 
 ---

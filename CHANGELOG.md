@@ -5,7 +5,7 @@ All notable changes to **OmniKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.0.0] - 2026-12-04
+## [2.0.0] - 2026-12-05
 
 ### Added
 - **Unified AI Configuration Hub, 30s Guided Setup & Real Readiness (`isAIReady`)**:
@@ -20,9 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Interactive Markdown checklist toggling & `⌘E` inline evaluation in Scratchpad, `30s` live meeting countdowns in Mini Calendar, and `<20%` low-battery auto-pause in Keep Awake.
 
 ### Fixed & Hardened
-- Moved Batch Rename, PDF Tools, App Uninstaller app discovery, and Network diagnostics off the main thread with cancellation/generation tokens (`scanGeneration`) and in-flight mutation locks.
-- Added safe confirmation alerts before destructive System Cleaner `.caution`/`.irreversible` cleanups (with one-click `Safe Only` preset & `$subItem` bindings), Batch Rename execution (preserving conflict/failed items & accurate undo journals), App Uninstaller self-bundle guard & running-app quit flow, and critical/`root` process kill + `SIGKILL` warnings.
-- Upgraded `OmniTheme` Light/Dark WCAG contrast tokens, reserved `sparkles` strictly for AI features, refreshed Translator & System Monitor compact layouts for all 6 languages (`2,701` verified `.lproj` keys, `0` unwrapped UI strings), and kept GitHub CI/Release runners on `macos-15`.
+- Moved Batch Rename, PDF Tools, App Uninstaller app discovery, LAN Share HTTP disk/multipart I/O, and Network diagnostics off the main thread with cancellation/generation tokens (`scanGeneration`) and in-flight mutation locks.
+- Hardened input, security, and window lifecycles across the suite:
+  - Added safe confirmation alerts before destructive System Cleaner `.caution`/`.irreversible` cleanups (with one-click `Safe Only` preset & `$subItem` bindings), Batch Rename execution (preserving conflict/failed items & accurate undo journals), App Uninstaller self-bundle guard + `/Library/Java/JavaVirtualMachines/` system checks & running-app quit flow, Popover 3-second two-click process/port kill confirmation, and critical/`root` process kill warnings.
+  - Added `"null"`/cross-origin CSRF write checks and optional upload gating in `LANShareService`, full multi-flavor pasteboard snapshot restoration + clipboard monitor suppression for text expansion in `InputPeripheralsService`, `Esc` streaming cancellation + retain-cycle cleanup in `StandaloneToolManager`, and `apiKeyDraft`/inbox synchronization across `AIAssistantView`, `SettingsView`, and `TranslatorView`.
+- Upgraded `OmniTheme` Light/Dark WCAG contrast tokens, reserved `sparkles` strictly for AI features, refreshed multi-language Popover/Translator/System Monitor layouts across all 6 locales (`2,701` verified `.lproj` keys, `0` unwrapped UI strings), pinned GitHub CI & Universal DMG Release workflows to `macos-15`, and verified **137** passing unit tests.
 
 ## [1.3.0] - 2026-12-04
 
