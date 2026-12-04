@@ -30,9 +30,9 @@ if [[ "$UNIVERSAL" == "1" ]]; then
   BUILD_FLAGS+=(--arch arm64 --arch x86_64)
 fi
 
-swift build -c "$CONFIG" "${BUILD_FLAGS[@]}"
+swift build -c "$CONFIG" ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"}
 
-BIN_DIR="$(swift build -c "$CONFIG" "${BUILD_FLAGS[@]}" --show-bin-path)"
+BIN_DIR="$(swift build -c "$CONFIG" ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} --show-bin-path)"
 BIN_PATH="$BIN_DIR/OmniKit"
 
 APP_DIR="$ROOT_DIR/build/OmniKit.app"
