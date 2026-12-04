@@ -133,20 +133,51 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
             }
 
             if event.modifierFlags.contains(.command),
-               let chars = event.charactersIgnoringModifiers,
-               let digit = Int(chars),
-               digit >= 1 && digit <= 9 {
-                let targetIdx = digit - 1
-                if targetIdx < list.count {
-                    let chosen = list[targetIdx]
-                    let targetApp = self.appState.windowManager.lastExternalApplication
-                    self.hide()
-                    self.appState.clipboardService.copyToPasteboard(chosen, autoPaste: true, targetApp: targetApp)
-                    return nil
+               let chars = event.charactersIgnoringModifiers?.lowercased() {
+                if let digit = Int(chars), digit >= 1 && digit <= 9 {
+                    let targetIdx = digit - 1
+                    if targetIdx < list.count {
+                        let chosen = list[targetIdx]
+                        let targetApp = self.appState.windowManager.lastExternalApplication
+                        self.hide()
+                        self.appState.clipboardService.copyToPasteboard(chosen, autoPaste: true, targetApp: targetApp)
+                        return nil
+                    }
+                }
+                if self.state.selectedIndex < list.count {
+                    let chosen = list[self.state.selectedIndex]
+                    switch chars {
+                    case "p":
+                        self.appState.clipboardService.togglePin(id: chosen.id)
+                        return nil
+                    case "c":
+                        self.appState.clipboardService.copyToPasteboard(chosen, autoPaste: false)
+                        return nil
+                    case "i":
+                        if self.appState.isAIReady {
+                            self.openChosenInAI(chosen)
+                            return nil
+                        }
+                    default:
+                        break
+                    }
+                    if event.keyCode == 51 { // Cmd + Backspace
+                        self.appState.clipboardService.delete(id: chosen.id)
+                        return nil
+                    }
                 }
             }
 
             switch event.keyCode {
+            case 48: // Tab / Shift+Tab switches filter categories
+                let all = ClipboardPickerState.FilterOption.allCases
+                if let curIdx = all.firstIndex(of: self.state.selectedFilter) {
+                    let delta = event.modifierFlags.contains(.shift) ? -1 : 1
+                    let nextIdx = (curIdx + delta + all.count) % all.count
+                    self.state.selectedFilter = all[nextIdx]
+                    self.state.selectedIndex = 0
+                }
+                return nil
             case 53: // Esc
                 self.hide()
                 return nil
@@ -184,6 +215,27 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
+        }
+    }
+
+    private func openChosenInAI(_ chosen: ClipboardItem) {
+        if chosen.kind == .image, let url = appState.clipboardService.imageURL(for: chosen) {
+            hide()
+            Task.detached(priority: .userInitiated) {
+                guard let data = try? Data(contentsOf: url) else { return }
+                await MainActor.run {
+                    guard let nsImg = NSImage(data: data),
+                          let cg = nsImg.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+                    self.appState.aiService.cancelCurrentRun()
+                    self.appState.aiService.archiveCurrentConversationIfNeeded()
+                    self.appState.openAIAssistant(action: .ask, initialInput: "", autoRun: false)
+                    self.appState.aiService.attachImage(cgImage: cg)
+                }
+            }
+        } else if let txt = chosen.text, !txt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            hide()
+            let isTrace = ClipboardIntentDetector.looksLikeErrorOrStackTrace(txt)
+            appState.openAIAssistant(action: isTrace ? .explainError : .ask, initialInput: txt, autoRun: isTrace)
         }
     }
 }

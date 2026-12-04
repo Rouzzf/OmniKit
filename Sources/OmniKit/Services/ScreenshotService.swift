@@ -120,11 +120,13 @@ final class ScreenshotService {
     private func presentOverlay(image: CGImage, screen: NSScreen, mode: ScreenshotCaptureMode, windowRects: [CGRect]) {
         overlayWindow?.closeOverlay()
 
+        let aiReady = isAIEnabled?() ?? false
         let overlay = ScreenshotOverlayWindow(
             capturedImage: image,
             screen: screen,
             mode: mode,
             windowRects: windowRects,
+            isAIReady: aiReady,
             onCopy: { [weak self] finalImage in
                 self?.copyImageToPasteboard(finalImage)
                 self?.overlayWindow = nil
@@ -141,7 +143,7 @@ final class ScreenshotService {
                 self?.overlayWindow = nil
                 switch mode {
                 case .ocrToAI:
-                    self?.performOCRToAI(on: finalImage)
+                    self?.performOCRToAI(on: finalImage, action: .ocrDigest)
                 case .visionToAI:
                     self?.onImageToAI?(finalImage)
                 default:
@@ -152,6 +154,14 @@ final class ScreenshotService {
                 self?.overlayWindow = nil
                 self?.performOCRTranslate(on: finalImage)
             },
+            onVisionAI: aiReady ? { [weak self] finalImage in
+                self?.overlayWindow = nil
+                self?.onImageToAI?(finalImage)
+            } : nil,
+            onOCRAI: aiReady ? { [weak self] finalImage, action in
+                self?.overlayWindow = nil
+                self?.performOCRToAI(on: finalImage, action: action)
+            } : nil,
             onCopyColorHex: { [weak self] hex in
                 self?.overlayWindow = nil
                 let pb = NSPasteboard.general
@@ -201,7 +211,19 @@ final class ScreenshotService {
     }
 
     func pinImage(_ cgImage: CGImage, at screenRect: NSRect) {
-        let controller = PinWindowController(cgImage: cgImage, initialScreenRect: screenRect) { [weak self] closed in
+        let controller = PinWindowController(
+            cgImage: cgImage,
+            initialScreenRect: screenRect,
+            onOCR: { [weak self] img in self?.performOCR(on: img) },
+            onTranslate: { [weak self] img in self?.performOCRTranslate(on: img) },
+            onVisionAI: { [weak self] img in
+                guard let self, (self.isAIEnabled?() ?? false) else { return }
+                self.onImageToAI?(img)
+            },
+            canVisionAI: { [weak self] in
+                self?.isAIEnabled?() ?? false
+            }
+        ) { [weak self] closed in
             self?.pinControllers.removeAll { $0 === closed }
         }
         pinControllers.append(controller)
@@ -237,7 +259,7 @@ final class ScreenshotService {
         }
     }
 
-    func performOCRToAI(on cgImage: CGImage) {
+    func performOCRToAI(on cgImage: CGImage, action: AIQuickActionKind = .ocrDigest) {
         ToastHUDController.shared.show(message: OmniL10n.loc("正在识别文字并发往 AI…"), symbol: "sparkles", accent: .purple)
 
         Task {
@@ -245,7 +267,7 @@ final class ScreenshotService {
                 ToastHUDController.shared.show(message: OmniL10n.loc("未识别到文字"), symbol: "text.magnifyingglass", accent: .secondary)
                 return
             }
-            onOCRTextToAI?(recognized, .ocrDigest)
+            onOCRTextToAI?(recognized, action)
         }
     }
 
@@ -272,7 +294,7 @@ final class ScreenshotService {
 
     private func showOCRWindow(text: String) {
         ocrWindowController?.close()
-        let sendToAIHandler: ((String, AIQuickActionKind) -> Void)? = (isAIEnabled?() ?? true)
+        let sendToAIHandler: ((String, AIQuickActionKind) -> Void)? = (isAIEnabled?() ?? false)
             ? { [weak self] editedText, action in
                 self?.onOCRTextToAI?(editedText, action)
             }

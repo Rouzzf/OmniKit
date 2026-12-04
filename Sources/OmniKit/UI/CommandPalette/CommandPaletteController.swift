@@ -52,6 +52,7 @@ final class CommandPaletteState {
     var appLanguage: AppLanguage = .system
     var installedExtensions: [InstalledOmniExtension] = []
     var isAIEnabled: Bool = true
+    var isAIReady: Bool = false
     var extensionListTitle: String? = nil
     var extensionListItems: [ExtensionListItem] = []
     var topRecentIDs: [String] = []
@@ -152,20 +153,24 @@ final class CommandPaletteState {
         }
 
         let liveQueryMatches = ClipboardIntentDetector.detect(from: trimmed)
+            .filter { $0.kind != .stackTrace || isAIReady }
             .map { $0.asCommandAction(sourceLabel: OmniL10n.loc("实时识别")) }
         let dynamicActions = buildDynamicQueryActions(for: trimmed)
+        let prioritizedLivePrefix: [CommandAction] = dynamicActions.first?.id == "live.ai.ask"
+            ? dynamicActions + liveQueryMatches
+            : liveQueryMatches + dynamicActions
         let rankedActions = FuzzySearch.filterAndRank(actions, query: term.isEmpty ? trimmed : term) { action in
             [action.title, action.keywords.joined(separator: " "), action.subtitle, action.category]
         }
 
         if scope == .tools {
-            return liveQueryMatches + dynamicActions + rankedActions
+            return prioritizedLivePrefix + rankedActions
         }
 
         // Scope == .all
         switch parsed {
         case .directPath, .filesOnly:
-            return fileResults + liveQueryMatches + dynamicActions
+            return fileResults + prioritizedLivePrefix
         case .appsOnly(let appTerm):
             if appTerm.isEmpty { return Array(installedApps.prefix(40)) }
             return FuzzySearch.filterAndRank(installedApps, query: appTerm) { action in
@@ -194,7 +199,7 @@ final class CommandPaletteState {
                 mergedToolAndApp.append((app, s))
             }
             mergedToolAndApp.sort { $0.score > $1.score }
-            return liveQueryMatches + dynamicActions + mergedToolAndApp.map(\.action) + Array(fileResults.prefix(10))
+            return prioritizedLivePrefix + mergedToolAndApp.map(\.action) + Array(fileResults.prefix(10))
         }
     }
 
@@ -446,6 +451,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         paletteState.appearanceMode = appState.appearanceMode
         paletteState.appLanguage = appState.appLanguage
         paletteState.isAIEnabled = appState.isEnabled(.aiAssistant)
+        paletteState.isAIReady = appState.isAIReady
         paletteState.installedExtensions = appState.installedExtensions
         paletteState.topRecentIDs = appState.commandFrecencyStore.topIDs(limit: 5)
         paletteState.frecencyBoostProvider = { [weak store = appState.commandFrecencyStore] id in
@@ -490,6 +496,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
            let clipText = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !clipText.isEmpty {
             let matches = ClipboardIntentDetector.detect(from: clipText)
+                .filter { $0.kind != .stackTrace || appState.isAIReady }
             paletteState.clipboardMatches = matches
             if !matches.isEmpty {
                 let flat = clipText.replacingOccurrences(of: "\n", with: " ")
@@ -604,9 +611,19 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     private func updatePanelHeightIfNeeded(forceReposition: Bool = false) {
         guard let panel else { return }
         let width: CGFloat = 700
-        let h = targetHeight()
+        let rawH = targetHeight()
+        let screenFrame = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: anchorMidX, y: anchorTopY)) })?.visibleFrame
+            ?? NSScreen.main?.visibleFrame
+        let h: CGFloat
+        let y: CGFloat
+        if let vf = screenFrame {
+            h = min(rawH, max(280, vf.height - 40))
+            y = max(vf.minY + 16, min(vf.maxY - h - 12, anchorTopY - h))
+        } else {
+            h = rawH
+            y = anchorTopY - h
+        }
         let x = anchorMidX - width / 2
-        let y = anchorTopY - h
         guard forceReposition
             || abs(panel.frame.origin.x - x) > 1.5
             || abs(panel.frame.origin.y - y) > 1.5
@@ -630,6 +647,14 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             },
             onOpenTool: { [weak self] action in
                 self?.openInStandaloneWindow(action)
+            },
+            onConfigureAI: { [weak self] in
+                guard let self else { return }
+                let selectedPrompt = self.paletteState.selectedAction?.previewLanguage == "ai_inline"
+                    ? self.paletteState.selectedAction?.previewContent
+                    : nil
+                self.hide()
+                self.appState.openAIAssistant(action: .ask, initialInput: selectedPrompt, autoRun: false, openSetup: true)
             },
             onRevealFile: { [weak self] path in
                 self?.hide()
@@ -671,6 +696,11 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             let promptText = String(action.payload.dropFirst("ai_inline::".count)).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !promptText.isEmpty else { return }
             appState.commandFrecencyStore.recordUse(id: action.id)
+            if !appState.isAIReady {
+                hide()
+                appState.openAIAssistant(action: .ask, initialInput: promptText, autoRun: false, openSetup: true)
+                return
+            }
             if appState.aiService.inlinePrompt == promptText,
                !appState.aiService.inlineOutput.isEmpty,
                !appState.aiService.inlineIsRunning {
@@ -714,14 +744,20 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     private func openInStandaloneWindow(_ action: CommandAction) {
         if action.payload.hasPrefix("ai_inline::") {
             let promptText = String(action.payload.dropFirst("ai_inline::".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !appState.isAIReady {
+                hide()
+                appState.openAIAssistant(action: .ask, initialInput: promptText, autoRun: false, openSetup: true)
+                return
+            }
             if appState.aiService.inlinePrompt != promptText {
                 appState.aiService.inlinePrompt = promptText
                 appState.aiService.inlineOutput = ""
                 appState.aiService.inlineError = nil
             }
-            hide()
+            let hasAnswer = !appState.aiService.inlineOutput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             appState.aiService.promoteInlineToMainThread()
-            appState.openAIAssistant(action: .ask, initialInput: nil, autoRun: false)
+            hide()
+            appState.openAIAssistant(action: .ask, initialInput: nil, autoRun: !hasAnswer && !promptText.isEmpty)
             return
         }
         let targetPayload = action.secondaryToolPayload
@@ -781,11 +817,13 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
                 return nil
             }
 
-            // Tab cycles search scope
-            if event.keyCode == 48 && mods.isEmpty {
+            // Tab / Shift+Tab cycles search scope (disabled inside extension list mode)
+            if event.keyCode == 48 && (mods.isEmpty || mods == .shift) {
+                guard self.paletteState.extensionListTitle == nil else { return event }
                 let allScopes = CommandPaletteState.SearchScope.allCases
                 if let idx = allScopes.firstIndex(of: self.paletteState.scope) {
-                    self.paletteState.scope = allScopes[(idx + 1) % allScopes.count]
+                    let delta = mods.contains(.shift) ? -1 : 1
+                    self.paletteState.scope = allScopes[(idx + delta + allScopes.count) % allScopes.count]
                     self.scheduleLocalFileSearch()
                     self.updatePanelHeightIfNeeded()
                 }
@@ -804,7 +842,9 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
 
             switch event.keyCode {
             case 53: // Esc
-                if self.paletteState.extensionListTitle != nil {
+                if self.appState.aiService.inlineIsRunning {
+                    self.appState.aiService.cancelInlinePaletteQuery()
+                } else if self.paletteState.extensionListTitle != nil {
                     self.paletteState.extensionListTitle = nil
                     self.paletteState.extensionListItems = []
                     self.paletteState.query = ""
@@ -826,7 +866,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
                     self.updatePanelHeightIfNeeded()
                 }
                 return nil
-            case 36: // Return
+            case 36, 76: // Return or Numpad Enter
                 guard let chosen = self.paletteState.selectedAction else { return event }
                 if mods.contains(.option), let copyVal = chosen.instantCopyValue {
                     if chosen.payload.hasPrefix("killport:") {

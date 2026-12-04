@@ -10,6 +10,12 @@ struct FocusTimerView: View {
     @Bindable var appState: AppState
     @State private var showClearConfirm = false
 
+    private static let historyDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        return f
+    }()
+
     private var timer: FocusTimerService {
         appState.focusTimerService
     }
@@ -193,11 +199,6 @@ struct FocusTimerView: View {
                                 .foregroundStyle(.tertiary)
                                 .padding(.vertical, 8)
                         } else {
-                            let df: DateFormatter = {
-                                let f = DateFormatter()
-                                f.dateFormat = "MM-dd HH:mm"
-                                return f
-                            }()
                             VStack(spacing: 6) {
                                 ForEach(timer.sessions.prefix(15)) { rec in
                                     HStack(spacing: 10) {
@@ -211,7 +212,7 @@ struct FocusTimerView: View {
                                         Text(OmniL10n.locf("%@ 分钟", "\(max(1, Int(rec.durationSeconds / 60)))"))
                                             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                             .foregroundStyle(.secondary)
-                                        Text(df.string(from: rec.completedAt))
+                                        Text(Self.historyDateFormatter.string(from: rec.completedAt))
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(.tertiary)
                                     }
@@ -241,11 +242,13 @@ struct FocusTimerView: View {
 
 struct ScratchpadView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniAskAI) private var omniAskAI
     let appState: AppState
 
     @State private var selectedNoteID: UUID?
     @State private var viewMode = 0 // 0: 纯编辑, 1: 分栏预览, 2: 纯预览
     @State private var inlineEvalOutput: String?
+    @State private var lastConsumedInboxRev = 0
     @State private var showNewNoteSheet = false
     @State private var newNoteTitle = ""
     @State private var newNoteHex = "#3B82F6"
@@ -364,12 +367,44 @@ struct ScratchpadView: View {
                     OmniActionButton(title: OmniL10n.loc("行内算式计算"), systemImage: "function", role: .secondary, height: 26) {
                         evaluateLastNonEmptyLine(in: contentBinding)
                     }
+                    .keyboardShortcut("e", modifiers: .command)
+                    .help(OmniL10n.loc("计算最后一行算式/单位换算 (⌘E)"))
 
                     if let evalResult = inlineEvalOutput {
                         OmniBadge(text: "= \(evalResult)", color: .orange, showDot: true)
                     }
 
                     Spacer()
+
+                    if appState.isAIReady && !contentBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Menu {
+                            Button(OmniL10n.loc("AI 整理为结构化 Markdown")) {
+                                omniAskAI?(.polish, OmniL10n.locf("请将以下草稿整理为结构清晰的 Markdown（保留全部要点与数字，合理使用标题与列表）：\n%@", contentBinding.wrappedValue))
+                            }
+                            Button(OmniL10n.loc("AI 提炼核心摘要")) {
+                                omniAskAI?(.summarize, contentBinding.wrappedValue)
+                            }
+                            Button(OmniL10n.loc("AI 提取待办清单 (- [ ])")) {
+                                omniAskAI?(.summarize, OmniL10n.locf("请从以下内容中提取可执行的 Markdown 待办清单（每行以 - [ ] 开头）：\n%@", contentBinding.wrappedValue))
+                            }
+                            Button(OmniL10n.loc("AI 文本润色")) {
+                                omniAskAI?(.polish, contentBinding.wrappedValue)
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text("AI")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                            .padding(.horizontal, 9)
+                            .frame(height: 24)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.14)))
+                            .foregroundStyle(Color.accentColor)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                    }
 
                     CopyActionButton(title: OmniL10n.loc("复制全文"), valueToCopy: contentBinding.wrappedValue, compact: true)
 
@@ -396,11 +431,11 @@ struct ScratchpadView: View {
                     case 1:
                         HStack(spacing: 12) {
                             OmniCodeEditor(title: OmniL10n.loc("Markdown 源码"), text: contentBinding, showPasteClear: false, language: .plain)
-                            markdownPreviewCard(contentBinding.wrappedValue)
+                            markdownPreviewCard(contentBinding.wrappedValue, contentBinding: contentBinding)
                         }
                         .padding(14)
                     default:
-                        markdownPreviewCard(contentBinding.wrappedValue)
+                        markdownPreviewCard(contentBinding.wrappedValue, contentBinding: contentBinding)
                             .padding(14)
                     }
                 }
@@ -429,6 +464,13 @@ struct ScratchpadView: View {
             if selectedNoteID == nil {
                 selectedNoteID = appState.scratchpadNotes.first?.id
             }
+            consumeInboxIfNeeded()
+        }
+        .onChange(of: appState.toolInboxRevision(for: .scratchpad)) { _, _ in
+            consumeInboxIfNeeded()
+        }
+        .onDisappear {
+            appState.scratchpadStore.flushImmediately()
         }
         .sheet(isPresented: $showNewNoteSheet) {
             VStack(alignment: .leading, spacing: 12) {
@@ -533,26 +575,46 @@ struct ScratchpadView: View {
         }
     }
 
-    private func markdownPreviewCard(_ raw: String) -> some View {
+    private func consumeInboxIfNeeded() {
+        let rev = appState.toolInboxRevision(for: .scratchpad)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        guard let incoming = appState.latestToolInput(for: .scratchpad),
+              !incoming.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if var active = activeNote, active.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            active.content = incoming
+            appState.updateScratchpadNote(active)
+        } else if activeNote?.content != incoming {
+            let created = appState.addScratchpadNote(
+                title: OmniL10n.locf("传入文本 %@", "\(appState.scratchpadNotes.count + 1)"),
+                content: incoming,
+                accentHex: paletteColors[appState.scratchpadNotes.count % paletteColors.count]
+            )
+            selectedNoteID = created.id
+        }
+    }
+
+    private func toggleChecklistLine(_ lineIndex: Int, in contentBinding: Binding<String>) {
+        var lines = contentBinding.wrappedValue.components(separatedBy: .newlines)
+        guard lines.indices.contains(lineIndex) else { return }
+        let line = lines[lineIndex]
+        if let range = line.range(of: "- [ ] ") {
+            lines[lineIndex] = line.replacingCharacters(in: range, with: "- [x] ")
+        } else if let range = line.range(of: "- [x] ", options: [.caseInsensitive]) {
+            lines[lineIndex] = line.replacingCharacters(in: range, with: "- [ ] ")
+        }
+        contentBinding.wrappedValue = lines.joined(separator: "\n")
+    }
+
+    private func markdownPreviewCard(_ raw: String, contentBinding: Binding<String>) -> some View {
         ScrollView {
-            let lines = raw.components(separatedBy: .newlines)
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    if line.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Spacer().frame(height: 6)
-                    } else if let attributed = try? AttributedString(markdown: line) {
-                        Text(attributed)
-                            .font(.system(size: 13.5))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                    } else {
-                        Text(line)
-                            .font(.system(size: 13.5))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                    }
+            OmniMarkdownView(
+                markdown: raw,
+                appLanguage: appState.appLanguage,
+                onToggleChecklistLine: { lineIdx in
+                    toggleChecklistLine(lineIdx, in: contentBinding)
                 }
-            }
+            )
             .padding(14)
         }
         .background(
@@ -619,6 +681,7 @@ struct AppUpdaterView: View {
     @State private var isScanning = false
     @State private var hasScanned = false
     @State private var isUpgrading = false
+    @State private var upgradeProcess: Process?
     @State private var upgradeLog = ""
     @State private var showLog = false
     @State private var errorMessage: String?
@@ -675,16 +738,25 @@ struct AppUpdaterView: View {
                         Spacer()
 
                         HStack(spacing: 8) {
-                            if !brewCandidates.isEmpty {
+                            if isUpgrading {
                                 OmniActionButton(
-                                    title: isUpgrading ? OmniL10n.loc("升级中…") : OmniL10n.locf("一键升级 Brew (%@)", "\(brewCandidates.count)"),
+                                    title: OmniL10n.loc("取消升级"),
+                                    systemImage: "stop.circle",
+                                    role: .destructive,
+                                    height: 28
+                                ) {
+                                    upgradeProcess?.terminate()
+                                }
+                            } else if !brewCandidates.isEmpty {
+                                OmniActionButton(
+                                    title: OmniL10n.locf("一键升级 Brew (%@)", "\(brewCandidates.count)"),
                                     systemImage: "bolt.fill",
                                     role: .secondary,
                                     height: 28
                                 ) {
                                     upgradeAllBrew()
                                 }
-                                .disabled(isUpgrading || isScanning)
+                                .disabled(isScanning)
                             }
 
                             OmniActionButton(
@@ -865,35 +937,61 @@ struct AppUpdaterView: View {
     }
 
     private func runBrewUpgrade(brewPath: String, arguments: [String], label: String) {
+        guard !isUpgrading else { return }
         isUpgrading = true
         showLog = true
         upgradeLog += "==> \(brewPath) \(arguments.joined(separator: " "))\n"
 
-        Task {
-            let output: String = await Task.detached(priority: .userInitiated) {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: brewPath)
-                p.arguments = arguments
-                var env = ProcessInfo.processInfo.environment
-                env["HOMEBREW_NO_AUTO_UPDATE"] = "1"
-                p.environment = env
-                let pipe = Pipe()
-                p.standardOutput = pipe
-                p.standardError = pipe
-                do {
-                    try p.run()
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                    p.waitUntilExit()
-                    return String(data: data, encoding: .utf8) ?? ""
-                } catch {
-                    return OmniL10n.locf("执行失败：%@\n", "\(error.localizedDescription)")
-                }
-            }.value
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: brewPath)
+        p.arguments = arguments
+        var env = ProcessInfo.processInfo.environment
+        env["HOMEBREW_NO_AUTO_UPDATE"] = "1"
+        p.environment = env
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = pipe
+        upgradeProcess = p
 
-            upgradeLog += output + "\n"
-            isUpgrading = false
-            ToastHUDController.shared.show(message: OmniL10n.locf("已完成「%@」升级", "\(label)"), symbol: "checkmark.seal.fill", accent: .green)
-            scanUpdates()
+        pipe.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            guard !chunk.isEmpty, let str = String(data: chunk, encoding: .utf8) else { return }
+            Task { @MainActor in
+                upgradeLog += str
+            }
+        }
+
+        Task.detached(priority: .userInitiated) {
+            do {
+                try p.run()
+                p.waitUntilExit()
+                pipe.fileHandleForReading.readabilityHandler = nil
+                let remaining = pipe.fileHandleForReading.readDataToEndOfFile()
+                let tail = String(data: remaining, encoding: .utf8) ?? ""
+                let exitCode = p.terminationStatus
+                await MainActor.run {
+                    if !tail.isEmpty {
+                        upgradeLog += tail
+                    }
+                    upgradeLog += "\n"
+                    upgradeProcess = nil
+                    isUpgrading = false
+                    if exitCode == 0 {
+                        ToastHUDController.shared.show(message: OmniL10n.locf("已完成「%@」升级", "\(label)"), symbol: "checkmark.seal.fill", accent: .green)
+                    } else {
+                        ToastHUDController.shared.show(message: OmniL10n.locf("「%@」升级退出异常（状态码 %@）", "\(label)", "\(exitCode)"), symbol: "exclamationmark.triangle.fill", accent: .red)
+                    }
+                    scanUpdates()
+                }
+            } catch {
+                pipe.fileHandleForReading.readabilityHandler = nil
+                await MainActor.run {
+                    upgradeLog += OmniL10n.locf("执行失败：%@\n", "\(error.localizedDescription)")
+                    upgradeProcess = nil
+                    isUpgrading = false
+                    ToastHUDController.shared.show(message: OmniL10n.locf("升级失败：%@", error.localizedDescription), symbol: "exclamationmark.triangle.fill", accent: .red)
+                }
+            }
         }
     }
 }

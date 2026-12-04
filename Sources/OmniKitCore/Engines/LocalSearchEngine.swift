@@ -519,22 +519,34 @@ public enum LocalSearchEngine {
             return []
         }
 
+        let readLock = NSLock()
         var readData = Data()
         let readGroup = DispatchGroup()
         readGroup.enter()
         DispatchQueue.global(qos: .utility).async {
-            readData = outPipe.fileHandleForReading.readDataToEndOfFile()
+            let captured = outPipe.fileHandleForReading.readDataToEndOfFile()
+            readLock.lock()
+            readData = captured
+            readLock.unlock()
             readGroup.leave()
         }
 
         if sema.wait(timeout: .now() + timeout) == .timedOut {
             p.terminate()
-            _ = readGroup.wait(timeout: .now() + 0.2)
+            _ = readGroup.wait(timeout: .now() + 0.3)
+            try? outPipe.fileHandleForReading.close()
             return []
         }
-        _ = readGroup.wait(timeout: .now() + 0.5)
+        guard readGroup.wait(timeout: .now() + 1.0) == .success else {
+            try? outPipe.fileHandleForReading.close()
+            return []
+        }
 
-        guard let output = String(data: readData, encoding: .utf8), !output.isEmpty else {
+        readLock.lock()
+        let snapshot = readData
+        readLock.unlock()
+
+        guard let output = String(data: snapshot, encoding: .utf8), !output.isEmpty else {
             return []
         }
         return output

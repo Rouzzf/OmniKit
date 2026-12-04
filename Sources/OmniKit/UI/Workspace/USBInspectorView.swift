@@ -3,6 +3,7 @@ import SwiftUI
 
 struct USBInspectorView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniAskAI) private var omniAskAI
     let appState: AppState
 
     @State private var snapshot: HardwareConnectivitySnapshot?
@@ -22,6 +23,16 @@ struct USBInspectorView: View {
                 }
 
                 Spacer()
+
+                if appState.isAIReady, let snap = snapshot {
+                    OmniActionButton(title: OmniL10n.loc("AI 链路诊断"), systemImage: "sparkles", role: .secondary) {
+                        let summary = (snap.thunderboltDevices + snap.usbDevices).map {
+                            "- \($0.name) [\($0.busType)] | \($0.speedTierLabel) | \($0.manufacturer)" + ($0.currentMa.map { " | \($0)mA" } ?? "")
+                        }.joined(separator: "\n")
+                        let power = snap.powerAdapter.isConnected ? "PD \(snap.powerAdapter.watts ?? 0)W" : "Battery"
+                        omniAskAI?(.ask, OmniL10n.locf("请诊断以下 macOS USB/Thunderbolt 硬件拓扑与协商速率（识别是否存在劣质线缆降速、供电不足或拓展坞瓶颈）：\n供电：%@\n设备列表：\n%@", power, summary.isEmpty ? "None" : summary))
+                    }
+                }
 
                 OmniActionButton(
                     title: isScanning ? appState.t("探测总线中…", "Probing Bus…") : appState.t("重新扫描硬件链路", "Rescan Devices"),
@@ -100,7 +111,7 @@ struct USBInspectorView: View {
                         Text("·")
                         Text(dev.busType)
                         if let mA = dev.currentMa {
-                            Text(OmniL10n.locf("· 电流 %@", "\(mA)"))
+                            Text(OmniL10n.locf("· 电流 %@ mA", "\(mA)"))
                         }
                     }
                     .font(OmniFont.caption)
@@ -128,7 +139,14 @@ struct USBInspectorView: View {
 
 struct PrivacyGuardView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
+
+    private static let eventTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
 
     private var guardSvc: PrivacyGuardService {
         appState.privacyGuardService
@@ -142,6 +160,10 @@ struct PrivacyGuardView: View {
                 Toggle(OmniL10n.loc("开启摄像头 / 麦克风后台占用实时提醒 (OverSight)"), isOn: $bindableGuard.isEnabled)
                     .font(.system(size: 13.5, weight: .semibold))
                 Spacer()
+                OmniActionButton(title: OmniL10n.loc("查看进程明细"), systemImage: "cpu", role: .secondary, height: 26) {
+                    appState.systemMonitorTab = 1
+                    omniOpenTool?(.systemMonitor, nil)
+                }
                 OmniActionButton(title: OmniL10n.loc("立即检测"), systemImage: "shield.lefthalf.filled", role: .secondary, height: 26) {
                     guardSvc.sampleNow()
                 }
@@ -207,11 +229,6 @@ struct PrivacyGuardView: View {
                             subtitle: OmniL10n.loc("开启监控后，一旦系统麦克风或摄像头被任意软件唤醒，将在右上角/顶部即时弹窗提醒")
                         )
                     } else {
-                        let df: DateFormatter = {
-                            let f = DateFormatter()
-                            f.dateFormat = "HH:mm:ss"
-                            return f
-                        }()
                         VStack(spacing: 6) {
                             ForEach(guardSvc.events) { ev in
                                 OmniCard(padding: 9) {
@@ -220,7 +237,7 @@ struct PrivacyGuardView: View {
                                         Text(ev.becameActive ? OmniL10n.locf("开始调用：%@", "\(ev.deviceName)") : OmniL10n.locf("已释放：%@", "\(ev.deviceName)"))
                                             .font(.system(size: 12.5))
                                         Spacer()
-                                        Text(df.string(from: ev.timestamp))
+                                        Text(Self.eventTimeFormatter.string(from: ev.timestamp))
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(.tertiary)
                                     }

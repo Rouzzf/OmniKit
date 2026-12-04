@@ -25,6 +25,8 @@ public struct ScratchpadNote: Identifiable, Codable, Sendable, Equatable {
 public final class ScratchpadStore {
     private let fileURL: URL
     public private(set) var notes: [ScratchpadNote] = []
+    private let writeQueue = DispatchQueue(label: "com.omnikit.scratchpad.io", qos: .utility)
+    private var pendingSaveWorkItem: DispatchWorkItem?
 
     public init(storageDirectory: URL) {
         try? FileManager.default.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
@@ -40,10 +42,10 @@ public final class ScratchpadStore {
             return
         }
         notes = Self.defaultNotes()
-        save()
+        saveImmediate()
     }
 
-    public func update(_ note: ScratchpadNote) {
+    public func update(_ note: ScratchpadNote, immediate: Bool = true) {
         var updated = note
         updated.updatedAt = Date()
         if let idx = notes.firstIndex(where: { $0.id == note.id }) {
@@ -51,14 +53,18 @@ public final class ScratchpadStore {
         } else {
             notes.append(updated)
         }
-        save()
+        if immediate {
+            saveImmediate()
+        } else {
+            scheduleDebouncedSave()
+        }
     }
 
     @discardableResult
     public func add(title: String, content: String = "", accentHex: String = "#3B82F6") -> ScratchpadNote {
         let item = ScratchpadNote(title: title, content: content, accentHex: accentHex)
         notes.append(item)
-        save()
+        saveImmediate()
         return item
     }
 
@@ -67,17 +73,42 @@ public final class ScratchpadStore {
         if notes.isEmpty {
             notes = Self.defaultNotes()
         }
-        save()
+        saveImmediate()
     }
 
     public func replaceAll(_ nextNotes: [ScratchpadNote]) {
         notes = nextNotes.isEmpty ? Self.defaultNotes() : nextNotes
-        save()
+        saveImmediate()
     }
 
-    private func save() {
-        if let data = try? JSONEncoder().encode(notes) {
-            try? data.write(to: fileURL, options: .atomic)
+    public func flushImmediately() {
+        pendingSaveWorkItem?.cancel()
+        pendingSaveWorkItem = nil
+        saveImmediate()
+    }
+
+    private func scheduleDebouncedSave() {
+        pendingSaveWorkItem?.cancel()
+        let snapshot = notes
+        let targetURL = fileURL
+        let work = DispatchWorkItem {
+            if let data = try? JSONEncoder().encode(snapshot) {
+                try? data.write(to: targetURL, options: .atomic)
+            }
+        }
+        pendingSaveWorkItem = work
+        writeQueue.asyncAfter(deadline: .now() + .milliseconds(400), execute: work)
+    }
+
+    private func saveImmediate() {
+        pendingSaveWorkItem?.cancel()
+        pendingSaveWorkItem = nil
+        let snapshot = notes
+        let targetURL = fileURL
+        writeQueue.sync {
+            if let data = try? JSONEncoder().encode(snapshot) {
+                try? data.write(to: targetURL, options: .atomic)
+            }
         }
     }
 

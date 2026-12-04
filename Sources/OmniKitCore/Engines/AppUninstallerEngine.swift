@@ -107,7 +107,8 @@ public enum AppUninstallerEngine {
         "/Library/Application Scripts/",
         "/Library/Frameworks/",
         "/Library/Extensions/",
-        "/Library/Receipts/"
+        "/Library/Receipts/",
+        "/Library/Java/JavaVirtualMachines/"
     ]
 
     private static let safeOrphanAllowlistPrefixes: [String] = [
@@ -126,9 +127,11 @@ public enum AppUninstallerEngine {
             guard !raw.contains("\0"), !raw.contains("\n"), !raw.contains("\r") else { continue }
             let rawComponents = raw.split(separator: "/")
             guard !rawComponents.contains("..") else { continue }
-            let standardized = URL(fileURLWithPath: raw).standardized.path
+            let url = URL(fileURLWithPath: raw).standardized
+            let resolvedParent = url.deletingLastPathComponent().resolvingSymlinksInPath().path + "/"
+            let standardized = url.path
             guard privilegedLibrarySubdirs.contains(where: { prefix in
-                guard standardized.hasPrefix(prefix) else { return false }
+                guard standardized.hasPrefix(prefix), resolvedParent.hasPrefix(prefix) else { return false }
                 let remainder = standardized.dropFirst(prefix.count)
                 return !remainder.isEmpty && remainder != "." && remainder != ".."
             }) else {
@@ -261,8 +264,10 @@ public enum AppUninstallerEngine {
                     return .exact
                 }
             }
-            for candidate in [appNameLower, fileStemLower, compactNameLower, compactStemLower] where candidate.count >= 4 {
-                guard !protectedDotfileNames.contains(candidate) else { continue }
+            for candidate in [appNameLower, fileStemLower, compactNameLower, compactStemLower]
+            where candidate.count >= 4
+                && !protectedDotfileNames.contains(candidate)
+                && !genericBundleComponents.contains(candidate) {
                 if itemNameLower == candidate
                     || itemNameLower.hasPrefix(candidate + ".")
                     || itemNameLower.hasPrefix(candidate + "-")
@@ -339,12 +344,19 @@ public enum AppUninstallerEngine {
                     guard strength != .none else { continue }
                     let key = item.standardizedFileURL.path
                     guard seenPaths.insert(key).inserted else { continue }
+                    let matchedByBundleID: Bool = {
+                        guard let bid = bundleIdLower, !bid.isEmpty else { return false }
+                        return itemName == bid
+                            || itemName.hasPrefix(bid + ".")
+                            || itemName.hasPrefix(bid + "-")
+                            || itemName.hasPrefix(bid + "_")
+                    }()
                     found.append(AssociatedAppFile(
                         url: item,
                         category: loc.category,
                         sizeBytes: directorySize(at: item),
                         requiresAdmin: true,
-                        isSelected: strength == .exact
+                        isSelected: strength == .exact && matchedByBundleID
                     ))
                 }
             }

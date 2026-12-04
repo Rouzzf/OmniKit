@@ -252,8 +252,14 @@ public enum HTTPPacketParser {
             if lower == "proxy-connection" || lower == "connection" || lower == "accept-encoding" {
                 continue
             }
+            if head.isChunked && (lower == "transfer-encoding" || lower == "content-length") {
+                continue
+            }
             if lower == "host" { hasHost = true }
             lines.append("\(h.name): \(h.value)")
+        }
+        if head.isChunked {
+            lines.append("Content-Length: \(body.count)")
         }
         if !hasHost {
             let formattedHost = head.host.contains(":") ? "[\(head.host)]" : head.host

@@ -18,8 +18,9 @@ struct RightClickHelperView: View {
     @State private var scannedApps: [DiscoveredApp] = []
     @State private var appPickerQuery = ""
 
-    // Add Template Sheet State
+    // Add / Edit Template Sheet State
     @State private var showNewTemplateSheet = false
+    @State private var editingTemplateID: String? = nil
     @State private var tmplTitle = ""
     @State private var tmplExt = "yaml"
     @State private var tmplStem = "config"
@@ -129,7 +130,7 @@ struct RightClickHelperView: View {
 
                 VStack(alignment: .trailing, spacing: 8) {
                     HStack(spacing: 8) {
-                        OmniActionButton(title: OmniL10n.locf("呼出超级菜单 (%@)", "\(appState.hotkeyManager.displayLabel(for: .rightClickMenu))"), systemImage: "sparkles", role: .secondary, height: 28) {
+                        OmniActionButton(title: OmniL10n.locf("呼出超级菜单 (%@)", "\(appState.hotkeyManager.displayLabel(for: .rightClickMenu))"), systemImage: "cursorarrow.rays", role: .secondary, height: 28) {
                             appState.onTriggerRightClickMenu?()
                         }
                         OmniActionButton(title: OmniL10n.loc("一键同步到访达右键"), systemImage: "arrow.triangle.2.circlepath.circle.fill", role: .primary, height: 28) {
@@ -153,11 +154,11 @@ struct RightClickHelperView: View {
                     OmniActionButton(title: OmniL10n.loc("手动选择 .app…"), systemImage: "folder.badge.plus", role: .secondary, height: 28) {
                         browseCustomAppBundle()
                     }
-                    OmniActionButton(title: OmniL10n.loc("自动识别本机应用"), systemImage: "wand.and.stars", role: .secondary, height: 28) {
+                    OmniActionButton(title: OmniL10n.loc("自动识别本机应用"), systemImage: "magnifyingglass.circle.fill", role: .secondary, height: 28) {
                         let added = appState.rediscoverRightClickApps()
                         ToastHUDController.shared.show(
                             message: added > 0 ? OmniL10n.locf("新识别并添加了 %@ 个本机应用", "\(added)") : OmniL10n.loc("本机常见编辑器与终端已全部在列表中"),
-                            symbol: "wand.and.stars",
+                            symbol: "magnifyingglass.circle.fill",
                             accent: .blue
                         )
                     }
@@ -333,6 +334,7 @@ struct RightClickHelperView: View {
             OmniCard(padding: 13) {
                 HStack(spacing: 10) {
                     OmniActionButton(title: OmniL10n.loc("新增新建文件模板"), systemImage: "doc.badge.plus", role: .primary, height: 28) {
+                        editingTemplateID = nil
                         tmplTitle = ""
                         tmplExt = "yaml"
                         tmplStem = "config"
@@ -390,6 +392,23 @@ struct RightClickHelperView: View {
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .controlSize(.small)
+
+                            Button {
+                                editingTemplateID = tmpl.id
+                                tmplTitle = tmpl.title
+                                tmplExt = tmpl.fileExtension
+                                tmplStem = tmpl.stem
+                                tmplContent = tmpl.defaultContent
+                                tmplExec = tmpl.isExecutable
+                                showNewTemplateSheet = true
+                            } label: {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 24, height: 24)
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(OmniPalette.subtleSurface(colorScheme)))
+                            }
+                            .buttonStyle(.plain)
 
                             Button {
                                 appState.removeCustomNewFileTemplate(id: tmpl.id)
@@ -595,7 +614,7 @@ struct RightClickHelperView: View {
 
     private var newTemplateSheetView: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(OmniL10n.loc("新增访达新建文件模板"))
+            Text(editingTemplateID == nil ? OmniL10n.loc("新增访达新建文件模板") : OmniL10n.loc("编辑访达新建文件模板"))
                 .font(.system(size: 15, weight: .bold))
 
             HStack(spacing: 10) {
@@ -630,18 +649,32 @@ struct RightClickHelperView: View {
                     let cleanExt = tmplExt.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
                     let cleanStem = tmplStem.trimmingCharacters(in: .whitespacesAndNewlines)
                     let finalTitle = cleanTitle.isEmpty ? OmniL10n.locf("新建 .%@", "\(cleanExt.isEmpty ? "txt" : cleanExt)") : cleanTitle
-                    let newTmpl = CustomNewFileTemplate(
-                        title: finalTitle,
-                        stem: cleanStem.isEmpty ? "Untitled" : cleanStem,
-                        fileExtension: cleanExt,
-                        defaultContent: tmplContent,
-                        isExecutable: tmplExec,
-                        isEnabled: true,
-                        sfSymbol: tmplExec ? "terminal" : "doc.text"
-                    )
-                    appState.addCustomNewFileTemplate(newTmpl)
+                    if let editID = editingTemplateID {
+                        var next = appState.rightClickConfig
+                        if let i = next.templates.firstIndex(where: { $0.id == editID }) {
+                            next.templates[i].title = finalTitle
+                            next.templates[i].stem = cleanStem.isEmpty ? "Untitled" : cleanStem
+                            next.templates[i].fileExtension = cleanExt
+                            next.templates[i].defaultContent = tmplContent
+                            next.templates[i].isExecutable = tmplExec
+                            next.templates[i].sfSymbol = tmplExec ? "terminal" : "doc.text"
+                            appState.updateRightClickConfig(next)
+                        }
+                    } else {
+                        let newTmpl = CustomNewFileTemplate(
+                            title: finalTitle,
+                            stem: cleanStem.isEmpty ? "Untitled" : cleanStem,
+                            fileExtension: cleanExt,
+                            defaultContent: tmplContent,
+                            isExecutable: tmplExec,
+                            isEnabled: true,
+                            sfSymbol: tmplExec ? "terminal" : "doc.text"
+                        )
+                        appState.addCustomNewFileTemplate(newTmpl)
+                    }
+                    editingTemplateID = nil
                     showNewTemplateSheet = false
-                    ToastHUDController.shared.show(message: OmniL10n.locf("已添加模板「%@」", "\(finalTitle)"), symbol: "checkmark.circle.fill", accent: .green)
+                    ToastHUDController.shared.show(message: OmniL10n.locf("已保存模板「%@」", "\(finalTitle)"), symbol: "checkmark.circle.fill", accent: .green)
                 }
             }
         }
@@ -705,7 +738,7 @@ struct RightClickHelperView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let name = FileManager.default.displayName(atPath: url.path)
-            .replacingOccurrences(of: ".app", with: "", options: [.caseInsensitive, .anchored])
+            .replacingOccurrences(of: ".app", with: "", options: [.caseInsensitive, .anchored, .backwards])
         let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")) as? [String: Any]
         let bundleID = (info?["CFBundleIdentifier"] as? String) ?? ""
         let lower = name.lowercased()
@@ -794,9 +827,18 @@ struct RightClickHelperView: View {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
             p.arguments = ["write", "com.apple.finder", "AppleShowAllFiles", "-bool", show ? "YES" : "NO"]
-            try? p.run()
-            p.waitUntilExit()
-            restartFinder()
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            do {
+                try p.run()
+                p.waitUntilExit()
+                guard p.terminationStatus == 0 else { return }
+                Task { @MainActor in
+                    showRestartFinderConfirm = true
+                }
+            } catch {
+                // ignore launch failure cleanly
+            }
         }
     }
 
@@ -805,8 +847,14 @@ struct RightClickHelperView: View {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
             p.arguments = ["Finder"]
-            try? p.run()
-            p.waitUntilExit()
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            do {
+                try p.run()
+                p.waitUntilExit()
+            } catch {
+                // ignore launch failure cleanly
+            }
         }
     }
 }

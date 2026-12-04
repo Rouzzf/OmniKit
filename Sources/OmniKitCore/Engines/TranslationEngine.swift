@@ -65,6 +65,13 @@ public enum TranslationLanguage: String, CaseIterable, Codable, Sendable, Identi
     }
 }
 
+public enum TranslationBackendMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case freeEngines
+    case unifiedOmniAI
+
+    public var id: String { rawValue }
+}
+
 public struct CustomTranslateAPIConfig: Codable, Sendable, Equatable {
     public var baseURL: String
     public var apiKey: String
@@ -80,9 +87,17 @@ public struct CustomTranslateAPIConfig: Codable, Sendable, Equatable {
         self.model = model
     }
 
+    public var isLocalEndpoint: Bool {
+        AIAssistantConfig.isLocalOrLANHost(baseURL)
+    }
+
     public var isConfigured: Bool {
-        !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let cleanBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanBase.isEmpty else { return false }
+        if isLocalEndpoint {
+            return !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 
@@ -319,7 +334,7 @@ public enum TranslationEngine {
                     sourceText: trimmed,
                     translatedText: customText,
                     dictionaryDefinitions: dictDef,
-                    engineName: OmniL10n.locf("自定义 AI (%@)", "\(api.model)"),
+                    engineName: "\(OmniL10n.loc("AI 引擎")) · \(api.model)",
                     sourceLanguage: source.googleCode,
                     targetLanguage: resolvedTarget.googleCode,
                     latencyMs: ms
@@ -330,11 +345,11 @@ public enum TranslationEngine {
                     sourceText: trimmed,
                     translatedText: dictDef ?? "",
                     dictionaryDefinitions: dictDef,
-                    engineName: OmniL10n.locf("自定义 AI (%@)", "\(api.model)"),
+                    engineName: "\(OmniL10n.loc("AI 引擎")) · \(api.model)",
                     sourceLanguage: source.googleCode,
                     targetLanguage: resolvedTarget.googleCode,
                     latencyMs: ms,
-                    errorMessage: OmniL10n.locf("自定义 AI 请求失败：%@", "\(apiErr)")
+                    errorMessage: "\(OmniL10n.loc("AI 引擎")) · \(apiErr)"
                 )
             }
         }
@@ -492,11 +507,14 @@ public enum TranslationEngine {
         ]
 
         guard let bodyData = try? JSONSerialization.data(withJSONObject: body) else { return .failure(OmniL10n.loc("请求序列化失败")) }
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "POST"
         req.httpBody = bodyData
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("Bearer \(apiConfig.apiKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
+        let cleanKey = apiConfig.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanKey.isEmpty {
+            req.setValue("Bearer \(cleanKey)", forHTTPHeaderField: "Authorization")
+        }
 
         do {
             let (data, resp) = try await customAPISession.data(for: req)
@@ -504,7 +522,7 @@ public enum TranslationEngine {
                 return .failure(OmniL10n.loc("无 HTTP 响应"))
             }
             guard (200...299).contains(http.statusCode) else {
-                return .failure("HTTP \(http.statusCode)")
+                return .failure(AIAssistantEngine.extractErrorMessage(from: data, statusCode: http.statusCode))
             }
             if let text = parseOpenAIChatJSON(data) {
                 return .success(text)

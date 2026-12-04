@@ -548,20 +548,27 @@ public enum RightClickHelperEngine {
         let ext = template.fileExtension
             .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
             .replacingOccurrences(of: "/", with: "")
+            .replacingOccurrences(of: "\\", with: "")
             .replacingOccurrences(of: "\0", with: "")
         let filenameBase = ext.isEmpty ? stem : "\(stem).\(ext)"
         let dotExt = ext.isEmpty ? "" : ".\(ext)"
+        let quotedStem = shellSingleQuote(stem)
+        let quotedDotExt = shellSingleQuote(dotExt)
+        let quotedFilenameBase = shellSingleQuote(filenameBase)
         let quotedContent = shellSingleQuote(template.defaultContent)
         let chmodLine = template.isExecutable ? "\n/bin/chmod +x \"$TARGET\"" : ""
 
         return """
+        STEM=\(quotedStem)
+        DOT_EXT=\(quotedDotExt)
+        FILE_BASE=\(quotedFilenameBase)
         for f in "$@"; do
             DIR="$f"
             [ -f "$f" ] && DIR="$(/usr/bin/dirname "$f")"
-            TARGET="$DIR/\(filenameBase)"
+            TARGET="$DIR/$FILE_BASE"
             IDX=2
             while [ -e "$TARGET" ]; do
-                TARGET="$DIR/\(stem) $IDX\(dotExt)"
+                TARGET="$DIR/${STEM} ${IDX}${DOT_EXT}"
                 IDX=$((IDX + 1))
             done
             /usr/bin/printf '%s' \(quotedContent) > "$TARGET"\(chmodLine)

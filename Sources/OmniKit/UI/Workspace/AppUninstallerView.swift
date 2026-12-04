@@ -3,6 +3,8 @@ import OmniKitCore
 import SwiftUI
 
 struct AppUninstallerView: View {
+    @Environment(\.omniAskAI) private var omniAskAI
+    @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
 
     private enum Mode: Int {
@@ -16,12 +18,16 @@ struct AppUninstallerView: View {
     @State private var associatedFiles: [AssociatedAppFile] = []
     @State private var orphanedLeftovers: [OrphanedLeftoverItem] = []
     @State private var query = ""
+    @State private var orphanQuery = ""
     @State private var sortBySize = false
+    @State private var orphanSortBySize = true
     @State private var isScanningApps = false
     @State private var isScanningFiles = false
     @State private var isScanningOrphans = false
+    @State private var isMutating = false
     @State private var scanGeneration = 0
     @State private var runningRefreshToken = 0
+    @State private var showRunningQuitPrompt = false
     @State private var showConfirmAlert = false
     @State private var showResetConfirmAlert = false
     @State private var showOrphanConfirmAlert = false
@@ -57,6 +63,25 @@ struct AppUninstallerView: View {
 
     private var totalSelectedOrphanBytes: UInt64 {
         orphanedLeftovers.filter(\.isSelected).reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    private var filteredOrphans: [OrphanedLeftoverItem] {
+        let q = orphanQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let base = q.isEmpty ? orphanedLeftovers : orphanedLeftovers.filter {
+            $0.name.lowercased().contains(q)
+                || $0.url.path.lowercased().contains(q)
+                || $0.category.lowercased().contains(q)
+        }
+        return orphanSortBySize
+            ? base.sorted { $0.sizeBytes > $1.sizeBytes }
+            : base.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private func isSelfBundle(_ app: InstalledAppInfo) -> Bool {
+        if let myID = Bundle.main.bundleIdentifier, let appID = app.bundleIdentifier, !myID.isEmpty, myID == appID {
+            return true
+        }
+        return app.appURL.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
     }
 
     var body: some View {
@@ -116,6 +141,20 @@ struct AppUninstallerView: View {
                 selectedAppID = nil
                 associatedFiles = []
             }
+        }
+        .alert(appState.t("应用正在运行，是否先退出后卸载？", "App is Running — Quit Before Uninstall?"), isPresented: $showRunningQuitPrompt, presenting: selectedApp) { app in
+            Button(appState.t("取消", "Cancel"), role: .cancel) {}
+            Button(appState.t("退出进程并继续", "Quit & Continue"), role: .destructive) {
+                if let running = runningInstance(for: app) {
+                    if !running.terminate() {
+                        _ = running.forceTerminate()
+                    }
+                    runningRefreshToken &+= 1
+                }
+                showConfirmAlert = true
+            }
+        } message: { app in
+            Text(OmniL10n.locf("「%@」正在后台或前台运行，先退出进程可避免关联文件被占用而清理失败。", "\(app.name)"))
         }
         .alert(appState.t("确认移至废纸篓？", "Move to Trash?"), isPresented: $showConfirmAlert, presenting: selectedApp) { app in
             Button(appState.t("取消", "Cancel"), role: .cancel) {}
@@ -223,8 +262,18 @@ struct AppUninstallerView: View {
                                     Text(app.name)
                                         .font(.system(size: 17, weight: .bold))
                                     OmniBadge(text: "v\(app.version)", color: .secondary)
-                                    if runningInstance(for: app) != nil {
-                                        OmniBadge(text: OmniL10n.loc("运行中"), color: .green, showDot: true)
+                                    if let running = runningInstance(for: app) {
+                                        Button {
+                                            appState.inspectedProcessPID = running.processIdentifier
+                                            omniOpenTool?(.systemMonitor, nil)
+                                        } label: {
+                                            OmniBadge(text: OmniL10n.loc("运行中"), color: .green, showDot: true)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help(OmniL10n.loc("点击在进程监控中查看详情"))
+                                    }
+                                    if isSelfBundle(app) {
+                                        OmniBadge(text: OmniL10n.loc("当前应用"), color: .blue)
                                     }
                                 }
                                 Text(app.bundleIdentifier ?? app.appURL.path)
@@ -352,16 +401,24 @@ struct AppUninstallerView: View {
                             ) {
                                 showResetConfirmAlert = true
                             }
-                            .disabled(totalSelectedLeftoversBytes == 0 && associatedFiles.allSatisfy { !$0.isSelected })
+                            .disabled(isMutating || isSelfBundle(app) || (totalSelectedLeftoversBytes == 0 && associatedFiles.allSatisfy { !$0.isSelected }))
                         }
                         Spacer()
                         OmniActionButton(
-                            title: OmniL10n.locf("移至废纸篓彻底卸载（释放 %@）", "\(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))"),
+                            title: isMutating
+                                ? OmniL10n.loc("处理中…")
+                                : OmniL10n.locf("移至废纸篓彻底卸载（释放 %@）", "\(SystemMetricsFormatter.formatBytes(totalSelectedReclaimBytes))"),
                             systemImage: "trash.fill",
                             role: .destructive
                         ) {
-                            showConfirmAlert = true
+                            if runningInstance(for: app) != nil {
+                                showRunningQuitPrompt = true
+                            } else {
+                                showConfirmAlert = true
+                            }
                         }
+                        .disabled(isMutating || isSelfBundle(app))
+                        .help(isSelfBundle(app) ? OmniL10n.loc("不可卸载当前正在运行的 OmniKit 本身") : "")
                     }
                 }
                 .padding(16)
@@ -402,19 +459,62 @@ struct AppUninstallerView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            OmniActionButton(title: OmniL10n.loc("清理选中残留"), systemImage: "trash.fill", role: .destructive) {
+                            if appState.isAIReady {
+                                OmniActionButton(title: OmniL10n.loc("AI 识别孤立残留"), systemImage: "sparkles", role: .secondary) {
+                                    let sample = filteredOrphans.prefix(25).map {
+                                        "- \($0.name) [\($0.category)] (\(SystemMetricsFormatter.formatBytes($0.sizeBytes))) -> \($0.url.path)"
+                                    }.joined(separator: "\n")
+                                    omniAskAI?(.ask, OmniL10n.locf("请分析以下 macOS ~/Library 中的疑似孤立残留目录，逐条指出它们分别属于哪个软件，以及哪些可以安全删除、哪些可能是系统/共享组件需保留：\n%@", sample))
+                                }
+                            }
+                            OmniActionButton(title: isMutating ? OmniL10n.loc("清理中…") : OmniL10n.loc("清理选中残留"), systemImage: "trash.fill", role: .destructive) {
                                 showOrphanConfirmAlert = true
                             }
-                            .disabled(orphanedLeftovers.allSatisfy { !$0.isSelected })
+                            .disabled(isMutating || orphanedLeftovers.allSatisfy { !$0.isSelected })
                         }
+                    }
+
+                    HStack(spacing: 10) {
+                        OmniSearchField(placeholder: OmniL10n.loc("搜索残留目录名称、分类或路径…"), text: $orphanQuery)
+                        OmniSegmentedControl(
+                            options: [(true, OmniL10n.loc("按体积")), (false, OmniL10n.loc("按名称"))],
+                            selection: $orphanSortBySize
+                        )
+                        Button(OmniL10n.loc("全选")) {
+                            let visibleIDs = Set(filteredOrphans.map(\.id))
+                            for i in orphanedLeftovers.indices where visibleIDs.contains(orphanedLeftovers[i].id) {
+                                orphanedLeftovers[i].isSelected = true
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color.accentColor)
+
+                        Button(OmniL10n.loc("全不选")) {
+                            let visibleIDs = Set(filteredOrphans.map(\.id))
+                            for i in orphanedLeftovers.indices where visibleIDs.contains(orphanedLeftovers[i].id) {
+                                orphanedLeftovers[i].isSelected = false
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
                     }
 
                     ScrollView {
                         LazyVStack(spacing: 6) {
-                            ForEach($orphanedLeftovers) { $item in
+                            ForEach(filteredOrphans) { item in
+                                let itemBinding = Binding<Bool>(
+                                    get: { orphanedLeftovers.first(where: { $0.id == item.id })?.isSelected ?? false },
+                                    set: { newVal in
+                                        if let idx = orphanedLeftovers.firstIndex(where: { $0.id == item.id }) {
+                                            orphanedLeftovers[idx].isSelected = newVal
+                                        }
+                                    }
+                                )
                                 OmniCard(padding: 10, cornerRadius: 10) {
                                     HStack(spacing: 10) {
-                                        Toggle("", isOn: $item.isSelected)
+                                        Toggle("", isOn: itemBinding)
                                             .labelsHidden()
                                             .toggleStyle(.checkbox)
 
@@ -528,10 +628,13 @@ struct AppUninstallerView: View {
     }
 
     private func performUninstall(_ app: InstalledAppInfo) {
+        guard !isMutating, !isSelfBundle(app) else { return }
+        isMutating = true
         let targets = associatedFiles.filter(\.isSelected).map(\.url)
         DispatchQueue.global(qos: .userInitiated).async {
             let result = AppUninstallerEngine.uninstallToTrash(appURL: app.appURL, selectedFiles: targets)
             Task { @MainActor in
+                self.isMutating = false
                 let privileged = result.failedPaths.filter { $0.hasPrefix("/Library/") }
                 if result.failedPaths.isEmpty {
                     ToastHUDController.shared.show(
@@ -556,10 +659,13 @@ struct AppUninstallerView: View {
     }
 
     private func performResetAppData(_ app: InstalledAppInfo) {
+        guard !isMutating, !isSelfBundle(app) else { return }
+        isMutating = true
         let targets = associatedFiles.filter(\.isSelected).map(\.url)
         DispatchQueue.global(qos: .userInitiated).async {
             let result = AppUninstallerEngine.resetAppData(selectedFiles: targets)
             Task { @MainActor in
+                self.isMutating = false
                 if result.failedPaths.isEmpty {
                     ToastHUDController.shared.show(
                         message: OmniL10n.locf("已重置 %@ 数据（清理 %@ 项，释放 %@）", "\(app.name)", "\(result.trashedCount)", "\(SystemMetricsFormatter.formatBytes(result.freedBytes))"),
@@ -579,14 +685,17 @@ struct AppUninstallerView: View {
     }
 
     private func performCleanOrphans() {
+        guard !isMutating else { return }
+        isMutating = true
         let targets = orphanedLeftovers.filter(\.isSelected).map(\.url)
         DispatchQueue.global(qos: .userInitiated).async {
             let res = AppUninstallerEngine.trashFilesOnly(targets)
             Task { @MainActor in
+                self.isMutating = false
                 if res.failedPaths.isEmpty {
                     ToastHUDController.shared.show(
                         message: OmniL10n.locf("已清理 %@ 项孤立残留，释放 %@", "\(res.trashedCount)", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))"),
-                        symbol: "sparkles",
+                        symbol: "checkmark.circle.fill",
                         accent: .green
                     )
                 } else {

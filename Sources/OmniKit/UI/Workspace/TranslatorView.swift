@@ -4,16 +4,13 @@ import SwiftUI
 
 struct TranslatorView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
     var initialInput: String? = nil
 
     @State private var inputText = ""
     @State private var result: TranslationResult?
     @State private var isTranslating = false
-    @State private var showAPISettings = false
-    @State private var customBaseURL = ""
-    @State private var customAPIKey = ""
-    @State private var customModel = ""
     @State private var fontSize: CGFloat = 14
     @State private var translationTask: Task<Void, Never>?
     @State private var suppressNextTargetChange = false
@@ -41,16 +38,24 @@ struct TranslatorView: View {
                         if let currentOut = result?.translatedText, !currentOut.isEmpty {
                             inputText = currentOut
                         }
-                        suppressNextTargetChange = true
+                        let newSource: TranslationLanguage
+                        let newTarget: TranslationLanguage
                         if service.sourceLanguage != .auto {
-                            let prevSource = service.sourceLanguage
-                            service.sourceLanguage = service.targetLanguage
-                            service.targetLanguage = prevSource
+                            newSource = service.targetLanguage
+                            newTarget = service.sourceLanguage
+                        } else if let detectedRaw = result?.sourceLanguage,
+                                  let detectedLang = TranslationLanguage.targetCases.first(where: { $0.googleCode == detectedRaw || detectedRaw.hasPrefix($0.googleCode) }) {
+                            newSource = service.targetLanguage
+                            newTarget = detectedLang
                         } else {
-                            let prevTarget = service.targetLanguage
-                            service.sourceLanguage = prevTarget
-                            service.targetLanguage = (prevTarget == .zhHans) ? .en : .zhHans
+                            newSource = service.targetLanguage
+                            newTarget = (service.targetLanguage == .zhHans) ? .en : .zhHans
                         }
+                        if service.targetLanguage != newTarget {
+                            suppressNextTargetChange = true
+                        }
+                        service.sourceLanguage = newSource
+                        service.targetLanguage = newTarget
                         runTranslate()
                     }
 
@@ -73,19 +78,18 @@ struct TranslatorView: View {
 
                     Spacer(minLength: 4)
 
-                    OmniActionButton(title: appState.t("截图直译", "OCR Translate"), systemImage: "text.viewfinder", role: .secondary, height: 28) {
-                        appState.triggerScreenshot(mode: .ocrTranslate)
-                    }
-
-                    OmniPillToggle(
-                        title: appState.t("自定义 AI", "Custom AI"),
-                        isOn: $showAPISettings,
-                        systemImage: "sparkles"
+                    OmniSegmentedControl(
+                        options: [
+                            (TranslationBackendMode.freeEngines, OmniL10n.loc("免费引擎")),
+                            (TranslationBackendMode.unifiedOmniAI, OmniL10n.loc("AI 引擎"))
+                        ],
+                        selection: Bindable(service).backendMode
                     )
 
                     OmniActionButton(title: isTranslating ? appState.t("翻译中…", "Translating…") : appState.t("立即翻译", "Translate"), systemImage: "character.book.closed.fill", role: .primary, height: 28) {
                         runTranslate()
                     }
+                    .keyboardShortcut(.return, modifiers: .command)
                     .disabled(isTranslating || inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
 
@@ -112,52 +116,43 @@ struct TranslatorView: View {
 
                         Spacer(minLength: 4)
 
-                        Text(OmniL10n.locf("%@ 划词 · %@ 截图直译", "\(appState.hotkeyManager.displayLabel(for: .translateSelection))", "\(appState.hotkeyManager.displayLabel(for: .screenshotTranslate))"))
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        OmniActionButton(title: appState.t("截图直译", "OCR Translate"), systemImage: "text.viewfinder", role: .secondary, height: 26) {
+                            appState.triggerScreenshot(mode: .ocrTranslate)
+                        }
+                        .help(OmniL10n.locf("%@ 划词 · %@ 截图直译", "\(appState.hotkeyManager.displayLabel(for: .translateSelection))", "\(appState.hotkeyManager.displayLabel(for: .screenshotTranslate))"))
                     }
                 }
 
-                if showAPISettings {
-                    OmniCard(padding: 12) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Text(OmniL10n.loc("自定义大模型翻译 API（OpenAI 兼容格式，留空则使用免费多引擎）"))
-                                    .font(OmniFont.secondaryMedium)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                if service.customAPI.isConfigured {
-                                    OmniBadge(text: OmniL10n.loc("已启用 AI 翻译"), color: .indigo, showDot: true)
-                                }
+                if service.backendMode == .unifiedOmniAI {
+                    OmniCard(padding: 10) {
+                        HStack(spacing: 10) {
+                            if appState.isAIReady {
+                                OmniBadge(
+                                    text: "\(appState.aiService.config.provider.title) · \(appState.aiService.config.model)",
+                                    color: .purple,
+                                    showDot: true
+                                )
+                            } else {
+                                OmniBadge(
+                                    text: OmniL10n.loc("AI 尚未配置（将共用 AI 服务设置）"),
+                                    color: .orange,
+                                    showDot: true
+                                )
                             }
-                            HStack(spacing: 10) {
-                                OmniTextField(placeholder: OmniL10n.loc("API Base URL（如 https://api.openai.com/v1）"), text: $customBaseURL)
-                                OmniTextField(placeholder: OmniL10n.loc("Model（如 gpt-4o-mini / deepseek-chat）"), text: $customModel)
-                                    .frame(width: 210)
-                            }
-                            HStack(spacing: 10) {
-                                SecureField(OmniL10n.loc("API Key（sk-... 留空即停用）"), text: $customAPIKey)
-                                    .textFieldStyle(.plain)
-                                    .font(.system(size: 12.5, design: .monospaced))
-                                    .padding(.horizontal, 10)
-                                    .frame(height: 30)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(OmniPalette.insetFill(colorScheme))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .strokeBorder(OmniPalette.borderColor(colorScheme), lineWidth: 0.75)
-                                    )
-                                OmniActionButton(title: OmniL10n.loc("保存 API 配置"), role: .primary) {
-                                    service.customAPI = CustomTranslateAPIConfig(
-                                        baseURL: customBaseURL,
-                                        apiKey: customAPIKey,
-                                        model: customModel
-                                    )
-                                    ToastHUDController.shared.show(message: OmniL10n.loc("已更新自定义翻译 API 配置"), symbol: "checkmark.circle.fill", accent: .green)
-                                }
+
+                            Toggle(OmniL10n.loc("AI 失败时自动回退免费引擎"), isOn: Bindable(service).fallbackToFreeOnAIError)
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+
+                            Spacer()
+
+                            OmniActionButton(
+                                title: appState.isAIReady ? OmniL10n.loc("切换模型…") : OmniL10n.loc("去配置 AI 服务…"),
+                                systemImage: "slider.horizontal.3",
+                                role: appState.isAIReady ? .secondary : .primary,
+                                height: 26
+                            ) {
+                                omniOpenTool?(.settings(1), nil)
                             }
                         }
                     }
@@ -288,7 +283,7 @@ struct TranslatorView: View {
                             Spacer()
                             if let translated = result?.translatedText, !translated.isEmpty {
                                 OmniActionButton(title: OmniL10n.loc("朗读译文"), systemImage: "speaker.wave.2", role: .secondary, height: 26) {
-                                    service.speak(translated, languageCode: service.targetLanguage.googleCode)
+                                    service.speak(translated, languageCode: result?.targetLanguage ?? service.targetLanguage.googleCode)
                                 }
                             }
                         }
@@ -378,15 +373,24 @@ struct TranslatorView: View {
             .background(OmniPalette.subtleSurface(colorScheme))
         }
         .onAppear {
-            customBaseURL = service.customAPI.baseURL
-            customAPIKey = service.customAPI.apiKey
-            customModel = service.customAPI.model
             if let initialInput, !initialInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                appState.clearToolInput(for: .translator)
                 inputText = initialInput
+                runTranslate()
+            } else if let pending = appState.latestToolInput(for: .translator),
+                      !pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                inputText = pending
                 runTranslate()
             } else if let latest = service.latestResult, inputText.isEmpty {
                 inputText = latest.sourceText
                 result = latest
+            }
+        }
+        .onChange(of: appState.toolInboxRevision(for: .translator)) { _, _ in
+            if let nextText = appState.latestToolInput(for: .translator),
+               !nextText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                inputText = nextText
+                runTranslate()
             }
         }
         .onDisappear {

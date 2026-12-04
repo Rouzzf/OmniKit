@@ -2,6 +2,7 @@ import OmniKitCore
 import SwiftUI
 
 struct PortManagerView: View {
+    @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
     @State private var query = ""
     @State private var protocolFilter: ProtocolFilter = .all
@@ -9,6 +10,7 @@ struct PortManagerView: View {
     @State private var sortAscending = true
     @State private var inspectedPID: Int32?
     @State private var pendingKill: (entry: PortEntry, force: Bool)?
+    @State private var lastConsumedInboxRev = 0
 
     enum ProtocolFilter: String, CaseIterable, Identifiable {
         case all = "全部"
@@ -145,6 +147,7 @@ struct PortManagerView: View {
                     Task { await appState.refreshPorts() }
                 }
                 .disabled(appState.isScanningPorts)
+                .keyboardShortcut("r", modifiers: .command)
             }
             .padding(16)
 
@@ -170,6 +173,12 @@ struct PortManagerView: View {
                                     inspectedPID = entry.pid
                                     Task { await appState.trafficService.refreshProcessesAndConnections() }
                                 },
+                                onCreateTunnel: entry.protocolName == "TCP" ? {
+                                    omniOpenTool?(.tunnelManager, "\(entry.port)")
+                                } : nil,
+                                onOpenAPIClient: entry.protocolName == "TCP" ? {
+                                    omniOpenTool?(.apiClient, entry.localURLString)
+                                } : nil,
                                 onKill: { force in
                                     pendingKill = (entry, force)
                                 }
@@ -182,6 +191,10 @@ struct PortManagerView: View {
         }
         .onAppear {
             consumeSharedInspectedPID()
+            consumeInbox()
+        }
+        .onChange(of: appState.toolInboxRevision(for: .portManager)) { _, _ in
+            consumeInbox()
         }
         .onChange(of: appState.inspectedProcessPID) { _, _ in
             consumeSharedInspectedPID()
@@ -219,12 +232,23 @@ struct PortManagerView: View {
             }
         }
     }
+    private func consumeInbox() {
+        let rev = appState.toolInboxRevision(for: .portManager)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        if let incoming = appState.latestToolInput(for: .portManager),
+           !incoming.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            query = incoming.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
 }
 
 private struct PortEntryRow: View {
     let entry: PortEntry
     let resource: ProcessResourceSample?
     let onInspect: () -> Void
+    var onCreateTunnel: (() -> Void)? = nil
+    var onOpenAPIClient: (() -> Void)? = nil
     let onKill: (Bool) -> Void
     @State private var isHovered = false
 
@@ -265,6 +289,14 @@ private struct PortEntryRow: View {
 
                 OmniActionButton(title: OmniL10n.loc("进程详情"), systemImage: "info.circle", role: .secondary, height: 26, action: onInspect)
 
+                if let onCreateTunnel {
+                    OmniActionButton(title: OmniL10n.loc("穿透"), systemImage: "point.3.filled.connected.trianglepath.dotted", role: .secondary, height: 26, action: onCreateTunnel)
+                }
+
+                if let onOpenAPIClient {
+                    OmniActionButton(title: "API", systemImage: "paperplane", role: .secondary, height: 26, action: onOpenAPIClient)
+                }
+
                 if entry.protocolName == "TCP" {
                     OmniActionButton(title: OmniL10n.loc("打开"), systemImage: "safari", role: .secondary, height: 26) {
                         if let url = URL(string: entry.localURLString) {
@@ -291,6 +323,7 @@ private struct PortEntryRow: View {
 }
 
 struct HostsManagerView: View {
+    @Environment(\.omniAskAI) private var omniAskAI
     let appState: AppState
     @State private var selectedProfileID: UUID?
     @State private var showNewProfileSheet = false
@@ -298,20 +331,70 @@ struct HostsManagerView: View {
     @State private var isApplying = false
     @State private var baseSystemHosts = ""
     @State private var pendingDeleteProfile: HostsProfile?
+    @State private var profileDraftText = ""
+    @State private var syncedProfileID: UUID?
 
     private var selectedProfile: HostsProfile? {
         appState.hostsProfiles.first { $0.id == selectedProfileID } ?? appState.hostsProfiles.first
     }
 
+    private var effectiveProfilesForPreview: [HostsProfile] {
+        appState.hostsProfiles.map { p in
+            guard p.id == syncedProfileID else { return p }
+            var copy = p
+            copy.content = profileDraftText
+            return copy
+        }
+    }
+
     private var composedHostsPreviewText: String {
-        HostsStore.composeHostsContent(baseSystemHosts: baseSystemHosts, profiles: appState.hostsProfiles)
+        HostsStore.composeHostsContent(baseSystemHosts: baseSystemHosts, profiles: effectiveProfilesForPreview)
+    }
+
+    private var duplicateDomainConflicts: [(domain: String, sources: [String])] {
+        var map: [String: [String]] = [:]
+        for profile in effectiveProfilesForPreview where profile.isEnabled {
+            for rawLine in profile.content.components(separatedBy: .newlines) {
+                let line = rawLine.split(separator: "#", maxSplits: 1).first.map(String.init)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard !line.isEmpty else { continue }
+                let cols = line.split(whereSeparator: \.isWhitespace).map(String.init)
+                guard cols.count >= 2 else { continue }
+                for domain in cols.dropFirst() {
+                    let key = domain.lowercased()
+                    if map[key]?.contains(profile.name) != true {
+                        map[key, default: []].append(profile.name)
+                    } else if map[key] != nil {
+                        map[key]?.append(profile.name)
+                    }
+                }
+            }
+        }
+        return map.compactMap { domain, sources in
+            sources.count > 1 ? (domain: domain, sources: sources) : nil
+        }.sorted { $0.domain < $1.domain }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 OmniBadge(text: OmniL10n.locf("%@ 套环境方案", "\(appState.hostsProfiles.count)"), color: .purple)
+                if !duplicateDomainConflicts.isEmpty {
+                    let conflictPreview = duplicateDomainConflicts.prefix(3).map(\.domain).joined(separator: ", ")
+                    OmniBadge(
+                        text: OmniL10n.locf("发现 %@ 个域名冲突", "\(duplicateDomainConflicts.count)"),
+                        color: .orange,
+                        showDot: true
+                    )
+                    .help(conflictPreview)
+                }
                 Spacer()
+                if appState.isAIReady {
+                    OmniActionButton(title: OmniL10n.loc("AI 规则审查"), systemImage: "sparkles", role: .secondary) {
+                        let conflictsText = duplicateDomainConflicts.prefix(8).map { "\($0.domain) -> \($0.sources.joined(separator: ", "))" }.joined(separator: "\n")
+                        let prompt = OmniL10n.locf("请审查以下 macOS /etc/hosts 合成配置与冲突检测结果，指出潜在域名覆盖、回环地址或语法问题：\n冲突域名：\n%@\n\n合成预览：\n%@", conflictsText.isEmpty ? "None" : conflictsText, String(composedHostsPreviewText.prefix(2500)))
+                        omniAskAI?(.reviewCode, prompt)
+                    }
+                }
                 OmniActionButton(title: OmniL10n.loc("新建方案"), systemImage: "plus", role: .secondary) {
                     newProfileName = ""
                     showNewProfileSheet = true
@@ -321,6 +404,7 @@ struct HostsManagerView: View {
                     applyToSystem()
                 }
                 .disabled(isApplying)
+                .keyboardShortcut("s", modifiers: .command)
             }
             .padding(16)
 
@@ -354,7 +438,9 @@ struct HostsManagerView: View {
                             )
                             .contentShape(Rectangle())
                             .onTapGesture {
+                                flushPendingDraft()
                                 selectedProfileID = profile.id
+                                syncDraftIfNeeded()
                             }
                         }
                     }
@@ -365,7 +451,6 @@ struct HostsManagerView: View {
                 Divider().opacity(0.5)
 
                 if let profile = selectedProfile {
-                    let profileID = profile.id
                     VStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
@@ -379,14 +464,7 @@ struct HostsManagerView: View {
 
                             OmniCodeEditor(
                                 title: OmniL10n.loc("规则条目"),
-                                text: Binding(
-                                    get: { appState.hostsProfiles.first(where: { $0.id == profileID })?.content ?? "" },
-                                    set: { updatedText in
-                                        guard var current = appState.hostsProfiles.first(where: { $0.id == profileID }) else { return }
-                                        current.content = updatedText
-                                        appState.updateHostsProfile(current)
-                                    }
-                                ),
+                                text: $profileDraftText,
                                 showPasteClear: false,
                                 language: .properties
                             )
@@ -398,6 +476,26 @@ struct HostsManagerView: View {
                 } else {
                     OmniEmptyState(icon: "server.rack", title: OmniL10n.loc("暂无 Hosts 方案"), subtitle: OmniL10n.loc("点击右上角「新建方案」开始配置"))
                 }
+            }
+        }
+        .onAppear {
+            syncDraftIfNeeded()
+        }
+        .onChange(of: selectedProfile?.id) { _, _ in
+            syncDraftIfNeeded()
+        }
+        .onDisappear {
+            flushPendingDraft()
+        }
+        .task(id: "\(syncedProfileID?.uuidString ?? "")\0\(profileDraftText)") {
+            guard let pid = syncedProfileID else { return }
+            let draftCopy = profileDraftText
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            if var current = appState.hostsProfiles.first(where: { $0.id == pid }),
+               current.content != draftCopy {
+                current.content = draftCopy
+                appState.updateHostsProfile(current)
             }
         }
         .task {
@@ -441,7 +539,28 @@ struct HostsManagerView: View {
         }
     }
 
+    private func syncDraftIfNeeded() {
+        guard let p = selectedProfile else {
+            syncedProfileID = nil
+            profileDraftText = ""
+            return
+        }
+        if syncedProfileID != p.id {
+            syncedProfileID = p.id
+            profileDraftText = p.content
+        }
+    }
+
+    private func flushPendingDraft() {
+        guard let pid = syncedProfileID,
+              var current = appState.hostsProfiles.first(where: { $0.id == pid }),
+              current.content != profileDraftText else { return }
+        current.content = profileDraftText
+        appState.updateHostsProfile(current)
+    }
+
     private func applyToSystem() {
+        flushPendingDraft()
         isApplying = true
         let profilesSnapshot = appState.hostsProfiles
         Task {

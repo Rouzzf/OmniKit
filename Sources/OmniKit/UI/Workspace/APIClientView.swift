@@ -4,11 +4,17 @@ import SwiftUI
 
 struct APIClientView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniOpenTool) private var omniOpenTool
+    @Environment(\.omniAskAI) private var omniAskAI
     let appState: AppState
+
+    private static let historyDefaultsKey = "omnikit.apiClient.history.v1"
 
     @State private var draft: HTTPRequestDraft
     @State private var response: HTTPClientResponse?
     @State private var isLoading = false
+    @State private var activeRequestTask: Task<Void, Never>?
+    @State private var lastConsumedInboxRev = 0
     @State private var requestTab = 0 // 0: Headers, 1: Body, 2: 生成代码
     @State private var responseTab = 0 // 0: 响应体, 1: 响应头
     @State private var codeLanguage: RequestCodeLanguage = .curl
@@ -48,10 +54,18 @@ struct APIClientView: View {
                     .frame(width: 96)
 
                     OmniTextField(placeholder: "https://api.example.com/v1/users", text: $draft.url)
+                        .onSubmit { sendRequest() }
 
                     OmniActionButton(title: appState.t("导入 cURL", "Import cURL"), systemImage: "terminal", role: .secondary) {
                         curlImportText = NSPasteboard.general.string(forType: .string) ?? ""
                         showCurlSheet = true
+                    }
+                    .keyboardShortcut("k", modifiers: .command)
+
+                    if isLoading {
+                        OmniActionButton(title: OmniL10n.loc("取消"), systemImage: "stop.circle", role: .destructive) {
+                            cancelActiveRequest()
+                        }
                     }
 
                     OmniActionButton(
@@ -62,6 +76,7 @@ struct APIClientView: View {
                         sendRequest()
                     }
                     .disabled(isLoading || draft.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .keyboardShortcut(.return, modifiers: .command)
                 }
 
                 if !history.isEmpty {
@@ -138,7 +153,7 @@ struct APIClientView: View {
                     }
                 }
                 .padding(14)
-                .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 260, maxWidth: .infinity, maxHeight: .infinity)
 
                 // Response Side
                 VStack(spacing: 10) {
@@ -160,13 +175,45 @@ struct APIClientView: View {
                         Spacer()
 
                         if let resp = response {
-                            if appState.isEnabled(.aiAssistant) {
+                            Menu {
+                                if resp.isJSON && !resp.body.isEmpty {
+                                    Button(OmniL10n.loc("在 JSON 工具中格式化")) {
+                                        omniOpenTool?(.devJSON, resp.body)
+                                    }
+                                    Button(OmniL10n.loc("在 JSONPath 查询结果中过滤")) {
+                                        omniOpenTool?(.devJSONPath, resp.body)
+                                    }
+                                }
+                                if let jwt = extractBearerJWT(from: draft.headersText) {
+                                    Button(OmniL10n.loc("在 JWT 解析器中检查请求 Token")) {
+                                        omniOpenTool?(.devJWT, jwt)
+                                    }
+                                }
+                                if draft.url.lowercased().hasPrefix("https://") {
+                                    Button(OmniL10n.loc("检查目标 HTTPS 证书")) {
+                                        omniOpenTool?(.devCertInspector, draft.url)
+                                    }
+                                }
+                            } label: {
+                                Label(OmniL10n.loc("流转"), systemImage: "arrow.triangle.branch")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .padding(.horizontal, 8)
+                                    .frame(height: 24)
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(OmniPalette.subtleSurface(colorScheme)))
+                            }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
+
+                            if appState.isAIReady {
                                 OmniActionButton(title: OmniL10n.loc("AI 解读"), systemImage: "sparkles", role: .secondary, height: 24) {
                                     let status = resp.statusCode.map { "\($0) \(resp.statusText)" } ?? resp.statusText
-                                    let content = resp.errorMessage ?? String(resp.body.prefix(2500))
-                                    let prompt = "\(draft.method) \(draft.url)\nStatus: \(status)\n\n\(content)"
+                                    let respHeaders = resp.headers.prefix(15).map { "\($0.name): \($0.value)" }.joined(separator: "\n")
+                                    let content = resp.errorMessage ?? String(resp.body.prefix(2400))
+                                    let reqHeaders = draft.headersText.prefix(600)
+                                    let reqBody = draft.body.isEmpty ? "" : "\nRequest Body:\n\(draft.body.prefix(600))"
+                                    let prompt = "\(draft.method) \(draft.url)\nRequest Headers:\n\(reqHeaders)\(reqBody)\n\nStatus: \(status)\nResponse Headers:\n\(respHeaders)\n\nResponse Body:\n\(content)"
                                     let isErr = resp.errorMessage != nil || (resp.statusCode ?? 200) >= 400
-                                    appState.openAIAssistant(action: isErr ? .explainError : .ask, initialInput: prompt, autoRun: true)
+                                    omniAskAI?(isErr ? .explainError : .ask, prompt)
                                 }
                             }
                             OmniSegmentedControl(
@@ -226,8 +273,18 @@ struct APIClientView: View {
                     }
                 }
                 .padding(14)
-                .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 260, maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+        .onAppear {
+            loadPersistedHistory()
+            consumeInbox()
+        }
+        .onChange(of: appState.toolInboxRevision(for: .apiClient)) { _, _ in
+            consumeInbox()
+        }
+        .onDisappear {
+            cancelActiveRequest()
         }
         .sheet(isPresented: $showCurlSheet) {
             VStack(alignment: .leading, spacing: 12) {
@@ -259,19 +316,72 @@ struct APIClientView: View {
     }
 
     private func sendRequest() {
+        cancelActiveRequest()
         let currentDraft = draft
         history.removeAll { $0 == currentDraft }
         history.insert(currentDraft, at: 0)
-        if history.count > 8 { history = Array(history.prefix(8)) }
+        if history.count > 25 { history = Array(history.prefix(25)) }
+        persistHistory()
 
         isLoading = true
-        Task {
+        activeRequestTask = Task {
             let result = await HTTPClientEngine.execute(currentDraft)
+            guard !Task.isCancelled else { return }
             await MainActor.run {
                 self.response = result
                 self.isLoading = false
+                self.activeRequestTask = nil
             }
         }
+    }
+
+    private func cancelActiveRequest() {
+        activeRequestTask?.cancel()
+        activeRequestTask = nil
+        isLoading = false
+    }
+
+    private func consumeInbox() {
+        let rev = appState.toolInboxRevision(for: .apiClient)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        guard let raw = appState.latestToolInput(for: .apiClient)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !raw.isEmpty else { return }
+        if let parsed = HTTPClientEngine.parseCurlCommand(raw) {
+            draft = parsed
+        } else if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+            draft = HTTPRequestDraft(method: "GET", url: raw)
+        }
+    }
+
+    private func loadPersistedHistory() {
+        guard history.isEmpty,
+              let data = UserDefaults.standard.data(forKey: Self.historyDefaultsKey),
+              let saved = try? JSONDecoder().decode([HTTPRequestDraft].self, from: data) else {
+            return
+        }
+        history = saved
+    }
+
+    private func persistHistory() {
+        if let data = try? JSONEncoder().encode(history) {
+            UserDefaults.standard.set(data, forKey: Self.historyDefaultsKey)
+        }
+    }
+
+    private func extractBearerJWT(from headersText: String) -> String? {
+        for line in headersText.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.lowercased().hasPrefix("authorization:"),
+               let range = trimmed.range(of: "Bearer ", options: [.caseInsensitive]) {
+                let candidate = String(trimmed[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if candidate.split(separator: ".").count == 3 {
+                    return candidate
+                }
+            }
+        }
+        return nil
     }
 
     private func methodColor(_ m: String) -> Color {

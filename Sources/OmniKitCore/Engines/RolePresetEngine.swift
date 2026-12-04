@@ -28,7 +28,7 @@ public enum RolePresetKind: String, CaseIterable, Identifiable, Codable, Sendabl
 
     public var sfSymbol: String {
         switch self {
-        case .minimalDaily: return "sparkles"
+        case .minimalDaily: return "leaf.fill"
         case .fullStackDev: return "terminal.fill"
         case .designerVisual: return "paintbrush.pointed.fill"
         case .allInOne: return "square.grid.2x2.fill"
@@ -109,7 +109,7 @@ public enum RolePresetEngine {
                     .systemMonitor, .screenshot, .screenRecorder, .colorPicker,
                     .imageOptimizer, .pdfTools, .batchRename, .dropShelf,
                     .clipboard, .windowManager, .scratchpad, .translator,
-                    .lanShare, .miniCalendar, .diskLens
+                    .lanShare, .miniCalendar, .diskLens, .aiAssistant
                 ],
                 popoverTiles: [
                     .screenshot, .screenRecorder, .colorPicker, .screenRuler,

@@ -43,9 +43,24 @@ final class PrivacyGuardService {
         }
     }
 
+    private var isModuleEnabled: Bool = true
+
     func shutdown() {
         timer?.invalidate()
         timer = nil
+    }
+
+    func setModuleEnabled(_ enabled: Bool) {
+        isModuleEnabled = enabled
+        if !enabled {
+            shutdown()
+            isMicActive = false
+            isCameraActive = false
+            activeMicName = nil
+            activeCameraName = nil
+        } else {
+            syncPolling()
+        }
     }
 
     func pauseForSleep() {
@@ -92,7 +107,7 @@ final class PrivacyGuardService {
     private func syncPolling() {
         timer?.invalidate()
         timer = nil
-        guard !smokeTestMode && isEnabled else {
+        guard !smokeTestMode && isModuleEnabled && isEnabled else {
             isMicActive = false
             isCameraActive = false
             return

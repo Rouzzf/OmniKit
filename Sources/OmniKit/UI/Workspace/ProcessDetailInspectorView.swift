@@ -4,27 +4,36 @@ import SwiftUI
 
 struct ProcessDetailInspectorSheet: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
     let pid: Int32
     let onClose: () -> Void
+    @State private var activePID: Int32
     @State private var pendingKillForce: Bool?
 
+    init(appState: AppState, pid: Int32, onClose: @escaping () -> Void) {
+        self.appState = appState
+        self.pid = pid
+        self.onClose = onClose
+        _activePID = State(initialValue: pid)
+    }
+
     private var resourceSample: ProcessResourceSample? {
-        appState.processCatalog.first(where: { $0.pid == pid })
-            ?? appState.topCPUProcesses.first(where: { $0.pid == pid })
-            ?? appState.topMemoryProcesses.first(where: { $0.pid == pid })
+        appState.processCatalog.first(where: { $0.pid == activePID })
+            ?? appState.topCPUProcesses.first(where: { $0.pid == activePID })
+            ?? appState.topMemoryProcesses.first(where: { $0.pid == activePID })
     }
 
     private var trafficSample: ProcessTrafficInfo? {
-        appState.trafficService.processes.first(where: { $0.pid == pid })
+        appState.trafficService.processes.first(where: { $0.pid == activePID })
     }
 
     private var processPorts: [PortEntry] {
         var map: [String: PortEntry] = [:]
-        for p in appState.trafficService.discoveredPorts where p.pid == pid {
+        for p in appState.trafficService.discoveredPorts where p.pid == activePID {
             map[p.id] = p
         }
-        for p in appState.listeningPorts where p.pid == pid {
+        for p in appState.listeningPorts where p.pid == activePID {
             map[p.id] = p
         }
         return map.values.sorted {
@@ -35,7 +44,7 @@ struct ProcessDetailInspectorSheet: View {
 
     private var processConnections: [NetworkConnectionEntry] {
         appState.trafficService.connections
-            .filter { $0.pid == pid }
+            .filter { $0.pid == activePID }
             .sorted { a, b in
                 let aPublic = a.routeKind == .publicNet
                 let bPublic = b.routeKind == .publicNet
@@ -50,7 +59,7 @@ struct ProcessDetailInspectorSheet: View {
         if let name = trafficSample?.processName, !name.isEmpty { return name }
         if let name = processPorts.first?.processName, !name.isEmpty { return name }
         if let name = processConnections.first?.processName, !name.isEmpty { return name }
-        return "PID \(pid)"
+        return "PID \(activePID)"
     }
 
     private var uniqueRemoteDestinations: [(ip: String, label: String)] {
@@ -71,7 +80,7 @@ struct ProcessDetailInspectorSheet: View {
             // Top Header
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
-                    ProcessIconView(pid: pid, size: 40)
+                    ProcessIconView(pid: activePID, size: 40)
 
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
@@ -79,9 +88,27 @@ struct ProcessDetailInspectorSheet: View {
                                 .font(.system(size: 16.5, weight: .bold))
                                 .lineLimit(1)
 
-                            OmniBadge(text: "PID \(pid)", color: .blue)
+                            if activePID != pid {
+                                Button {
+                                    activePID = pid
+                                } label: {
+                                    Label(OmniL10n.locf("返回 PID %@", "\(pid)"), systemImage: "chevron.left")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(Capsule().fill(Color.accentColor.opacity(0.16)))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            OmniBadge(text: "PID \(activePID)", color: .blue)
                             if let ppid = resourceSample?.ppid, ppid > 0 {
-                                OmniBadge(text: "PPID \(ppid)", color: .secondary)
+                                Button {
+                                    activePID = ppid
+                                } label: {
+                                    OmniBadge(text: "PPID \(ppid) ↗", color: .secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help(OmniL10n.locf("点击跳转到父进程 PID %@", "\(ppid)"))
                             }
                             if let user = resourceSample?.user, !user.isEmpty {
                                 OmniBadge(text: user, color: .teal)
@@ -108,22 +135,29 @@ struct ProcessDetailInspectorSheet: View {
                     Spacer()
 
                     HStack(spacing: 8) {
-                        if appState.isEnabled(.aiAssistant) {
+                        if appState.isAIReady {
                             OmniActionButton(title: OmniL10n.loc("AI 解释"), systemImage: "sparkles", role: .secondary) {
                                 let pathStr = resourceSample?.executablePath ?? "-"
                                 let cpuStr = resourceSample.map { String(format: "%.1f%%", $0.cpuPercent) } ?? "-"
                                 let memStr = resourceSample.map { SystemMetricsFormatter.formatBytes($0.memoryBytes) } ?? "-"
-                                let prompt = "Process: \(resolvedName) (PID \(pid))\nExecutable: \(pathStr)\nCPU: \(cpuStr), Memory: \(memStr), Listening Ports: \(processPorts.map { ":\($0.port)" }.joined(separator: ", "))\nExplain what this macOS process does and whether it is safe to terminate."
+                                let portsStr = processPorts.map { ":\($0.port)" }.joined(separator: ", ")
+                                let prompt = OmniL10n.locf("请解释以下 macOS 进程的作用、安全性以及结束它可能带来的影响：\n进程：%@ (PID %@)\n路径：%@\nCPU：%@ · 内存：%@ · 监听端口：%@", resolvedName, "\(activePID)", pathStr, cpuStr, memStr, portsStr.isEmpty ? "-" : portsStr)
                                 appState.openAIAssistant(action: .ask, initialInput: prompt, autoRun: true)
                             }
                         }
                         if let path = resourceSample?.executablePath, !path.isEmpty {
+                            if path.contains(".app/") {
+                                OmniActionButton(title: OmniL10n.loc("卸载应用"), systemImage: "trash.square", role: .secondary) {
+                                    onClose()
+                                    omniOpenTool?(.appUninstaller, nil)
+                                }
+                            }
                             OmniActionButton(title: OmniL10n.loc("在访达定位"), systemImage: "folder", role: .secondary) {
                                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                             }
                         }
 
-                        if pid != ProcessInfo.processInfo.processIdentifier {
+                        if activePID != ProcessInfo.processInfo.processIdentifier {
                             OmniActionButton(title: OmniL10n.loc("退出"), systemImage: "xmark.circle", role: .destructive) {
                                 pendingKillForce = false
                             }
@@ -198,23 +232,36 @@ struct ProcessDetailInspectorSheet: View {
 
                                 FlowLayout(spacing: 6) {
                                     ForEach(uniqueRemoteDestinations, id: \.ip) { dest in
-                                        Button {
-                                            appState.clipboardService.copyPlainText(dest.ip, toastMessage: OmniL10n.locf("已复制目标 IP %@", "\(dest.ip)"))
-                                        } label: {
-                                            HStack(spacing: 6) {
-                                                Text(dest.ip)
-                                                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                                                Text(dest.label)
-                                                    .font(.system(size: 11))
-                                                    .foregroundStyle(.secondary)
+                                        HStack(spacing: 6) {
+                                            Button {
+                                                appState.clipboardService.copyPlainText(dest.ip, toastMessage: OmniL10n.locf("已复制目标 IP %@", "\(dest.ip)"))
+                                            } label: {
+                                                HStack(spacing: 6) {
+                                                    Text(dest.ip)
+                                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                                    Text(dest.label)
+                                                        .font(.system(size: 11))
+                                                        .foregroundStyle(.secondary)
+                                                }
                                             }
-                                            .padding(.horizontal, 9)
-                                            .padding(.vertical, 5)
-                                            .background(Capsule().fill(OmniPalette.subtleSurface(colorScheme)))
-                                            .overlay(Capsule().strokeBorder(OmniPalette.borderColor(colorScheme), lineWidth: 0.75))
+                                            .buttonStyle(.plain)
+                                            .help(OmniL10n.locf("点击复制 IP %@", "\(dest.ip)"))
+
+                                            Button {
+                                                onClose()
+                                                omniOpenTool?(.trafficMonitor, dest.ip)
+                                            } label: {
+                                                Image(systemName: "bolt.horizontal.fill")
+                                                    .font(.system(size: 10))
+                                                    .foregroundStyle(.green)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .help(OmniL10n.locf("对 %@ 进行 Ping / GeoIP 诊断", "\(dest.ip)"))
                                         }
-                                        .buttonStyle(.plain)
-                                        .help(OmniL10n.locf("点击复制 IP %@", "\(dest.ip)"))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 5)
+                                        .background(Capsule().fill(OmniPalette.subtleSurface(colorScheme)))
+                                        .overlay(Capsule().strokeBorder(OmniPalette.borderColor(colorScheme), lineWidth: 0.75))
                                     }
                                 }
                             }
@@ -364,7 +411,7 @@ struct ProcessDetailInspectorSheet: View {
             Button(pendingKillForce == true ? OmniL10n.loc("强制终止") : OmniL10n.loc("确认退出"), role: .destructive) {
                 let force = pendingKillForce ?? false
                 pendingKillForce = nil
-                appState.killAnyProcess(pid: pid, name: resolvedName, force: force)
+                appState.killAnyProcess(pid: activePID, name: resolvedName, force: force)
                 appState.refreshProcessTopLists()
                 Task {
                     try? await Task.sleep(for: .milliseconds(250))
@@ -376,8 +423,8 @@ struct ProcessDetailInspectorSheet: View {
         } message: {
             Text(
                 pendingKillForce == true
-                    ? OmniL10n.locf("SIGKILL 强杀进程「%@」(PID %@)。", "\(resolvedName)", "\(pid)")
-                    : OmniL10n.locf("SIGTERM 优雅终止进程「%@」(PID %@)。", "\(resolvedName)", "\(pid)")
+                    ? OmniL10n.locf("SIGKILL 强杀进程「%@」(PID %@)。", "\(resolvedName)", "\(activePID)")
+                    : OmniL10n.locf("SIGTERM 优雅终止进程「%@」(PID %@)。", "\(resolvedName)", "\(activePID)")
             )
         }
     }

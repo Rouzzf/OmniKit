@@ -14,12 +14,29 @@ struct DropShelfView: View {
         return appState.dropShelfURLs.filter { exts.contains($0.pathExtension.lowercased()) }
     }
 
+    private var pdfURLs: [URL] {
+        appState.dropShelfURLs.filter { $0.pathExtension.lowercased() == "pdf" }
+    }
+
+    private var totalSizeBytes: UInt64 {
+        appState.dropShelfURLs.reduce(0) { acc, url in
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return acc + UInt64(max(0, size))
+        }
+    }
+
     var body: some View {
         VStack(spacing: 10) {
             HStack {
                 Label(OmniL10n.loc("文件中转站"), systemImage: "tray.and.arrow.down.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.primary)
+                if !appState.dropShelfURLs.isEmpty {
+                    OmniBadge(
+                        text: "\(appState.dropShelfURLs.count) · \(SystemMetricsFormatter.formatBytes(totalSizeBytes))",
+                        color: .secondary
+                    )
+                }
                 Spacer()
                 if !appState.dropShelfURLs.isEmpty {
                     Button(OmniL10n.loc("清空")) {
@@ -81,6 +98,31 @@ struct DropShelfView: View {
                             appState.pendingImageOptimizerURLs = imageURLs
                             onClose()
                             appState.openStandaloneTool(.imageOptimizer)
+                        }
+                    }
+
+                    if !pdfURLs.isEmpty && appState.isEnabled(.pdfTools) {
+                        OmniActionButton(title: OmniL10n.locf("PDF 处理 (%@)", "\(pdfURLs.count)"), systemImage: "doc.richtext", role: .secondary, height: 26) {
+                            appState.pendingPDFToolURLs = pdfURLs
+                            onClose()
+                            appState.openStandaloneTool(.pdfTools)
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        if appState.dropShelfURLs.count > 1 && appState.isEnabled(.batchRename) {
+                            OmniActionButton(title: OmniL10n.loc("批量重命名"), systemImage: "pencil.and.list.clipboard", role: .secondary, height: 25) {
+                                appState.pendingBatchRenameURLs = appState.dropShelfURLs
+                                onClose()
+                                appState.openStandaloneTool(.batchRename)
+                            }
+                        }
+                        if appState.isEnabled(.lanShare) {
+                            OmniActionButton(title: OmniL10n.loc("局域网快传"), systemImage: "wifi.router", role: .secondary, height: 25) {
+                                appState.lanShareService.addSharedFiles(appState.dropShelfURLs)
+                                onClose()
+                                appState.openStandaloneTool(.lanShare)
+                            }
                         }
                     }
 

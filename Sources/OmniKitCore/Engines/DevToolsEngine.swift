@@ -38,7 +38,7 @@ public enum DevToolKind: String, CaseIterable, Identifiable, Sendable {
         case .hash: return "number.square"
         case .regex: return "asterisk.circle"
         case .diff: return "square.split.2x1"
-        case .cron: return "calendar.badge.clock"
+        case .cron: return "clock.badge.checkmark"
         }
     }
 }
@@ -53,6 +53,7 @@ public enum DevToolsEngine {
         case invalidDateString
         case invalidRegex(String)
         case invalidCron(String)
+        case certificateInspectionFailed(String)
 
         public var errorDescription: String? {
             switch self {
@@ -64,6 +65,7 @@ public enum DevToolsEngine {
             case .invalidDateString: return OmniL10n.loc("无法识别的日期格式（支持 ISO8601 或 yyyy-MM-dd HH:mm:ss）")
             case .invalidRegex(let detail): return OmniL10n.locf("正则表达式语法错误：%@", "\(detail)")
             case .invalidCron(let detail): return OmniL10n.locf("Cron 表达式无效：%@", "\(detail)")
+            case .certificateInspectionFailed(let detail): return detail
             }
         }
     }

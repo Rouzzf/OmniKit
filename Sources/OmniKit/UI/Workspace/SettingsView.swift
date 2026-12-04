@@ -21,21 +21,27 @@ struct SettingsView: View {
     @State private var newExtOutputMode: ExtensionOutputMode = .list
     @State private var newExtUsePython = true
 
+    @State private var moduleSearchQuery = ""
+    @State private var shortcutSearchQuery = ""
+    @State private var aiKeyDraft = ""
+
     private enum SettingsSection: Int, CaseIterable, Identifiable {
         case modules = 0
-        case menuBar = 1
-        case shortcuts = 2
-        case general = 3
-        case permissions = 4
+        case aiService = 1
+        case menuBar = 2
+        case shortcuts = 3
+        case general = 4
+        case permissions = 5
 
         var id: Int { rawValue }
 
         var title: String {
             switch self {
             case .modules: return OmniL10n.loc("模块开关")
+            case .aiService: return OmniL10n.loc("AI 服务")
             case .menuBar: return OmniL10n.loc("菜单栏监控")
             case .shortcuts: return OmniL10n.loc("全局快捷键")
-            case .general: return OmniL10n.loc("交互与外观")
+            case .general: return OmniL10n.loc("通用与扩展")
             case .permissions: return OmniL10n.loc("系统权限")
             }
         }
@@ -44,6 +50,7 @@ struct SettingsView: View {
             guard OmniL10n.resolvedLanguage(for: lang) == .en else { return title }
             switch self {
             case .modules: return "Modules & Presets"
+            case .aiService: return "AI & Models"
             case .menuBar: return "Menu Bar"
             case .shortcuts: return "Shortcuts"
             case .general: return "General & Sync"
@@ -54,6 +61,7 @@ struct SettingsView: View {
         var sfSymbol: String {
             switch self {
             case .modules: return "square.grid.2x2"
+            case .aiService: return "sparkles"
             case .menuBar: return "menubar.rectangle"
             case .shortcuts: return "keyboard"
             case .general: return "slider.horizontal.3"
@@ -110,6 +118,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     switch SettingsSection(rawValue: appState.selectedSettingsTab) ?? .modules {
                     case .modules: modulesTab
+                    case .aiService: aiServiceTab
                     case .menuBar: menuBarTab
                     case .shortcuts: shortcutsTab
                     case .general: generalTab
@@ -122,6 +131,15 @@ struct SettingsView: View {
         .onAppear {
             appState.permissionManager.refresh()
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
+            aiKeyDraft = appState.aiService.config.apiKey
+        }
+        .onChange(of: appState.aiService.config.provider) { _, _ in
+            aiKeyDraft = appState.aiService.config.apiKey
+        }
+        .onChange(of: appState.aiService.config.apiKey) { _, newKey in
+            if aiKeyDraft != newKey {
+                aiKeyDraft = newKey
+            }
         }
         .onChange(of: appState.selectedSettingsTab) { _, newTab in
             if newTab != SettingsSection.shortcuts.rawValue {
@@ -173,9 +191,9 @@ struct SettingsView: View {
         .sheet(isPresented: $showCreateExtensionSheet) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Image(systemName: "wand.and.stars")
+                    Image(systemName: "doc.badge.plus")
                         .font(.title3)
-                        .foregroundStyle(.purple)
+                        .foregroundStyle(.blue)
                     Text(OmniL10n.loc("新建社区扩展模板", lang: appState.appLanguage))
                         .font(.system(size: 15, weight: .bold))
                     Spacer()
@@ -190,11 +208,11 @@ struct SettingsView: View {
                     OmniTextField(placeholder: OmniL10n.loc("命令面板触发词（如 myext）", lang: appState.appLanguage), text: $newExtTrigger)
                     HStack(spacing: 12) {
                         Picker(OmniL10n.loc("输出模式", lang: appState.appLanguage), selection: $newExtOutputMode) {
-                            Text("List").tag(ExtensionOutputMode.list)
-                            Text("Preview HUD").tag(ExtensionOutputMode.preview)
-                            Text("Clipboard").tag(ExtensionOutputMode.clipboard)
-                            Text("Toast").tag(ExtensionOutputMode.toast)
-                            Text("Open URL").tag(ExtensionOutputMode.openURL)
+                            Text(OmniL10n.loc("扩展列表 (List)")).tag(ExtensionOutputMode.list)
+                            Text(OmniL10n.loc("悬浮预览窗 (Preview)")).tag(ExtensionOutputMode.preview)
+                            Text(OmniL10n.loc("写入剪贴板 (Clipboard)")).tag(ExtensionOutputMode.clipboard)
+                            Text(OmniL10n.loc("轻量提示 (Toast)")).tag(ExtensionOutputMode.toast)
+                            Text(OmniL10n.loc("打开链接")).tag(ExtensionOutputMode.openURL)
                         }
                         .frame(width: 220)
 
@@ -328,12 +346,24 @@ struct SettingsView: View {
                 }
             }
 
-            Text(appState.t("按需精细微调模块开关（停用模块的后台采样与快捷键立即释放；息屏睡眠时自动暂停轮询省电）",
-                            "Fine-tune individual modules (disabled modules release pollers & hotkeys immediately; display sleep pauses polling)"))
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                OmniSearchField(placeholder: OmniL10n.loc("筛选模块名称或功能说明…", lang: appState.appLanguage), text: $moduleSearchQuery)
+                Text(appState.t("停用模块即时释放采样与快捷键", "Disabled modules release pollers & hotkeys"))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
 
-            ForEach(OmniModuleDescriptor.all) { mod in
+            let trimmedModQ = moduleSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let visibleModules = OmniModuleDescriptor.all.filter { mod in
+                guard !trimmedModQ.isEmpty else { return true }
+                return OmniL10n.moduleName(mod, lang: appState.appLanguage).lowercased().contains(trimmedModQ)
+                    || OmniL10n.moduleSubtitle(mod, lang: appState.appLanguage).lowercased().contains(trimmedModQ)
+                    || mod.name.lowercased().contains(trimmedModQ)
+                    || mod.id.rawValue.lowercased().contains(trimmedModQ)
+            }
+
+            ForEach(visibleModules) { mod in
                 OmniCard(padding: 12) {
                     HStack(spacing: 12) {
                         ZStack {
@@ -368,6 +398,195 @@ struct SettingsView: View {
                         .toggleStyle(.switch)
                     }
                 }
+            }
+        }
+    }
+
+    private var aiServiceTab: some View {
+        let ai = appState.aiService
+        let moduleEnabled = appState.isEnabled(.aiAssistant)
+        let badgeTuple: (String, Color) = {
+            if !moduleEnabled {
+                return (OmniL10n.loc("待配置 AI"), .orange)
+            }
+            switch ai.readiness {
+            case .ready(let prov, let model):
+                return ("\(prov.title) · \(model)", .green)
+            case .probing:
+                return (OmniL10n.loc("正在探测本机 AI 服务…"), .blue)
+            case .missingAPIKey(let prov):
+                return ("\(prov.title) · \(OmniL10n.loc("待配置 API Key"))", .orange)
+            case .localOffline(let prov, _):
+                return ("\(prov.title) · \(OmniL10n.loc("未启动"))", .orange)
+            case .unconfigured:
+                return (OmniL10n.loc("未配置（配好后全站工具自动激活 AI）"), .orange)
+            }
+        }()
+
+        return VStack(alignment: .leading, spacing: 14) {
+            OmniCard(padding: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(OmniL10n.loc("全局统一 AI 模型配置中心"))
+                                .font(.system(size: 14, weight: .semibold))
+                            Text(OmniL10n.loc("一次配置即可同时驱动 AI 助手、命令面板 (? / ai)、截图 OCR/识图、批量重命名、开发工具与翻译器 AI 引擎"))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if !moduleEnabled {
+                            OmniActionButton(title: OmniL10n.loc("点击启用"), systemImage: "power", role: .secondary, height: 24) {
+                                appState.setModule(.aiAssistant, enabled: true)
+                            }
+                        }
+                        OmniBadge(text: badgeTuple.0, color: badgeTuple.1, showDot: true)
+                    }
+
+                    Divider().opacity(0.45)
+
+                    HStack(spacing: 6) {
+                        ForEach(AIProviderPreset.allCases) { preset in
+                            let selected = ai.config.provider == preset
+                            Button {
+                                ai.applyProviderPreset(preset)
+                                aiKeyDraft = ai.config.apiKey
+                            } label: {
+                                Text(preset.title)
+                                    .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Capsule().fill(selected ? Color.accentColor : OmniPalette.subtleSurface(colorScheme)))
+                                    .foregroundStyle(selected ? .white : .primary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        OmniTextField(
+                            placeholder: "Base URL",
+                            text: Binding(
+                                get: { ai.config.baseURL },
+                                set: { ai.config.baseURL = $0 }
+                            )
+                        )
+                        OmniTextField(
+                            placeholder: OmniL10n.loc("模型名 (如 qwen2.5:7b / gpt-4o-mini / deepseek-chat)"),
+                            text: Binding(
+                                get: { ai.config.model },
+                                set: { ai.config.model = $0 }
+                            )
+                        )
+                        .frame(width: 240)
+                    }
+
+                    HStack(spacing: 10) {
+                        if ai.config.provider.requiresAPIKey {
+                            SecureField(OmniL10n.loc("粘贴 API Key (sk-...) · 加密存入 macOS 钥匙串"), text: $aiKeyDraft)
+                                .textFieldStyle(.roundedBorder)
+                                .onChange(of: aiKeyDraft) { _, newVal in
+                                    ai.config.apiKey = newVal
+                                }
+                                .onSubmit {
+                                    ai.commitAPIKeyNow()
+                                }
+                        } else {
+                            OmniActionButton(
+                                title: ai.isProbingOllama ? OmniL10n.loc("探测中…") : OmniL10n.loc("探测本机模型"),
+                                systemImage: "waveform.path.ecg",
+                                role: .secondary,
+                                height: 28
+                            ) {
+                                Task { _ = await ai.detectLocalModels() }
+                            }
+                            Spacer()
+                        }
+
+                        OmniActionButton(
+                            title: ai.isTestingConnection ? OmniL10n.loc("测试中…") : OmniL10n.loc("测试连通性并保存"),
+                            systemImage: "checkmark.seal.fill",
+                            role: .primary,
+                            height: 28
+                        ) {
+                            Task { await ai.testConnection(lang: appState.appLanguage) }
+                        }
+
+                        OmniActionButton(title: OmniL10n.loc("打开 AI 工作台"), systemImage: "sparkles", role: .secondary, height: 28) {
+                            appState.openAIAssistant()
+                        }
+                    }
+
+                    if let status = ai.connectionTestStatus, !status.isEmpty {
+                        Text(status)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if !ai.config.effectivelyRequiresAPIKey && !ai.detectedOllamaModels.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                Text(OmniL10n.loc("本机已发现模型:"))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                ForEach(ai.detectedOllamaModels, id: \.self) { m in
+                                    Button(m) {
+                                        ai.config.model = m
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            OmniCard(padding: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(OmniL10n.loc("推理参数与翻译器联动"))
+                        .font(.system(size: 13.5, weight: .semibold))
+
+                    HStack(spacing: 12) {
+                        Text(OmniL10n.locf("默认温度 (Temperature): %@", String(format: "%.1f", ai.config.temperature)))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        Slider(
+                            value: Binding(
+                                get: { ai.config.temperature },
+                                set: { ai.config.temperature = $0 }
+                            ),
+                            in: 0.0...1.5,
+                            step: 0.1
+                        )
+                        .frame(width: 160)
+                    }
+
+                    OmniTextField(
+                        placeholder: OmniL10n.loc("自定义全局 System Prompt（留空则按具体场景自动匹配）"),
+                        text: Binding(
+                            get: { ai.config.customSystemPrompt },
+                            set: { ai.config.customSystemPrompt = $0 }
+                        )
+                    )
+
+                    Divider().opacity(0.45)
+
+                    Toggle(OmniL10n.loc("划词与截图翻译器默认使用统一 AI 引擎（支持 Ollama 零密钥）"), isOn: Binding(
+                        get: { appState.translationService.backendMode == .unifiedOmniAI },
+                        set: { appState.translationService.backendMode = $0 ? .unifiedOmniAI : .freeEngines }
+                    ))
+                    Toggle(OmniL10n.loc("当 AI 翻译请求失败时，自动回退免费翻译引擎"), isOn: Binding(
+                        get: { appState.translationService.fallbackToFreeOnAIError },
+                        set: { appState.translationService.fallbackToFreeOnAIError = $0 }
+                    ))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .onAppear {
+            if !ai.config.effectivelyRequiresAPIKey && !ai.isEffectivelyReady && !ai.isProbingOllama {
+                Task { _ = await ai.detectLocalModels(silent: true) }
             }
         }
     }
@@ -549,6 +768,18 @@ struct SettingsView: View {
                     ))
 
                     Toggle(appState.t("在程序坞 (Dock) 中显示应用图标", "Show OmniKit icon in Dock"), isOn: $appState.showDockIcon)
+
+                    Divider().opacity(0.45)
+
+                    HStack {
+                        Text(appState.t("需要重新调整角色预设或查看入门引导？", "Want to re-run the role preset & permissions setup?"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        OmniActionButton(title: appState.t("重新打开欢迎引导", "Reopen Welcome Guide"), systemImage: "hand.wave.fill", role: .secondary, height: 26) {
+                            appState.onShowOnboarding?()
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -726,7 +957,7 @@ struct SettingsView: View {
                         OmniActionButton(title: appState.t("安装扩展目录…", "Install Extension Folder…"), systemImage: "plus.circle", role: .primary, height: 26) {
                             installExtensionFolder()
                         }
-                        OmniActionButton(title: OmniL10n.loc("新建扩展模板…"), systemImage: "wand.and.stars", role: .secondary, height: 26) {
+                        OmniActionButton(title: OmniL10n.loc("新建扩展模板…"), systemImage: "doc.badge.plus", role: .secondary, height: 26) {
                             newExtID = "my-custom-ext"
                             newExtName = "My Custom Extension"
                             newExtTrigger = "myext"
@@ -762,9 +993,6 @@ struct SettingsView: View {
                             appState.reloadCustomScripts()
                         }
                         Spacer()
-                        OmniActionButton(title: appState.t("重新打开欢迎引导", "Reopen Welcome Guide"), systemImage: "sparkles", role: .secondary, height: 26) {
-                            appState.onShowOnboarding?()
-                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -825,13 +1053,17 @@ struct SettingsView: View {
     }
 
     private var shortcutsTab: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(appState.t("点击快捷键徽章后按下新组合键（必须包含 ⌘ / ⌥ / ⌃），按 Esc 取消录制",
-                                "Click any shortcut badge and press a new combo (⌘/⌥/⌃ required), or Esc to cancel"))
-                    .font(.system(size: 12))
+        let trimmedSQ = shortcutSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let visibleShortcuts = HotkeyAction.allCases.filter { action in
+            trimmedSQ.isEmpty || action.title.lowercased().contains(trimmedSQ) || appState.hotkeyManager.displayLabel(for: action).lowercased().contains(trimmedSQ)
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                OmniSearchField(placeholder: OmniL10n.loc("搜索快捷键动作名称或键位…", lang: appState.appLanguage), text: $shortcutSearchQuery)
+                Text(appState.t("需含 ⌘ / ⌥ / ⌃", "⌘/⌥/⌃ required"))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
-                Spacer()
+                    .lineLimit(1)
                 OmniActionButton(title: appState.t("恢复默认快捷键", "Reset All Shortcuts"), systemImage: "arrow.counterclockwise", role: .secondary, height: 26) {
                     stopRecording()
                     appState.hotkeyManager.resetAllToDefaults { appState.isEnabled($0) }
@@ -839,7 +1071,7 @@ struct SettingsView: View {
                 }
             }
 
-            ForEach(HotkeyAction.allCases, id: \.rawValue) { action in
+            ForEach(visibleShortcuts, id: \.rawValue) { action in
                 let isRecording = recordingAction == action
                 let isHotkeyDisabled = appState.hotkeyManager.isDisabled(action)
                 OmniCard(padding: 11, highlightBorder: isRecording ? .accentColor : nil) {
@@ -1047,6 +1279,11 @@ struct SettingsView: View {
                 )
                 return nil
             }
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("快捷键必须包含 ⌘ / ⌥ / ⌃ 等修饰键，按 Esc 取消录制"),
+                symbol: "keyboard",
+                accent: .orange
+            )
             return nil
         }
     }

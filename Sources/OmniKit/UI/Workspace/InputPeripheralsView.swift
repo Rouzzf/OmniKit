@@ -7,14 +7,22 @@ struct InputPeripheralsView: View {
     let appState: AppState
 
     @State private var selectedTab = 0 // 0: 输入法, 1: 鼠标滚轮, 2: 全局文本展开
-    @State private var selectedAppIndex = 0
+    @State private var selectedAppBundleID = ""
+    @State private var appSearchQuery = ""
     @State private var selectedInputSourceID = ""
     @State private var installedApps: [(bundleID: String, name: String)] = []
 
     @State private var newTrigger = ""
     @State private var newExpansion = ""
     @State private var newNote = ""
+    @State private var editingTextRule: TextExpansionRule? = nil
     @State private var expanderTestInput = ""
+
+    private var filteredAppsForPicker: [(bundleID: String, name: String)] {
+        let q = appSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return installedApps }
+        return installedApps.filter { $0.name.lowercased().contains(q) || $0.bundleID.lowercased().contains(q) }
+    }
 
     private var service: InputPeripheralsService {
         appState.inputPeripheralsService
@@ -56,7 +64,12 @@ struct InputPeripheralsView: View {
                 .padding(16)
             }
         }
-        .onAppear {
+            .sheet(item: $editingTextRule) { initial in
+                TextRuleEditSheet(rule: initial) { updated in
+                    service.updateTextRule(updated)
+                }
+            }
+            .onAppear {
             loadApps()
             service.refreshInputSources()
             if selectedInputSourceID.isEmpty {
@@ -83,10 +96,12 @@ struct InputPeripheralsView: View {
                     Text(appState.t("新增应用输入法规则", "Add Per-App Input Rule"))
                         .font(.system(size: 13, weight: .semibold))
 
+                    OmniSearchField(placeholder: OmniL10n.loc("筛选本机应用…"), text: $appSearchQuery)
+
                     HStack(spacing: 10) {
-                        Picker(OmniL10n.loc("应用"), selection: $selectedAppIndex) {
-                            ForEach(Array(installedApps.enumerated()), id: \.offset) { idx, item in
-                                Text(item.name).tag(idx)
+                        Picker(OmniL10n.loc("应用"), selection: $selectedAppBundleID) {
+                            ForEach(filteredAppsForPicker, id: \.bundleID) { item in
+                                Text(item.name).tag(item.bundleID)
                             }
                         }
                         .frame(maxWidth: 240)
@@ -99,9 +114,8 @@ struct InputPeripheralsView: View {
                         .frame(maxWidth: 260)
 
                         OmniActionButton(title: OmniL10n.loc("添加 / 覆盖规则"), systemImage: "plus", role: .primary) {
-                            guard installedApps.indices.contains(selectedAppIndex),
+                            guard let app = installedApps.first(where: { $0.bundleID == selectedAppBundleID }) ?? filteredAppsForPicker.first,
                                   let source = service.availableInputSources.first(where: { $0.id == selectedInputSourceID }) else { return }
-                            let app = installedApps[selectedAppIndex]
                             service.addInputRule(AppInputSourceRule(
                                 bundleID: app.bundleID,
                                 appName: app.name,
@@ -183,7 +197,13 @@ struct InputPeripheralsView: View {
     // MARK: - 3. Global Text Expander (Espanso-style)
 
     private func textExpanderPane(_ svc: Bindable<InputPeripheralsService>) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let trimmedNewTrigger = newTrigger.trimmingCharacters(in: .whitespacesAndNewlines)
+        let triggerTooShort = !trimmedNewTrigger.isEmpty && trimmedNewTrigger.count < 2
+        return VStack(alignment: .leading, spacing: 12) {
+            if let err = service.tapError {
+                OmniBadge(text: err, color: .orange, showDot: true)
+            }
+
             OmniCard(padding: 14) {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle(OmniL10n.loc("启用全局文本缩写自动展开 (在任意输入框敲出触发词自动替换)"), isOn: svc.textExpanderEnabled)
@@ -199,19 +219,24 @@ struct InputPeripheralsView: View {
                     Text(OmniL10n.loc("新增缩写展开规则"))
                         .font(.system(size: 13, weight: .semibold))
                     HStack(spacing: 8) {
-                        OmniTextField(placeholder: OmniL10n.loc("触发词，如 ;mail"), text: $newTrigger)
-                            .frame(width: 140)
+                        OmniTextField(placeholder: OmniL10n.loc("触发词（至少 2 字符），如 ;mail"), text: $newTrigger)
+                            .frame(width: 170)
                         OmniTextField(placeholder: OmniL10n.loc("替换内容或宏，如 {{date}} 已完成"), text: $newExpansion)
                         OmniTextField(placeholder: OmniL10n.loc("备注"), text: $newNote)
-                            .frame(width: 120)
+                            .frame(width: 110)
                         OmniActionButton(title: OmniL10n.loc("添加规则"), systemImage: "plus", role: .primary) {
-                            let t = newTrigger.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard !t.isEmpty, !newExpansion.isEmpty else { return }
-                            service.addTextRule(TextExpansionRule(trigger: t, expansion: newExpansion, note: newNote))
+                            guard trimmedNewTrigger.count >= 2, !newExpansion.isEmpty else { return }
+                            service.addTextRule(TextExpansionRule(trigger: trimmedNewTrigger, expansion: newExpansion, note: newNote))
                             newTrigger = ""
                             newExpansion = ""
                             newNote = ""
                         }
+                        .disabled(trimmedNewTrigger.count < 2 || newExpansion.isEmpty)
+                    }
+                    if triggerTooShort {
+                        Text(OmniL10n.loc("触发词至少需要 2 个字符，建议使用 ; 或 / 前缀避免误触发"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.orange)
                     }
                 }
             }
@@ -244,6 +269,13 @@ struct InputPeripheralsView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Button {
+                                editingTextRule = rule
+                            } label: {
+                                Image(systemName: "pencil").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help(OmniL10n.loc("编辑规则"))
+                            Button {
                                 service.removeTextRule(id: rule.id)
                             } label: {
                                 Image(systemName: "trash").foregroundStyle(.red)
@@ -270,17 +302,66 @@ struct InputPeripheralsView: View {
     }
 
     private func loadApps() {
-        var found: [(bundleID: String, name: String)] = []
-        let dirs = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications/Utilities")]
-        for dir in dirs {
-            let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-            for url in urls where url.pathExtension == "app" {
-                if let bundle = Bundle(url: url), let bid = bundle.bundleIdentifier {
-                    let name = url.deletingPathExtension().lastPathComponent
-                    found.append((bid, name))
+        Task.detached(priority: .userInitiated) {
+            let discovered = LocalSearchEngine.scanInstalledApplications()
+            var seen = Set<String>()
+            var pairs: [(bundleID: String, name: String)] = []
+            for app in discovered where !app.bundleIdentifier.isEmpty {
+                if seen.insert(app.bundleIdentifier).inserted {
+                    pairs.append((bundleID: app.bundleIdentifier, name: app.displayName))
+                }
+            }
+            let finalPairs = pairs.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            await MainActor.run {
+                self.installedApps = finalPairs
+                if self.selectedAppBundleID.isEmpty, let first = finalPairs.first {
+                    self.selectedAppBundleID = first.bundleID
                 }
             }
         }
-        installedApps = found.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+}
+
+private struct TextRuleEditSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var trigger: String
+    @State private var expansion: String
+    @State private var note: String
+    let original: TextExpansionRule
+    let onSave: (TextExpansionRule) -> Void
+
+    init(rule: TextExpansionRule, onSave: @escaping (TextExpansionRule) -> Void) {
+        self.original = rule
+        _trigger = State(initialValue: rule.trigger)
+        _expansion = State(initialValue: rule.expansion)
+        _note = State(initialValue: rule.note)
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        let cleanTrigger = trigger.trimmingCharacters(in: .whitespacesAndNewlines)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(OmniL10n.loc("编辑缩写展开规则"))
+                .font(.system(size: 15, weight: .bold))
+            OmniTextField(placeholder: OmniL10n.loc("触发词（至少 2 字符）"), text: $trigger)
+            OmniCodeEditor(title: OmniL10n.loc("替换内容或宏"), text: $expansion, showPasteClear: false, showLineNumbers: false)
+                .frame(height: 120)
+            OmniTextField(placeholder: OmniL10n.loc("备注"), text: $note, monospaced: false)
+            HStack {
+                Spacer()
+                OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary) { dismiss() }
+                OmniActionButton(title: OmniL10n.loc("保存"), role: .primary) {
+                    var updated = original
+                    updated.trigger = cleanTrigger
+                    updated.expansion = expansion
+                    updated.note = note
+                    onSave(updated)
+                    dismiss()
+                }
+                .disabled(cleanTrigger.count < 2 || expansion.isEmpty)
+            }
+        }
+        .padding(18)
+        .frame(width: 440)
     }
 }

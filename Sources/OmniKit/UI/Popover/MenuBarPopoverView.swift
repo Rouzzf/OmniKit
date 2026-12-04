@@ -9,21 +9,41 @@ struct MenuBarPopoverView: View {
     let appState: AppState
     @State private var drawerTab = 0 // 0: CPU, 1: 内存, 2: 流量, 3: 端口, 4: 剪贴板
 
+    private var availableDrawerTabs: [Int] {
+        var tabs: [Int] = []
+        if appState.isEnabled(.systemMonitor) {
+            tabs.append(0)
+            tabs.append(1)
+        }
+        if appState.isEnabled(.trafficMonitor) {
+            tabs.append(2)
+        }
+        if appState.isEnabled(.portManager) {
+            tabs.append(3)
+        }
+        if appState.isEnabled(.clipboard) {
+            tabs.append(4)
+        }
+        return tabs
+    }
+
     var body: some View {
         VStack(spacing: 9) {
             headerBar
 
-            spotlightTriggerBar
-
-            networkIdentityCard
-
-            if appState.isEnabled(.systemMonitor) {
-                heroTelemetryCard
+            if hasActiveLiveStatus {
+                liveActivityStrip
             }
 
-            quickActionsGrid
+            spotlightTriggerBar
 
-            bottomDrawerCard
+            ViewThatFits(in: .vertical) {
+                middlePopoverContent
+                ScrollView(.vertical, showsIndicators: false) {
+                    middlePopoverContent
+                }
+                .frame(maxHeight: 500)
+            }
 
             footerBar
         }
@@ -32,15 +52,104 @@ struct MenuBarPopoverView: View {
         .fixedSize(horizontal: false, vertical: true)
         .background(
             OmniPalette.windowBackground(colorScheme)
-                .opacity(colorScheme == .dark ? 0.72 : 0.78)
+                .opacity(colorScheme == .dark ? 0.84 : 0.88)
         )
         .preferredColorScheme(appState.appearanceMode.colorScheme)
         .environment(\.omniLanguage, appState.appLanguage)
-        .id("lang-\(appState.appLanguage.rawValue)-\(appState.languageRevision)")
+        .onAppear {
+            if let first = availableDrawerTabs.first, !availableDrawerTabs.contains(drawerTab) {
+                drawerTab = first
+            }
+        }
+        .onChange(of: availableDrawerTabs) { _, nextTabs in
+            if let first = nextTabs.first, !nextTabs.contains(drawerTab) {
+                drawerTab = first
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var middlePopoverContent: some View {
+        VStack(spacing: 9) {
+            if appState.isEnabled(.trafficMonitor) || appState.isEnabled(.systemMonitor) {
+                networkIdentityCard
+            }
+
+            if appState.isEnabled(.systemMonitor) {
+                heroTelemetryCard
+            }
+
+            quickActionsGrid
+
+            if !availableDrawerTabs.isEmpty {
+                bottomDrawerCard
+            }
+        }
+    }
+
+    private var hasActiveLiveStatus: Bool {
+        appState.screenRecorderService.isRecording
+            || appState.packetCaptureService.isRunning
+            || appState.tunnelService.activeTunnelCount > 0
+            || (appState.isEnabled(.privacyGuard) && (appState.privacyGuardService.isMicActive || appState.privacyGuardService.isCameraActive))
+            || (appState.isEnabled(.focusTimer) && (appState.focusTimerService.isRunning || appState.focusTimerService.isPaused))
+    }
+
+    private var liveActivityStrip: some View {
+        HStack(spacing: 6) {
+            if appState.screenRecorderService.isRecording {
+                Button {
+                    appState.screenRecorderService.stopRecording()
+                } label: {
+                    HStack(spacing: 4) {
+                        Circle().fill(Color.red).frame(width: 6, height: 6)
+                        Text(appState.t("停止录屏", "Stop Rec"))
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+                    .background(Capsule().fill(Color.red.opacity(0.20)))
+                    .foregroundStyle(.red)
+                }
+                .buttonStyle(.plain)
+            }
+            if appState.packetCaptureService.isRunning {
+                Button { appState.openStandaloneTool(.packetCapture) } label: {
+                    OmniBadge(text: OmniL10n.loc("抓包中"), color: .green, showDot: true)
+                }
+                .buttonStyle(.plain)
+            }
+            if appState.tunnelService.activeTunnelCount > 0 {
+                Button { appState.openStandaloneTool(.tunnelManager) } label: {
+                    OmniBadge(text: OmniL10n.locf("穿透 %@", "\(appState.tunnelService.activeTunnelCount)"), color: .cyan, showDot: true)
+                }
+                .buttonStyle(.plain)
+            }
+            if appState.isEnabled(.privacyGuard),
+               (appState.privacyGuardService.isMicActive || appState.privacyGuardService.isCameraActive) {
+                Button { appState.openStandaloneTool(.privacyGuard) } label: {
+                    OmniBadge(
+                        text: appState.privacyGuardService.isCameraActive ? OmniL10n.loc("摄像头调用中") : OmniL10n.loc("麦克风调用中"),
+                        color: appState.privacyGuardService.isCameraActive ? .red : .orange,
+                        showDot: true
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+            if appState.isEnabled(.focusTimer),
+               (appState.focusTimerService.isRunning || appState.focusTimerService.isPaused) {
+                let isBreak = appState.focusTimerService.preset.isBreak
+                Button { appState.openStandaloneTool(.focusTimer) } label: {
+                    OmniBadge(text: appState.focusTimerService.menuBarLabel, color: isBreak ? .green : Color(hex: "#F43F5E"), showDot: appState.focusTimerService.isRunning)
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     private var headerBar: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 8) {
             ZStack {
                 RoundedRectangle(cornerRadius: 7.5, style: .continuous)
                     .fill(LinearGradient(colors: [Color(hex: "#3B82F6"), Color(hex: "#6366F1")], startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -51,16 +160,8 @@ struct MenuBarPopoverView: View {
             }
 
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text("OmniKit")
-                        .font(.system(size: 14, weight: .semibold))
-                    if appState.packetCaptureService.isRunning {
-                        OmniBadge(text: OmniL10n.loc("抓包中"), color: .green, showDot: true)
-                    }
-                    if appState.tunnelService.activeTunnelCount > 0 {
-                        OmniBadge(text: OmniL10n.locf("穿透 %@", "\(appState.tunnelService.activeTunnelCount)"), color: .cyan, showDot: true)
-                    }
-                }
+                Text("OmniKit")
+                    .font(.system(size: 14, weight: .semibold))
                 Text(OmniL10n.tr("macOS 开发者效率套件", "macOS Native Power Suite", lang: appState.appLanguage))
                     .font(OmniFont.caption)
                     .foregroundStyle(.secondary)
@@ -68,62 +169,34 @@ struct MenuBarPopoverView: View {
 
             Spacer()
 
-            if appState.screenRecorderService.isRecording {
+            if appState.isEnabled(.aiAssistant) {
                 Button {
-                    appState.screenRecorderService.stopRecording()
+                    appState.openAIAssistant(openSetup: !appState.isAIReady)
                 } label: {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(Color.red)
-                            .frame(width: 6.5, height: 6.5)
-                        Text(appState.t("停止录屏", "Stop Rec"))
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .padding(.horizontal, 8)
-                    .frame(height: 26)
-                    .background(Capsule().fill(Color.red.opacity(0.20)))
-                    .foregroundStyle(.red)
-                }
-                .buttonStyle(.plain)
-                .help(OmniL10n.loc("点击结束录制并导出 GIF / MP4"))
-            }
+                    ZStack(alignment: .topTrailing) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Text("AI")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 26)
+                        .background(Capsule().fill(Color.purple.opacity(appState.isAIReady ? 0.18 : 0.12)))
+                        .foregroundStyle(.purple)
 
-            if appState.isEnabled(.privacyGuard),
-               (appState.privacyGuardService.isMicActive || appState.privacyGuardService.isCameraActive) {
-                Button {
-                    appState.openStandaloneTool(.privacyGuard)
-                } label: {
-                    Image(systemName: appState.privacyGuardService.isCameraActive ? "video.fill" : "mic.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 26, height: 26)
-                        .background(Circle().fill((appState.privacyGuardService.isCameraActive ? Color.red : Color.orange).opacity(0.20)))
-                        .foregroundStyle(appState.privacyGuardService.isCameraActive ? .red : .orange)
-                }
-                .buttonStyle(.plain)
-                .help(OmniL10n.loc("检测到摄像头或麦克风正在被调用，点击查看"))
-            }
-
-            if appState.isEnabled(.focusTimer),
-               (appState.focusTimerService.isRunning || appState.focusTimerService.isPaused) {
-                let isBreak = appState.focusTimerService.preset.isBreak
-                let accentColor: Color = isBreak ? .green : Color(hex: "#F43F5E")
-                Button {
-                    appState.openStandaloneTool(.focusTimer)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: appState.focusTimerService.isRunning ? "timer" : "pause.circle")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(appState.focusTimerService.menuBarLabel)
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .monospacedDigit()
+                        if !appState.isAIReady {
+                            Circle()
+                                .fill(Color.orange)
+                                .frame(width: 6.5, height: 6.5)
+                                .offset(x: 1, y: -1)
+                        }
                     }
-                    .padding(.horizontal, 8)
-                    .frame(height: 26)
-                    .background(Capsule().fill(accentColor.opacity(0.18)))
-                    .foregroundStyle(accentColor)
                 }
                 .buttonStyle(.plain)
-                .help(OmniL10n.loc("番茄专注进行中，点击打开计时器面板"))
+                .help(appState.isAIReady
+                    ? "\(OmniL10n.loc("打开 AI 工作台")) (\(appState.hotkeyManager.displayLabel(for: .aiAssistant)))"
+                    : OmniL10n.loc("点击 30 秒配置 AI 智能助手"))
             }
 
             if appState.isEnabled(.keepAwake) {
@@ -188,9 +261,10 @@ struct MenuBarPopoverView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
-                Text(OmniL10n.tr("搜索应用 / 本地文件 / 工具 / :端口…", "Search apps, files, tools, :port…", lang: appState.appLanguage))
+                Text(OmniL10n.tr("搜索应用 / 文件 / 工具 / :端口 / ? 问 AI…", "Search apps, files, :port, ? Ask AI…", lang: appState.appLanguage))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer()
                 ShortcutBadge(text: appState.hotkeyManager.displayLabel(for: .commandPalette))
             }
@@ -501,7 +575,12 @@ struct MenuBarPopoverView: View {
                     color: Color(hex: tile.accentHex),
                     enabled: appState.isEnabled(tile.requiredModule),
                     isLive: isLive,
-                    action: { appState.triggerPopoverTile(tile) }
+                    action: {
+                        if !appState.isEnabled(tile.requiredModule) {
+                            appState.setModule(tile.requiredModule, enabled: true)
+                        }
+                        appState.triggerPopoverTile(tile)
+                    }
                 )
             }
         }
@@ -511,11 +590,19 @@ struct MenuBarPopoverView: View {
         PopoverSectionCard(padding: 10) {
             VStack(spacing: 8) {
                 HStack(spacing: 3) {
-                    drawerTabPill("CPU", index: 0)
-                    drawerTabPill(appState.t("内存", "RAM"), index: 1)
-                    drawerTabPill(appState.t("流量", "Traffic"), index: 2)
-                    drawerTabPill(appState.t("端口", "Ports"), index: 3)
-                    drawerTabPill(appState.t("剪贴板", "Clips"), index: 4)
+                    if appState.isEnabled(.systemMonitor) {
+                        drawerTabPill("CPU", index: 0)
+                        drawerTabPill(appState.t("内存", "RAM"), index: 1)
+                    }
+                    if appState.isEnabled(.trafficMonitor) {
+                        drawerTabPill(appState.t("流量", "Traffic"), index: 2)
+                    }
+                    if appState.isEnabled(.portManager) {
+                        drawerTabPill(appState.t("端口", "Ports"), index: 3)
+                    }
+                    if appState.isEnabled(.clipboard) {
+                        drawerTabPill(appState.t("剪贴板", "Clips"), index: 4)
+                    }
                     Spacer()
                     Button {
                         switch drawerTab {
@@ -741,78 +828,106 @@ struct MenuBarPopoverView: View {
 
     private var footerBar: some View {
         HStack(spacing: 6) {
-            Button {
-                appState.onToggleDropShelf?()
-            } label: {
-                Label(appState.t("文件中转", "Drop Shelf"), systemImage: "tray.and.arrow.down")
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-                    .padding(.horizontal, 8)
-                    .frame(height: 28)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.075 : 0.055))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75)
-                    )
+            if appState.isEnabled(.dropShelf) {
+                Button {
+                    appState.onToggleDropShelf?()
+                } label: {
+                    Label(appState.t("文件中转", "Drop Shelf"), systemImage: "tray.and.arrow.down")
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                        .padding(.horizontal, 8)
+                        .frame(height: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                                .fill(Color.primary.opacity(colorScheme == .dark ? 0.075 : 0.055))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75)
+                        )
+                }
+                .buttonStyle(.plain)
+                .layoutPriority(1)
             }
-            .buttonStyle(.plain)
-            .layoutPriority(1)
 
             Menu {
-                Button {
-                    appState.openStandaloneTool(.appUninstaller)
-                } label: {
-                    Label(appState.t("软件彻底卸载", "Deep Uninstaller"), systemImage: "trash.square.fill")
+                if appState.isEnabled(.aiAssistant) {
+                    Button {
+                        appState.openAIAssistant(openSetup: !appState.isAIReady)
+                    } label: {
+                        Label(appState.isAIReady ? OmniL10n.loc("AI 智能助手") : OmniL10n.loc("配置 AI 智能助手…"), systemImage: "sparkles")
+                    }
+                    Divider()
                 }
-                Button {
-                    appState.openStandaloneTool(.systemCleaner)
-                } label: {
-                    Label(appState.t("系统缓存清理", "System Cleaner"), systemImage: "sparkles.rectangle.stack.fill")
+                if appState.isEnabled(.appUninstaller) {
+                    Button {
+                        appState.openStandaloneTool(.appUninstaller)
+                    } label: {
+                        Label(appState.t("软件彻底卸载", "Deep Uninstaller"), systemImage: "trash.square.fill")
+                    }
                 }
-                Divider()
-                Button {
-                    appState.openStandaloneTool(.tunnelManager)
-                } label: {
-                    Label(appState.t("内网穿透与 SSH 隧道", "SSH & Tunnels"), systemImage: "arrow.triangle.branch")
-                }
-                Button {
-                    appState.openStandaloneTool(.translator)
-                } label: {
-                    Label(appState.t("划词与截图翻译", "Quick Translator"), systemImage: "character.book.closed.fill")
-                }
-                Button {
-                    appState.openStandaloneTool(.rightClickHelper)
-                } label: {
-                    Label(appState.t("访达右键助手", "Finder Action Menu"), systemImage: "cursorarrow.click.2")
+                if appState.isEnabled(.systemCleaner) {
+                    Button {
+                        appState.openStandaloneTool(.systemCleaner)
+                    } label: {
+                        Label(appState.t("系统缓存清理", "System Cleaner"), systemImage: "paintbrush.pointed.fill")
+                    }
                 }
                 Divider()
-                Button {
-                    appState.openStandaloneTool(.focusTimer)
-                } label: {
-                    Label(appState.t("番茄专注 & 计时器", "Focus Timer"), systemImage: "timer")
+                if appState.isEnabled(.tunnelManager) {
+                    Button {
+                        appState.openStandaloneTool(.tunnelManager)
+                    } label: {
+                        Label(appState.t("内网穿透与 SSH 隧道", "SSH & Tunnels"), systemImage: "point.3.filled.connected.trianglepath.dotted")
+                    }
                 }
-                Button {
-                    appState.openStandaloneTool(.scratchpad)
-                } label: {
-                    Label(appState.t("悬浮灵感便签", "Scratchpad"), systemImage: "note.text")
+                if appState.isEnabled(.translator) {
+                    Button {
+                        appState.openStandaloneTool(.translator)
+                    } label: {
+                        Label(appState.t("划词与截图翻译", "Quick Translator"), systemImage: "character.book.closed.fill")
+                    }
                 }
-                Button {
-                    appState.openStandaloneTool(.appUpdater)
-                } label: {
-                    Label(appState.t("应用与 Brew 更新", "App & Brew Updater"), systemImage: "arrow.down.app.fill")
+                if appState.isEnabled(.rightClickHelper) {
+                    Button {
+                        appState.openStandaloneTool(.rightClickHelper)
+                    } label: {
+                        Label(appState.t("访达右键助手", "Finder Action Menu"), systemImage: "cursorarrow.click.2")
+                    }
                 }
                 Divider()
-                Button {
-                    appState.openStandaloneTool(.trafficMonitor)
-                } label: {
-                    Label(appState.t("流量监控与公网诊断", "Traffic & Diagnostics"), systemImage: "waveform.path.ecg.rectangle")
+                if appState.isEnabled(.focusTimer) {
+                    Button {
+                        appState.openStandaloneTool(.focusTimer)
+                    } label: {
+                        Label(appState.t("番茄专注 & 计时器", "Focus Timer"), systemImage: "timer")
+                    }
+                }
+                if appState.isEnabled(.scratchpad) {
+                    Button {
+                        appState.openStandaloneTool(.scratchpad)
+                    } label: {
+                        Label(appState.t("悬浮灵感便签", "Scratchpad"), systemImage: "note.text")
+                    }
+                }
+                if appState.isEnabled(.appUpdater) {
+                    Button {
+                        appState.openStandaloneTool(.appUpdater)
+                    } label: {
+                        Label(appState.t("应用与 Brew 更新", "App & Brew Updater"), systemImage: "arrow.down.app.fill")
+                    }
+                }
+                if appState.isEnabled(.trafficMonitor) {
+                    Divider()
+                    Button {
+                        appState.openStandaloneTool(.trafficMonitor)
+                    } label: {
+                        Label(appState.t("流量监控与公网诊断", "Traffic & Diagnostics"), systemImage: "waveform.path.ecg.rectangle")
+                    }
                 }
             } label: {
-                Label(appState.t("工具 / 清理", "Tools / Clean"), systemImage: "sparkles")
+                Label(appState.t("工具 / 清理", "Tools / Clean"), systemImage: "wrench.and.screwdriver")
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)
@@ -1051,7 +1166,6 @@ private struct PopoverBentoTile: View {
                 .opacity(enabled ? 1.0 : 0.45)
         }
         .buttonStyle(OmniInteractiveButtonStyle())
-        .disabled(!enabled)
         .onHover { hovering in
             isHovered = hovering
         }

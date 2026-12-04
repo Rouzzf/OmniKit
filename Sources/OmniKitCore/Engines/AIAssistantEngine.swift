@@ -51,6 +51,31 @@ public enum AIProviderPreset: String, CaseIterable, Codable, Sendable, Identifia
     }
 }
 
+public enum AIReadinessState: Equatable, Sendable {
+    case unconfigured
+    case probing
+    case missingAPIKey(AIProviderPreset)
+    case localOffline(AIProviderPreset, String)
+    case ready(provider: AIProviderPreset, model: String)
+
+    public var isReady: Bool {
+        if case .ready = self { return true }
+        return false
+    }
+}
+
+public struct AIProviderProfile: Codable, Sendable, Equatable {
+    public var baseURL: String
+    public var model: String
+    public var temperature: Double
+
+    public init(baseURL: String, model: String, temperature: Double = 0.3) {
+        self.baseURL = baseURL
+        self.model = model
+        self.temperature = temperature
+    }
+}
+
 public struct AIAssistantConfig: Codable, Sendable, Equatable {
     public var provider: AIProviderPreset
     public var baseURL: String
@@ -59,18 +84,45 @@ public struct AIAssistantConfig: Codable, Sendable, Equatable {
     public var temperature: Double
     public var customSystemPrompt: String
 
+    public var isLocalEndpoint: Bool {
+        Self.isLocalOrLANHost(baseURL)
+    }
+
+    public var effectivelyRequiresAPIKey: Bool {
+        provider.requiresAPIKey && !isLocalEndpoint
+    }
+
+    public static func isLocalOrLANHost(_ rawBaseURL: String) -> Bool {
+        let trimmed = rawBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let host = (URLComponents(string: trimmed)?.host ?? trimmed).lowercased()
+        if host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" || host.hasSuffix(".local") {
+            return true
+        }
+        if host.hasPrefix("10.") || host.hasPrefix("192.168.") {
+            return true
+        }
+        if host.hasPrefix("172.") {
+            let parts = host.split(separator: ".")
+            if parts.count >= 2, let second = Int(parts[1]), (16...31).contains(second) {
+                return true
+            }
+        }
+        return false
+    }
+
     public init(
         provider: AIProviderPreset = .ollama,
-        baseURL: String = AIProviderPreset.ollama.defaultBaseURL,
+        baseURL: String? = nil,
         apiKey: String = "",
-        model: String = AIProviderPreset.ollama.defaultModel,
+        model: String? = nil,
         temperature: Double = 0.3,
         customSystemPrompt: String = ""
     ) {
         self.provider = provider
-        self.baseURL = baseURL
+        self.baseURL = baseURL ?? provider.defaultBaseURL
         self.apiKey = apiKey
-        self.model = model
+        self.model = model ?? provider.defaultModel
         self.temperature = temperature
         self.customSystemPrompt = customSystemPrompt
     }
@@ -79,7 +131,7 @@ public struct AIAssistantConfig: Codable, Sendable, Equatable {
         let cleanBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanBase.isEmpty, !cleanModel.isEmpty else { return false }
-        if provider.requiresAPIKey {
+        if effectivelyRequiresAPIKey {
             return !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         return true
@@ -233,10 +285,27 @@ public struct AIPromptTemplate: Identifiable, Codable, Sendable, Equatable {
     ]
 }
 
+public struct OmniChecklistItem: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let isChecked: Bool
+    public let text: String
+    public let lineIndex: Int
+
+    public init(id: String, isChecked: Bool, text: String, lineIndex: Int) {
+        self.id = id
+        self.isChecked = isChecked
+        self.text = text
+        self.lineIndex = lineIndex
+    }
+}
+
 public enum OmniMarkdownBlock: Identifiable, Sendable, Equatable {
     case heading(id: String, level: Int, text: String)
     case code(id: String, language: String, code: String)
     case bulletList(id: String, items: [String])
+    case checklist(id: String, items: [OmniChecklistItem])
+    case blockquote(id: String, text: String)
+    case divider(id: String)
     case paragraph(id: String, text: String)
 
     public var id: String {
@@ -244,19 +313,24 @@ public enum OmniMarkdownBlock: Identifiable, Sendable, Equatable {
         case .heading(let id, _, _),
              .code(let id, _, _),
              .bulletList(let id, _),
+             .checklist(let id, _),
+             .blockquote(let id, _),
+             .divider(let id),
              .paragraph(let id, _):
             return id
         }
     }
 }
 
-/// Pure lightweight Markdown parser for AI streaming outputs with fenced code blocks, headings, and lists.
+/// Pure lightweight Markdown parser for AI streaming outputs & Scratchpad with fenced code blocks, headings, lists, checklists, blockquotes & rules.
 public enum OmniMarkdownParser {
     public static func parse(_ markdown: String) -> [OmniMarkdownBlock] {
         let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         var blocks: [OmniMarkdownBlock] = []
         var paragraphBuffer: [String] = []
         var listBuffer: [String] = []
+        var checklistBuffer: [OmniChecklistItem] = []
+        var quoteBuffer: [String] = []
         var inCode = false
         var codeLang = ""
         var codeBuffer: [String] = []
@@ -282,7 +356,28 @@ public enum OmniMarkdownParser {
             }
         }
 
-        for line in lines {
+        func flushChecklist() {
+            if !checklistBuffer.isEmpty {
+                blocks.append(.checklist(id: nextID("chk"), items: checklistBuffer))
+                checklistBuffer.removeAll()
+            }
+        }
+
+        func flushQuote() {
+            if !quoteBuffer.isEmpty {
+                blocks.append(.blockquote(id: nextID("bq"), text: quoteBuffer.joined(separator: "\n")))
+                quoteBuffer.removeAll()
+            }
+        }
+
+        func flushAllNonCode() {
+            flushParagraph()
+            flushList()
+            flushChecklist()
+            flushQuote()
+        }
+
+        for (lineIndex, line) in lines.enumerated() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("```") {
                 if inCode {
@@ -292,8 +387,7 @@ public enum OmniMarkdownParser {
                     codeLang = ""
                     inCode = false
                 } else {
-                    flushParagraph()
-                    flushList()
+                    flushAllNonCode()
                     inCode = true
                     codeLang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
                 }
@@ -306,25 +400,50 @@ public enum OmniMarkdownParser {
             }
 
             if trimmed.isEmpty {
+                flushAllNonCode()
+                continue
+            }
+
+            if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+                flushAllNonCode()
+                blocks.append(.divider(id: nextID("hr")))
+                continue
+            }
+
+            if trimmed.hasPrefix("> ") || trimmed == ">" {
                 flushParagraph()
                 flushList()
+                flushChecklist()
+                let text = trimmed == ">" ? "" : String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                quoteBuffer.append(text)
                 continue
             }
 
             if let heading = parseHeading(trimmed) {
+                flushAllNonCode()
+                blocks.append(.heading(id: nextID("h"), level: heading.level, text: heading.text))
+                continue
+            }
+
+            if let check = parseChecklist(trimmed, lineIndex: lineIndex) {
                 flushParagraph()
                 flushList()
-                blocks.append(.heading(id: nextID("h"), level: heading.level, text: heading.text))
+                flushQuote()
+                checklistBuffer.append(check)
                 continue
             }
 
             if let item = parseBulletOrNumbered(trimmed) {
                 flushParagraph()
+                flushChecklist()
+                flushQuote()
                 listBuffer.append(item)
                 continue
             }
 
             flushList()
+            flushChecklist()
+            flushQuote()
             paragraphBuffer.append(line)
         }
 
@@ -332,9 +451,21 @@ public enum OmniMarkdownParser {
             let body = codeBuffer.joined(separator: "\n")
             blocks.append(.code(id: nextID("code"), language: codeLang, code: body))
         }
-        flushParagraph()
-        flushList()
+        flushAllNonCode()
         return blocks
+    }
+
+    private static func parseChecklist(_ trimmed: String, lineIndex: Int) -> OmniChecklistItem? {
+        if trimmed.hasPrefix("- [ ] ") || trimmed.hasPrefix("* [ ] ") {
+            let text = String(trimmed.dropFirst(6)).trimmingCharacters(in: .whitespaces)
+            return OmniChecklistItem(id: "chk-\(lineIndex)", isChecked: false, text: text, lineIndex: lineIndex)
+        }
+        if trimmed.hasPrefix("- [x] ") || trimmed.hasPrefix("- [X] ")
+            || trimmed.hasPrefix("* [x] ") || trimmed.hasPrefix("* [X] ") {
+            let text = String(trimmed.dropFirst(6)).trimmingCharacters(in: .whitespaces)
+            return OmniChecklistItem(id: "chk-\(lineIndex)", isChecked: true, text: text, lineIndex: lineIndex)
+        }
+        return nil
     }
 
     private static func parseHeading(_ trimmed: String) -> (level: Int, text: String)? {
@@ -474,7 +605,7 @@ public enum AIAssistantEngine {
             throw AIAssistantError.invalidEndpoint
         }
         let cleanKey = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if config.provider.requiresAPIKey && cleanKey.isEmpty {
+        if config.effectivelyRequiresAPIKey && cleanKey.isEmpty {
             throw AIAssistantError.missingAPIKey
         }
 
@@ -555,25 +686,41 @@ public enum AIAssistantEngine {
         throw AIAssistantError.serverError(OmniL10n.loc("AI 未返回有效文本"))
     }
 
-    /// Parses one `data: {...}` SSE line from OpenAI / Ollama streaming responses. Returns `nil` when stream completes (`[DONE]`) or line carries no delta.
-    public static func parseSSEDelta(fromLine line: String) -> (delta: String?, finished: Bool) {
+    public struct SSEDeltaChunk: Sendable, Equatable {
+        public let content: String?
+        public let reasoning: String?
+        public let finished: Bool
+
+        public init(content: String? = nil, reasoning: String? = nil, finished: Bool = false) {
+            self.content = content
+            self.reasoning = reasoning
+            self.finished = finished
+        }
+    }
+
+    public static func parseSSEChunk(fromLine line: String) -> SSEDeltaChunk {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix("data:") else { return (nil, false) }
+        guard trimmed.hasPrefix("data:") else { return SSEDeltaChunk() }
         let jsonStr = trimmed.dropFirst("data:".count).trimmingCharacters(in: .whitespaces)
         if jsonStr == "[DONE]" {
-            return (nil, true)
+            return SSEDeltaChunk(finished: true)
         }
         guard let data = jsonStr.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let choices = obj["choices"] as? [[String: Any]],
               let first = choices.first,
               let delta = first["delta"] as? [String: Any] else {
-            return (nil, false)
+            return SSEDeltaChunk()
         }
-        if let text = delta["content"] as? String {
-            return (text, false)
-        }
-        return (nil, false)
+        let text = delta["content"] as? String
+        let reasoning = (delta["reasoning_content"] as? String) ?? (delta["reasoning"] as? String)
+        return SSEDeltaChunk(content: text, reasoning: reasoning, finished: false)
+    }
+
+    /// Parses one `data: {...}` SSE line from OpenAI / Ollama streaming responses. Returns `nil` when stream completes (`[DONE]`) or line carries no delta.
+    public static func parseSSEDelta(fromLine line: String) -> (delta: String?, finished: Bool) {
+        let chunk = parseSSEChunk(fromLine: line)
+        return (chunk.content, chunk.finished)
     }
 
     public static func parseOllamaModelNames(from data: Data) -> [String] {
@@ -582,5 +729,13 @@ public enum AIAssistantEngine {
             return []
         }
         return models.compactMap { $0["name"] as? String }.filter { !$0.isEmpty }
+    }
+
+    public static func parseOpenAICompatibleModelNames(from data: Data) -> [String] {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = obj["data"] as? [[String: Any]] else {
+            return []
+        }
+        return items.compactMap { $0["id"] as? String }.filter { !$0.isEmpty }
     }
 }

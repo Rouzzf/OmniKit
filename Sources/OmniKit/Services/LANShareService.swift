@@ -5,14 +5,28 @@ import Observation
 import OmniKitCore
 
 struct LANTransferLog: Identifiable, Sendable {
+    enum Kind: String, Sendable {
+        case receivedFile
+        case receivedText
+        case downloaded
+    }
+
     let id = UUID()
     let timestamp = Date()
-    let kind: String // "收到文件" / "收到文本" / "已下载"
+    let kind: Kind
     let summary: String
     let fileURL: URL?
 
+    var localizedKind: String {
+        switch kind {
+        case .receivedFile: return OmniL10n.loc("收到文件")
+        case .receivedText: return OmniL10n.loc("收到文本")
+        case .downloaded: return OmniL10n.loc("对方下载")
+        }
+    }
+
     var isIncoming: Bool {
-        kind == "收到文件" || kind == "收到文本"
+        kind == .receivedFile || kind == .receivedText
     }
 }
 
@@ -175,12 +189,12 @@ final class LANShareService {
                 let currentBodyCount = nextBuf.count - headerEnd.upperBound
                 if currentBodyCount >= contentLength || isComplete || error != nil {
                     let finalData = nextBuf
-                    Task { @MainActor [weak self] in
+                    Task { [weak self] in
                         guard let self else {
                             conn.cancel()
                             return
                         }
-                        let responseData = self.routeHTTPRequest(finalData)
+                        let responseData = await self.handleHTTPRequestOffMain(finalData)
                         conn.send(content: responseData, completion: .contentProcessed { _ in conn.cancel() })
                     }
                     return
@@ -204,7 +218,20 @@ final class LANShareService {
         return 0
     }
 
-    private func routeHTTPRequest(_ raw: Data) -> Data {
+    private nonisolated static func isSameOriginPostAllowed(_ req: LANHTTPRequest) -> Bool {
+        let hostHeader = (req.headers["host"] ?? "").split(separator: ":").first.map(String.init)?.lowercased() ?? ""
+        if let origin = req.headers["origin"], !origin.isEmpty {
+            guard origin != "null", let originHost = URL(string: origin)?.host?.lowercased(), !hostHeader.isEmpty else { return false }
+            return originHost == hostHeader
+        }
+        if let referer = req.headers["referer"], !referer.isEmpty {
+            guard let refHost = URL(string: referer)?.host?.lowercased(), !hostHeader.isEmpty else { return false }
+            return refHost == hostHeader
+        }
+        return true
+    }
+
+    private func handleHTTPRequestOffMain(_ raw: Data) async -> Data {
         guard let req = LANShareEngine.parseHTTPRequest(raw) else {
             return LANShareEngine.buildHTTPResponse(status: 400, statusText: "Bad Request", contentType: "text/plain", body: Data("Bad Request".utf8))
         }
@@ -216,17 +243,19 @@ final class LANShareService {
         }
 
         let pinParam = requirePIN ? pinCode : ""
+        let filesSnapshot = sharedFiles
+        let textSnapshot = sharedText
+        let uploadAllowed = allowUpload
+        let dlDir = downloadDirectory
 
         if req.method == "GET" && req.path == "/" {
-            let entries: [(id: String, name: String, sizeLabel: String)] = sharedFiles.enumerated().map { idx, url in
-                let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-                let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
-                return (id: "\(idx)", name: url.lastPathComponent, sizeLabel: SystemMetricsFormatter.formatBytes(size))
-            }
+            let entries = await Task.detached(priority: .userInitiated) {
+                Self.fileEntrySummaries(filesSnapshot)
+            }.value
             let html = LANShareEngine.renderMobilePortalHTML(
                 sharedFiles: entries,
-                sharedText: sharedText,
-                allowUpload: allowUpload,
+                sharedText: textSnapshot,
+                allowUpload: uploadAllowed,
                 pinQuery: pinParam
             )
             return LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8))
@@ -234,14 +263,17 @@ final class LANShareService {
 
         if req.method == "GET" && req.path.hasPrefix("/download/") {
             let idStr = String(req.path.dropFirst("/download/".count))
-            guard let idx = Int(idStr), sharedFiles.indices.contains(idx) else {
+            guard let idx = Int(idStr), filesSnapshot.indices.contains(idx) else {
                 return LANShareEngine.buildHTTPResponse(status: 404, statusText: "Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
             }
-            let fileURL = sharedFiles[idx]
-            guard let fileData = try? Data(contentsOf: fileURL) else {
+            let fileURL = filesSnapshot[idx]
+            let fileData = await Task.detached(priority: .userInitiated) {
+                try? Data(contentsOf: fileURL)
+            }.value
+            guard let fileData else {
                 return LANShareEngine.buildHTTPResponse(status: 500, statusText: "Read Error", contentType: "text/plain", body: Data("Read failed".utf8))
             }
-            receivedLogs.insert(LANTransferLog(kind: OmniL10n.loc("对方下载"), summary: fileURL.lastPathComponent, fileURL: fileURL), at: 0)
+            receivedLogs.insert(LANTransferLog(kind: .downloaded, summary: fileURL.lastPathComponent, fileURL: fileURL), at: 0)
             let encodedName = fileURL.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? fileURL.lastPathComponent
             return LANShareEngine.buildHTTPResponse(
                 status: 200,
@@ -253,39 +285,47 @@ final class LANShareService {
         }
 
         if req.method == "POST" && req.path == "/upload" {
-            guard allowUpload else {
+            guard uploadAllowed else {
                 return LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Upload disabled".utf8))
             }
-            let ctype = req.headers["content-type"] ?? ""
-            let uploaded = LANShareEngine.extractMultipartFiles(body: req.body, contentType: ctype)
-            try? FileManager.default.createDirectory(at: downloadDirectory, withIntermediateDirectories: true)
-
-            var savedNames: [String] = []
-            for file in uploaded {
-                let target = uniqueDestination(for: file.fileName, in: downloadDirectory)
-                if (try? file.data.write(to: target, options: .atomic)) != nil {
-                    savedNames.append(target.lastPathComponent)
-                    receivedLogs.insert(LANTransferLog(kind: OmniL10n.loc("收到文件"), summary: target.lastPathComponent, fileURL: target), at: 0)
-                }
+            guard Self.isSameOriginPostAllowed(req) else {
+                return LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Forbidden origin".utf8))
             }
-            if !savedNames.isEmpty {
+            let ctype = req.headers["content-type"] ?? ""
+            let bodyData = req.body
+            let savedTargets: [URL] = await Task.detached(priority: .userInitiated) {
+                let uploaded = LANShareEngine.extractMultipartFiles(body: bodyData, contentType: ctype)
+                try? FileManager.default.createDirectory(at: dlDir, withIntermediateDirectories: true)
+                var saved: [URL] = []
+                for file in uploaded {
+                    let target = Self.uniqueDestinationSync(for: file.fileName, in: dlDir)
+                    if (try? file.data.write(to: target, options: .atomic)) != nil {
+                        saved.append(target)
+                    }
+                }
+                return saved
+            }.value
+
+            for target in savedTargets {
+                receivedLogs.insert(LANTransferLog(kind: .receivedFile, summary: target.lastPathComponent, fileURL: target), at: 0)
+            }
+            if !savedTargets.isEmpty {
                 ToastHUDController.shared.show(
-                    message: OmniL10n.locf("局域网收到 %@ 个文件：%@", "\(savedNames.count)", "\(savedNames[0])"),
+                    message: OmniL10n.locf("局域网收到 %@ 个文件：%@", "\(savedTargets.count)", "\(savedTargets[0].lastPathComponent)"),
                     symbol: "arrow.down.doc.fill",
                     accent: .green
                 )
             }
 
-            let entries = sharedFiles.enumerated().map { idx, url in
-                let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-                let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
-                return (id: "\(idx)", name: url.lastPathComponent, sizeLabel: SystemMetricsFormatter.formatBytes(size))
-            }
+            let savedNames = savedTargets.map(\.lastPathComponent)
+            let entries = await Task.detached(priority: .userInitiated) {
+                Self.fileEntrySummaries(filesSnapshot)
+            }.value
             let flash = savedNames.isEmpty ? OmniL10n.loc("未检测到上传文件") : OmniL10n.locf("已成功发送到 Mac：%@", "\(savedNames.joined(separator: ", "))")
             let html = LANShareEngine.renderMobilePortalHTML(
                 sharedFiles: entries,
-                sharedText: sharedText,
-                allowUpload: allowUpload,
+                sharedText: textSnapshot,
+                allowUpload: uploadAllowed,
                 pinQuery: pinParam,
                 flashMessage: flash
             )
@@ -293,24 +333,28 @@ final class LANShareService {
         }
 
         if req.method == "POST" && req.path == "/text" {
+            guard uploadAllowed else {
+                return LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Upload disabled".utf8))
+            }
+            guard Self.isSameOriginPostAllowed(req) else {
+                return LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Forbidden origin".utf8))
+            }
             let fields = LANShareEngine.parseFormURLEncoded(req.body)
             let receivedText = fields["text"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if !receivedText.isEmpty {
                 let pb = NSPasteboard.general
                 pb.clearContents()
                 pb.setString(receivedText, forType: .string)
-                receivedLogs.insert(LANTransferLog(kind: OmniL10n.loc("收到文本"), summary: receivedText, fileURL: nil), at: 0)
+                receivedLogs.insert(LANTransferLog(kind: .receivedText, summary: receivedText, fileURL: nil), at: 0)
                 ToastHUDController.shared.show(message: OmniL10n.loc("已接收局域网文本并写入 Mac 剪贴板"), symbol: "doc.on.clipboard.fill", accent: .cyan)
             }
-            let entries = sharedFiles.enumerated().map { idx, url in
-                let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-                let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
-                return (id: "\(idx)", name: url.lastPathComponent, sizeLabel: SystemMetricsFormatter.formatBytes(size))
-            }
+            let entries = await Task.detached(priority: .userInitiated) {
+                Self.fileEntrySummaries(filesSnapshot)
+            }.value
             let html = LANShareEngine.renderMobilePortalHTML(
                 sharedFiles: entries,
-                sharedText: sharedText,
-                allowUpload: allowUpload,
+                sharedText: textSnapshot,
+                allowUpload: uploadAllowed,
                 pinQuery: pinParam,
                 flashMessage: receivedText.isEmpty ? nil : OmniL10n.loc("文本已复制到 Mac 剪贴板")
             )
@@ -320,20 +364,26 @@ final class LANShareService {
         return LANShareEngine.buildHTTPResponse(status: 404, statusText: "Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
     }
 
-    private func uniqueDestination(for fileName: String, in directory: URL) -> URL {
+    private nonisolated static func fileEntrySummaries(_ files: [URL]) -> [(id: String, name: String, sizeLabel: String)] {
+        files.enumerated().map { idx, url in
+            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
+            return (id: "\(idx)", name: url.lastPathComponent, sizeLabel: SystemMetricsFormatter.formatBytes(size))
+        }
+    }
+
+    private nonisolated static func uniqueDestinationSync(for fileName: String, in directory: URL) -> URL {
         let fm = FileManager.default
-        let candidate = directory.appendingPathComponent(fileName)
-        if !fm.fileExists(atPath: candidate.path) {
-            return candidate
+        let baseURL = URL(fileURLWithPath: fileName)
+        let stem = baseURL.deletingPathExtension().lastPathComponent
+        let ext = baseURL.pathExtension
+        var candidate = directory.appendingPathComponent(fileName)
+        var counter = 2
+        while fm.fileExists(atPath: candidate.path) {
+            let suffixed = ext.isEmpty ? "\(stem)_\(counter)" : "\(stem)_\(counter).\(ext)"
+            candidate = directory.appendingPathComponent(suffixed)
+            counter += 1
         }
-        let stem = candidate.deletingPathExtension().lastPathComponent
-        let ext = candidate.pathExtension
-        var n = 2
-        while true {
-            let name = ext.isEmpty ? "\(stem)_\(n)" : "\(stem)_\(n).\(ext)"
-            let next = directory.appendingPathComponent(name)
-            if !fm.fileExists(atPath: next.path) { return next }
-            n += 1
-        }
+        return candidate
     }
 }

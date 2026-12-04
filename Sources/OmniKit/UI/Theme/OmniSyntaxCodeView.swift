@@ -7,6 +7,7 @@ enum OmniSyntaxLanguage: Sendable {
     case yaml
     case http
     case properties
+    case sql
 }
 
 struct NativeCodeTextView: NSViewRepresentable {
@@ -151,7 +152,11 @@ struct NativeCodeTextView: NSViewRepresentable {
                 #"(?m)^[^#!\s][^=:]*(?=[=:])"#,
                 #"(?m)^[#!].*$"#,
                 #"(?m)^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|CONNECT|HTTP/[\d.]+)"#,
-                #"(?m)^[A-Za-z0-9\-]+(?=:)"#
+                #"(?m)^[A-Za-z0-9\-]+(?=:)"#,
+                #"(?i)\b(SELECT|FROM|WHERE|JOIN|LEFT|RIGHT|INNER|OUTER|ON|GROUP|BY|ORDER|HAVING|LIMIT|OFFSET|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|ALTER|DROP|AS|AND|OR|NOT|NULL|IS|IN|EXISTS|DISTINCT|COUNT|SUM|AVG|MAX|MIN|CASE|WHEN|THEN|ELSE|END|UNION|ALL)\b"#,
+                #"'(?:''|[^'])*'"#,
+                #"(?m)--.*$"#,
+                #"\b\d+(?:\.\d+)?\b"#
             ]
             var dict: [String: NSRegularExpression] = [:]
             for p in patterns {
@@ -201,6 +206,11 @@ struct NativeCodeTextView: NSViewRepresentable {
             case .http:
                 applyRegex(#"(?m)^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|CONNECT|HTTP/[\d.]+)"#, color: keywordColor, in: raw, layoutManager: layoutManager)
                 applyRegex(#"(?m)^[A-Za-z0-9\-]+(?=:)"#, color: keyColor, in: raw, layoutManager: layoutManager)
+            case .sql:
+                applyRegex(#"\b\d+(?:\.\d+)?\b"#, color: numberColor, in: raw, layoutManager: layoutManager)
+                applyRegex(#"(?i)\b(SELECT|FROM|WHERE|JOIN|LEFT|RIGHT|INNER|OUTER|ON|GROUP|BY|ORDER|HAVING|LIMIT|OFFSET|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|ALTER|DROP|AS|AND|OR|NOT|NULL|IS|IN|EXISTS|DISTINCT|COUNT|SUM|AVG|MAX|MIN|CASE|WHEN|THEN|ELSE|END|UNION|ALL)\b"#, color: keywordColor, in: raw, layoutManager: layoutManager)
+                applyRegex(#"'(?:''|[^'])*'"#, color: stringColor, in: raw, layoutManager: layoutManager)
+                applyRegex(#"(?m)--.*$"#, color: commentColor, in: raw, layoutManager: layoutManager)
             }
         }
 

@@ -6,13 +6,29 @@ import OmniKitCore
 final class PinWindowController {
     private let cgImage: CGImage
     private let initialScreenRect: NSRect
+    private let onOCR: ((CGImage) -> Void)?
+    private let onTranslate: ((CGImage) -> Void)?
+    private let onVisionAI: ((CGImage) -> Void)?
+    private let canVisionAI: (() -> Bool)?
     private let onClosed: (PinWindowController) -> Void
     private var panel: PinPanel?
     private var currentOpacity: Double = 1.0
 
-    init(cgImage: CGImage, initialScreenRect: NSRect, onClosed: @escaping (PinWindowController) -> Void) {
+    init(
+        cgImage: CGImage,
+        initialScreenRect: NSRect,
+        onOCR: ((CGImage) -> Void)? = nil,
+        onTranslate: ((CGImage) -> Void)? = nil,
+        onVisionAI: ((CGImage) -> Void)? = nil,
+        canVisionAI: (() -> Bool)? = nil,
+        onClosed: @escaping (PinWindowController) -> Void
+    ) {
         self.cgImage = cgImage
         self.initialScreenRect = initialScreenRect
+        self.onOCR = onOCR
+        self.onTranslate = onTranslate
+        self.onVisionAI = onVisionAI
+        self.canVisionAI = canVisionAI
         self.onClosed = onClosed
     }
 
@@ -53,7 +69,8 @@ final class PinWindowController {
         p.onCopyImage = { [weak self] in self?.copyImage() }
         p.onSaveImage = { [weak self] in self?.saveImage() }
         p.onScrollZoom = { [weak self] deltaY in
-            self?.zoom(by: deltaY > 0 ? 1.06 : 0.94)
+            let factor = max(0.88, min(1.12, 1.0 + deltaY * 0.008))
+            self?.zoom(by: factor)
         }
 
         p.orderFrontRegardless()
@@ -162,6 +179,16 @@ final class PinWindowController {
 
         menu.addItem(.separator())
 
+        let showVisionAI = onVisionAI != nil && (canVisionAI?() ?? true)
+        if showVisionAI {
+            let aiItem = NSMenuItem(title: OmniL10n.loc("AI 识图分析"), action: #selector(PinMenuActionTarget.visionAIAction), keyEquivalent: "")
+            aiItem.target = copyItem.target
+            menu.addItem(aiItem)
+        }
+        if onOCR != nil || onTranslate != nil || showVisionAI {
+            menu.addItem(.separator())
+        }
+
         let closeItem = NSMenuItem(title: OmniL10n.loc("关闭贴图 (Esc / 双击)"), action: #selector(PinMenuActionTarget.closeAction), keyEquivalent: "w")
         closeItem.target = copyItem.target
         menu.addItem(closeItem)
@@ -170,6 +197,18 @@ final class PinWindowController {
             target.onSave = { [weak self] in self?.saveImage() }
             target.onOpacity = { [weak self] a in self?.setOpacity(a) }
             target.onReset = { [weak self] in self?.resetSize() }
+            target.onOCR = { [weak self] in
+                guard let self else { return }
+                self.onOCR?(self.cgImage)
+            }
+            target.onTranslate = { [weak self] in
+                guard let self else { return }
+                self.onTranslate?(self.cgImage)
+            }
+            target.onVisionAI = { [weak self] in
+                guard let self else { return }
+                self.onVisionAI?(self.cgImage)
+            }
             target.onClose = { [weak self] in self?.closePin() }
             storedMenuTarget = target
         }
@@ -193,6 +232,9 @@ private final class PinMenuActionTarget: NSObject {
     var onSave: (() -> Void)?
     var onOpacity: ((Double) -> Void)?
     var onReset: (() -> Void)?
+    var onOCR: (() -> Void)?
+    var onTranslate: (() -> Void)?
+    var onVisionAI: (() -> Void)?
     var onClose: (() -> Void)?
 
     static func bind(to controller: PinWindowController, copy: @escaping () -> Void) -> PinMenuActionTarget {
@@ -209,6 +251,9 @@ private final class PinMenuActionTarget: NSObject {
         }
     }
     @objc func resetAction() { onReset?() }
+    @objc func ocrAction() { onOCR?() }
+    @objc func translateAction() { onTranslate?() }
+    @objc func visionAIAction() { onVisionAI?() }
     @objc func closeAction() { onClose?() }
 }
 
@@ -221,7 +266,10 @@ private final class PinPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 
     override func scrollWheel(with event: NSEvent) {
-        if abs(event.scrollingDeltaY) > 0.1 {
+        if !event.momentumPhase.isEmpty {
+            return
+        }
+        if abs(event.scrollingDeltaY) > 0.25 {
             onScrollZoom?(event.scrollingDeltaY)
         } else {
             super.scrollWheel(with: event)

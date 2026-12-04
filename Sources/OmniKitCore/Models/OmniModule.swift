@@ -209,7 +209,7 @@ public struct OmniModuleDescriptor: Identifiable, Sendable, Hashable {
             name: "Hosts 配置切换",
             subtitle: "多环境分组管理、实时合成预览与系统同步",
             category: .developer,
-            sfSymbol: "server.rack",
+            sfSymbol: "doc.text.fill",
             accentHex: "#BF5AF2"
         ),
         OmniModuleDescriptor(
@@ -395,7 +395,7 @@ public struct OmniModuleDescriptor: Identifiable, Sendable, Hashable {
             name: "极简日历 & 会议提醒",
             subtitle: "月历周数速览、系统日程同步与 Zoom / 腾讯会议 / 飞书一键入会",
             category: .productivity,
-            sfSymbol: "calendar.badge.clock",
+            sfSymbol: "calendar",
             accentHex: "#F43F5E"
         ),
         OmniModuleDescriptor(
@@ -498,9 +498,9 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
         switch self {
         case .screenshot: return "camera.viewfinder"
         case .screenshotOCR: return "text.viewfinder"
-        case .screenshotTranslate: return "text.viewfinder"
+        case .screenshotTranslate: return "character.bubble.fill"
         case .translateSelection: return "character.book.closed.fill"
-        case .tunnelManager: return "arrow.triangle.branch"
+        case .tunnelManager: return "point.3.filled.connected.trianglepath.dotted"
         case .rightClickMenu: return "cursorarrow.click.badge.clock"
         case .colorPicker: return "eyedropper.halffull"
         case .clipboard: return "clipboard"
@@ -527,7 +527,7 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
         case .inputPeripherals: return "keyboard.badge.ellipsis"
         case .usbInspector: return "cable.connector"
         case .diskLens: return "chart.pie.fill"
-        case .miniCalendar: return "calendar.badge.clock"
+        case .miniCalendar: return "calendar"
         case .aiAssistant: return "sparkles"
         }
     }

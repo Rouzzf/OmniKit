@@ -169,12 +169,26 @@ struct OnboardingView: View {
                 ScrollView {
                     VStack(spacing: 10) {
                         quickTipCard(
+                            icon: "sparkles",
+                            accent: "#A855F7",
+                            shortcut: appState.hotkeyManager.displayLabel(for: .aiAssistant),
+                            title: OmniL10n.tr("AI 智能工作台与全域联动", "AI Workbench & Deep Integrations", lang: lang),
+                            detail: OmniL10n.tr("接入本机免费 Ollama 或 DeepSeek / OpenAI 密钥后，全站截图识图、翻译、开发工具与清理均自动解锁 AI",
+                                                "Connect free local Ollama or an API Key to unlock AI across screenshot vision, translator, DevTools & cleaner.",
+                                                lang: lang),
+                            actionTitle: appState.isAIReady ? OmniL10n.loc("已就绪", lang: lang) : OmniL10n.loc("去配置 AI", lang: lang),
+                            action: {
+                                onComplete()
+                                appState.openSettings(tab: 1)
+                            }
+                        )
+                        quickTipCard(
                             icon: "magnifyingglass",
                             accent: "#3B82F6",
                             shortcut: appState.hotkeyManager.displayLabel(for: .commandPalette),
                             title: OmniL10n.tr("智能命令面板（带常用记忆）", "Command Palette (with Frecency)", lang: lang),
-                            detail: OmniL10n.tr("搜索工具、本地应用/文件、算式计算与剪贴板意图，越用排位越精准",
-                                                "Search apps, files, tools, calculations & clipboard intents with adaptive ranking.",
+                            detail: OmniL10n.tr("搜索工具、本地应用/文件、算式计算与剪贴板意图，支持 `?` 直接向 AI 提问",
+                                                "Search apps, files, tools, calculations, clipboard intents & `?` inline AI queries.",
                                                 lang: lang)
                         )
                         quickTipCard(
@@ -191,8 +205,8 @@ struct OnboardingView: View {
                             accent: "#10B981",
                             shortcut: OmniL10n.tr("顶部状态栏", "Menu Bar", lang: lang),
                             title: OmniL10n.tr("双行遥测 · 日历议程 · 8 宫格", "Live Telemetry, Calendar & Bento Grid", lang: lang),
-                            detail: OmniL10n.tr("支持农历节日与一键入会、CPU/GPU/网速遥测，点击右下「重新打开引导」可随时调整",
-                                                "Lunar calendar & 1-click meeting join alongside CPU/GPU/Network sensors.",
+                            detail: OmniL10n.tr("支持农历节日与一键入会、CPU/GPU/网速遥测，可在「设置 → 通用与扩展 → 重新打开欢迎引导」随时调整",
+                                                "Lunar calendar & 1-click meeting join; reopen anytime in Settings → General & Sync.",
                                                 lang: lang)
                         )
 
@@ -210,27 +224,31 @@ struct OnboardingView: View {
                                     .foregroundStyle(Color.accentColor)
                                 }
 
-                                HStack(spacing: 8) {
+                                VStack(spacing: 7) {
                                     ForEach(SystemPermission.allCases, id: \.self) { perm in
                                         let granted = appState.permissionManager.isGranted(perm)
-                                        HStack(spacing: 6) {
+                                        HStack(spacing: 10) {
                                             Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle")
                                                 .foregroundStyle(granted ? .green : .orange)
-                                            Text(OmniL10n.permissionTitle(perm, lang: lang))
-                                                .font(.system(size: 11.5, weight: .medium))
-                                                .lineLimit(1)
-                                            Spacer(minLength: 4)
-                                            if !granted {
-                                                Button(OmniL10n.tr("授权", "Grant", lang: lang)) {
+                                            VStack(alignment: .leading, spacing: 1.5) {
+                                                Text(OmniL10n.permissionTitle(perm, lang: lang))
+                                                    .font(.system(size: 12, weight: .semibold))
+                                                Text(OmniL10n.permissionReason(perm, lang: lang))
+                                                    .font(.system(size: 11))
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                            Spacer(minLength: 6)
+                                            if granted {
+                                                OmniBadge(text: OmniL10n.tr("已授权", "Granted", lang: lang), color: .green)
+                                            } else {
+                                                OmniActionButton(title: OmniL10n.tr("授权", "Grant", lang: lang), role: .secondary, height: 24) {
                                                     appState.permissionManager.request(perm)
                                                 }
-                                                .buttonStyle(.bordered)
-                                                .controlSize(.mini)
                                             }
                                         }
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 6)
-                                        .frame(maxWidth: .infinity)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 7)
                                         .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
                                     }
                                 }
@@ -282,10 +300,9 @@ struct OnboardingView: View {
         .background(OmniPalette.windowBackground(colorScheme))
         .preferredColorScheme(appState.appearanceMode.colorScheme)
         .environment(\.omniLanguage, appState.appLanguage)
-        .id("lang-\(appState.appLanguage.rawValue)-\(appState.languageRevision)")
     }
 
-    private func quickTipCard(icon: String, accent: String, shortcut: String, title: String, detail: String) -> some View {
+    private func quickTipCard(icon: String, accent: String, shortcut: String, title: String, detail: String, actionTitle: String? = nil, action: (() -> Void)? = nil) -> some View {
         OmniCard(padding: 12) {
             HStack(spacing: 12) {
                 ZStack {
@@ -308,6 +325,9 @@ struct OnboardingView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                if let actionTitle, let action {
+                    OmniActionButton(title: actionTitle, role: .secondary, height: 26, action: action)
+                }
             }
         }
     }

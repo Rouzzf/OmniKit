@@ -228,6 +228,15 @@ final class MenuBarController: NSObject {
         paletteItem.target = self
         menu.addItem(paletteItem)
 
+        if appState.isEnabled(.aiAssistant) {
+            let aiLabel = appState.isAIReady
+                ? "\(OmniL10n.tr("AI 智能助手", "AI Assistant", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .aiAssistant)))"
+                : OmniL10n.loc("配置 AI 智能助手…")
+            let aiItem = NSMenuItem(title: aiLabel, action: #selector(openAIAssistantAction), keyEquivalent: "")
+            aiItem.target = self
+            menu.addItem(aiItem)
+        }
+
         if appState.screenRecorderService.isRecording {
             menu.addItem(.separator())
             let stopRecItem = NSMenuItem(
@@ -435,6 +444,10 @@ final class MenuBarController: NSObject {
 
     @objc private func openMiniCalendarAction() {
         appState.openStandaloneTool(.miniCalendar)
+    }
+
+    @objc private func openAIAssistantAction() {
+        appState.openAIAssistant(openSetup: !appState.isAIReady)
     }
 
     @objc private func openPrivacyGuardAction() {

@@ -3,6 +3,8 @@ import OmniKitCore
 import SwiftUI
 
 struct SystemCleanerView: View {
+    @Environment(\.omniOpenTool) private var omniOpenTool
+    @Environment(\.omniAskAI) private var omniAskAI
     private enum CleanerTab: Int, CaseIterable {
         case systemCaches = 0
         case devRuntimes = 1
@@ -132,9 +134,12 @@ struct SystemCleanerView: View {
         }
         .alert(appState.t("确认清理所选缓存？", "Clean Selected Caches?"), isPresented: $showCacheConfirm) {
             Button(appState.t("取消", "Cancel"), role: .cancel) {}
-            Button(appState.t("开始清理", "Clean Now"), role: .destructive) { runCacheClean() }
+            Button(appState.t("永久清理", "Clean Permanently"), role: .destructive) { runCacheClean() }
         } message: {
-            Text(OmniL10n.locf("将删除所选缓存条目（正在被占用或受保护文件自动跳过），预计释放 %@。", "\(SystemMetricsFormatter.formatBytes(selectedCacheBytes))"))
+            let hasRisk = categories.contains { $0.isSelected && ($0.safetyLevel == .caution || $0.safetyLevel == .irreversible) }
+            Text(hasRisk
+                ? OmniL10n.locf("⚠️ 所选包含需谨慎或不可逆分类（如废纸篓/系统数据），将直接永久清理不可恢复！预计释放 %@。", "\(SystemMetricsFormatter.formatBytes(selectedCacheBytes))")
+                : OmniL10n.locf("将直接清理所选安全缓存条目（正在被占用或受保护文件自动跳过），预计释放 %@。", "\(SystemMetricsFormatter.formatBytes(selectedCacheBytes))"))
         }
         .alert(appState.t("确认移除选中的多版本环境？", "Remove Selected Runtimes?"), isPresented: $showRuntimeConfirm) {
             Button(appState.t("取消", "Cancel"), role: .cancel) {}
@@ -184,6 +189,17 @@ struct SystemCleanerView: View {
         HStack(spacing: 8) {
             OmniBadge(text: OmniL10n.locf("%@ 项分类（含浏览器与 13 种包管理缓存）", "\(categories.count)"), color: .green, showDot: true)
             Spacer()
+            if appState.isAIReady && !categories.isEmpty {
+                OmniActionButton(title: OmniL10n.loc("AI 清理方案"), systemImage: "sparkles", role: .secondary, height: 26) {
+                    let summary = categories.filter { $0.totalBytes > 0 }.map {
+                        "- \(OmniL10n.loc($0.name)) [\(OmniL10n.loc($0.safetyTag))]: \(SystemMetricsFormatter.formatBytes($0.totalBytes))"
+                    }.joined(separator: "\n")
+                    omniAskAI?(.summarize, OmniL10n.locf("请分析以下 macOS 扫描到的缓存与空间分类，给出推荐优先安全清理的顺序与注意事项：\n%@", summary))
+                }
+            }
+            OmniActionButton(title: OmniL10n.loc("仅选安全项"), role: .secondary, height: 26) {
+                setSafeCategoriesSelected()
+            }
             OmniActionButton(title: OmniL10n.loc("全选"), role: .secondary, height: 26) {
                 setAllCategoriesSelected(true)
             }
@@ -211,7 +227,7 @@ struct SystemCleanerView: View {
                     Spacer()
                     OmniActionButton(
                         title: isCleaningCaches ? OmniL10n.loc("清理中…") : OmniL10n.loc("安全清理选中项"),
-                        systemImage: "sparkles",
+                        systemImage: "trash.fill",
                         role: .primary
                     ) {
                         showCacheConfirm = true
@@ -240,17 +256,16 @@ struct SystemCleanerView: View {
                 .padding(.vertical, 40)
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 12)], spacing: 12) {
-                ForEach(categories.indices, id: \.self) { catIdx in
-                    let cat = categories[catIdx]
+                ForEach($categories) { $cat in
                     let isExpanded = expandedCategoryIDs.contains(cat.id)
                     let showAllSubs = showAllSubItemCategoryIDs.contains(cat.id)
-                    let visibleCount = showAllSubs ? cat.subItems.count : min(cat.subItems.count, 15)
+                    let visibleSubs = Array(cat.subItems.prefix(showAllSubs ? cat.subItems.count : 15))
                     let parentToggle = Binding<Bool>(
-                        get: { categories[catIdx].isSelected },
+                        get: { cat.isSelected },
                         set: { newVal in
-                            categories[catIdx].isSelected = newVal
-                            for subIdx in categories[catIdx].subItems.indices {
-                                categories[catIdx].subItems[subIdx].isSelected = newVal
+                            cat.isSelected = newVal
+                            for subIdx in cat.subItems.indices {
+                                cat.subItems[subIdx].isSelected = newVal
                             }
                         }
                     )
@@ -324,13 +339,14 @@ struct SystemCleanerView: View {
                             if isExpanded && !cat.subItems.isEmpty {
                                 Divider().opacity(0.4)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    ForEach(0..<visibleCount, id: \.self) { subIdx in
-                                        let sub = categories[catIdx].subItems[subIdx]
+                                    ForEach(visibleSubs) { sub in
                                         let subToggle = Binding<Bool>(
-                                            get: { categories[catIdx].subItems[subIdx].isSelected },
+                                            get: { sub.isSelected },
                                             set: { newVal in
-                                                categories[catIdx].subItems[subIdx].isSelected = newVal
-                                                categories[catIdx].isSelected = categories[catIdx].subItems.contains(where: \.isSelected)
+                                                if let idx = cat.subItems.firstIndex(where: { $0.id == sub.id }) {
+                                                    cat.subItems[idx].isSelected = newVal
+                                                    cat.isSelected = cat.subItems.contains(where: \.isSelected)
+                                                }
                                             }
                                         )
                                         HStack(spacing: 8) {
@@ -494,6 +510,20 @@ struct SystemCleanerView: View {
                 if !item.uninstallHint.isEmpty {
                     CopyActionButton(title: OmniL10n.loc("命令"), valueToCopy: item.uninstallHint, toastMessage: OmniL10n.locf("已复制卸载命令：%@", "\(item.uninstallHint)"))
                 }
+                if appState.isAIReady {
+                    Button {
+                        omniAskAI?(
+                            .ask,
+                            OmniL10n.locf("请评估以下本地多版本开发环境是否可以安全卸载，或用哪条工具链命令卸载最干净：\n工具：%@ (%@)\n路径：%@\n占用：%@", item.displayName, item.manager, item.path.path, SystemMetricsFormatter.formatBytes(item.sizeBytes))
+                        )
+                    } label: {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    .buttonStyle(.plain)
+                    .help(OmniL10n.loc("AI 评估是否可安全删除"))
+                }
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([item.path])
                 } label: {
@@ -565,6 +595,9 @@ struct SystemCleanerView: View {
                         projectJunk[i].isSelected = projectJunk[i].daysSinceModified >= 30
                     }
                 }
+                OmniActionButton(title: OmniL10n.loc("磁盘透视"), systemImage: "internaldrive", role: .secondary, height: 24) {
+                    omniOpenTool?(.diskLens, nil)
+                }
             }
             LazyVStack(spacing: 6) {
                 ForEach($projectJunk) { $item in
@@ -594,6 +627,19 @@ struct SystemCleanerView: View {
                             Text(SystemMetricsFormatter.formatBytes(item.sizeBytes))
                                 .font(.system(size: 13, weight: .bold, design: .rounded))
                                 .monospacedDigit()
+                            if appState.isAIReady {
+                                Button {
+                                    omniAskAI?(
+                                        .ask,
+                                        OmniL10n.locf("请评估以下项目构建目录是否可以安全清理：\n项目：%@ (%@)\n路径：%@\n占用：%@", item.projectName, item.artifactKind, item.path.path, SystemMetricsFormatter.formatBytes(item.sizeBytes))
+                                    )
+                                } label: {
+                                    Image(systemName: "sparkles")
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                                .buttonStyle(.plain)
+                                .help(OmniL10n.loc("AI 评估是否可安全删除"))
+                            }
                             Button {
                                 NSWorkspace.shared.activateFileViewerSelecting([item.path])
                             } label: {
@@ -638,6 +684,10 @@ struct SystemCleanerView: View {
                         if !largeFileRoots.contains(url) { largeFileRoots.append(url) }
                         scanLargeFilesNow()
                     }
+                }
+
+                OmniActionButton(title: OmniL10n.loc("磁盘透视"), systemImage: "internaldrive", role: .secondary) {
+                    omniOpenTool?(.diskLens, nil)
                 }
 
                 OmniActionButton(title: isScanningLarge ? OmniL10n.loc("扫描中…") : OmniL10n.loc("重新扫描"), systemImage: "arrow.clockwise", role: .secondary) {
@@ -693,6 +743,19 @@ struct SystemCleanerView: View {
                             Text(SystemMetricsFormatter.formatBytes(item.sizeBytes))
                                 .font(.system(size: 13, weight: .bold, design: .rounded))
                                 .monospacedDigit()
+                            if appState.isAIReady {
+                                Button {
+                                    omniAskAI?(
+                                        .ask,
+                                        OmniL10n.locf("请评估以下 macOS 大文件是否可以安全清理（识别它的常见来源及删除影响）：\n文件：%@\n路径：%@\n大小：%@", item.name, item.path.path, SystemMetricsFormatter.formatBytes(item.sizeBytes))
+                                    )
+                                } label: {
+                                    Image(systemName: "sparkles")
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                                .buttonStyle(.plain)
+                                .help(OmniL10n.loc("AI 评估是否可安全删除"))
+                            }
                             Button {
                                 NSWorkspace.shared.activateFileViewerSelecting([item.path])
                             } label: {
@@ -713,6 +776,16 @@ struct SystemCleanerView: View {
             categories[i].isSelected = selected
             for j in categories[i].subItems.indices {
                 categories[i].subItems[j].isSelected = selected
+            }
+        }
+    }
+
+    private func setSafeCategoriesSelected() {
+        for i in categories.indices {
+            let safe = categories[i].safetyLevel == .safe
+            categories[i].isSelected = safe
+            for j in categories[i].subItems.indices {
+                categories[i].subItems[j].isSelected = safe
             }
         }
     }
@@ -742,7 +815,7 @@ struct SystemCleanerView: View {
                 if res.skippedItems == 0 {
                     ToastHUDController.shared.show(
                         message: OmniL10n.locf("清理完成：已清理 %@ 项，释放 %@", "\(res.removedItems)", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))"),
-                        symbol: "sparkles",
+                        symbol: "checkmark.circle.fill",
                         accent: .green
                     )
                 } else {
@@ -831,7 +904,7 @@ struct SystemCleanerView: View {
                 if res.failedPaths.isEmpty {
                     ToastHUDController.shared.show(
                         message: OmniL10n.locf("已清理 %@ 个构建目录，释放 %@", "\(res.trashedCount)", "\(SystemMetricsFormatter.formatBytes(res.freedBytes))"),
-                        symbol: "sparkles",
+                        symbol: "checkmark.circle.fill",
                         accent: .green
                     )
                 } else {

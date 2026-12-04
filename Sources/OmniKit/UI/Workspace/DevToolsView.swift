@@ -46,15 +46,15 @@ struct DevToolsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     switch selectedTool {
-                    case .json: JSONToolPane()
-                    case .encoder: EncoderToolPane()
-                    case .jwt: JWTToolPane()
-                    case .timestamp: TimestampToolPane()
+                    case .json: JSONToolPane(appState: appState)
+                    case .encoder: EncoderToolPane(appState: appState)
+                    case .jwt: JWTToolPane(appState: appState)
+                    case .timestamp: TimestampToolPane(appState: appState)
                     case .generator: GeneratorToolPane()
-                    case .hash: HashToolPane()
-                    case .regex: RegexToolPane()
-                    case .diff: DiffToolPane()
-                    case .cron: CronToolPane()
+                    case .hash: HashToolPane(appState: appState)
+                    case .regex: RegexToolPane(appState: appState)
+                    case .diff: DiffToolPane(appState: appState)
+                    case .cron: CronToolPane(appState: appState)
                     }
                 }
                 .padding(16)
@@ -65,6 +65,10 @@ struct DevToolsView: View {
 
 // MARK: - 1. JSON
 struct JSONToolPane: View {
+    @Environment(\.omniOpenTool) private var omniOpenTool
+    @Environment(\.omniAskAI) private var omniAskAI
+    var appState: AppState? = nil
+
     @State private var input: String
     @State private var output = ""
     @State private var errorMsg: String?
@@ -74,8 +78,10 @@ struct JSONToolPane: View {
     @State private var jsonMode = 0 // 0: 格式化 / 校验, 1: 生成模型代码
     @State private var modelTarget: JSONModelTarget = .swiftCodable
     @State private var rootModelName = "RootModel"
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         let raw = initialInput ?? ""
         _input = State(initialValue: raw)
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -94,66 +100,89 @@ struct JSONToolPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                OmniSegmentedControl(
-                    options: [(0, OmniL10n.loc("格式化")), (1, OmniL10n.loc("生成模型"))],
-                    selection: $jsonMode
-                )
-                .onChange(of: jsonMode) { _, _ in runPrimaryAction() }
-
-                if jsonMode == 0 {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
                     OmniSegmentedControl(
-                        options: [(2, OmniL10n.loc("2 空格")), (4, OmniL10n.loc("4 空格"))],
-                        selection: $indent
+                        options: [(0, OmniL10n.loc("格式化")), (1, OmniL10n.loc("生成模型"))],
+                        selection: $jsonMode
                     )
-                    .onChange(of: indent) { _, _ in runFormat() }
 
-                    OmniPillToggle(title: OmniL10n.loc("排序 Key"), isOn: $sortedKeys, systemImage: "arrow.up.arrow.down")
-                        .onChange(of: sortedKeys) { _, _ in runFormat() }
+                    if jsonMode == 0 {
+                        OmniSegmentedControl(
+                            options: [(2, OmniL10n.loc("2 空格")), (4, OmniL10n.loc("4 空格"))],
+                            selection: $indent
+                        )
 
-                    OmniActionButton(title: OmniL10n.loc("格式化"), systemImage: "wand.and.stars", role: .primary) { runFormat() }
-                    OmniActionButton(title: OmniL10n.loc("压缩"), role: .secondary) { runMinify() }
-                    OmniActionButton(title: OmniL10n.loc("转义"), role: .secondary) {
-                        output = DevToolsEngine.jsonEscape(input)
-                        errorMsg = nil
-                        isValidJSON = false
-                    }
-                    OmniActionButton(title: OmniL10n.loc("反转义"), role: .secondary) {
-                        do {
-                            output = try DevToolsEngine.jsonUnescape(input)
-                            errorMsg = nil
-                            isValidJSON = false
-                        } catch {
-                            errorMsg = error.localizedDescription
-                            isValidJSON = false
+                        OmniPillToggle(title: OmniL10n.loc("排序 Key"), isOn: $sortedKeys, systemImage: "arrow.up.arrow.down")
+                    } else {
+                        OmniSegmentedControl(
+                            options: JSONModelTarget.allCases.map { ($0, $0.title) },
+                            selection: $modelTarget
+                        )
+
+                        HStack(spacing: 5) {
+                            Text(OmniL10n.loc("根类型"))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                            TextField("RootModel", text: $rootModelName)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 12, design: .monospaced))
+                                .frame(width: 120)
                         }
                     }
-                } else {
-                    OmniSegmentedControl(
-                        options: JSONModelTarget.allCases.map { ($0, $0.title) },
-                        selection: $modelTarget
-                    )
-                    .onChange(of: modelTarget) { _, _ in runGenerateModel() }
 
-                    HStack(spacing: 5) {
-                        Text(OmniL10n.loc("根类型"))
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
-                        TextField("RootModel", text: $rootModelName)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12, design: .monospaced))
-                            .frame(width: 120)
-                            .onChange(of: rootModelName) { _, _ in runGenerateModel() }
+                    Spacer(minLength: 4)
+
+                    if isValidJSON && errorMsg == nil && !output.isEmpty {
+                        OmniBadge(
+                            text: jsonMode == 0 ? OmniL10n.loc("JSON 合法") : modelTarget.title,
+                            color: jsonMode == 0 ? .green : .cyan,
+                            showDot: true
+                        )
                     }
                 }
 
-                Spacer()
-                if isValidJSON && errorMsg == nil && !output.isEmpty {
-                    OmniBadge(
-                        text: jsonMode == 0 ? OmniL10n.loc("JSON 合法") : modelTarget.title,
-                        color: jsonMode == 0 ? .green : .cyan,
-                        showDot: true
-                    )
+                HStack(spacing: 8) {
+                    if jsonMode == 0 {
+                        OmniActionButton(title: OmniL10n.loc("格式化"), systemImage: "text.alignleft", role: .primary, height: 26) { runFormat() }
+                            .keyboardShortcut(.return, modifiers: .command)
+                        OmniActionButton(title: OmniL10n.loc("压缩"), role: .secondary, height: 26) { runMinify() }
+                        OmniActionButton(title: OmniL10n.loc("转义"), role: .secondary, height: 26) {
+                            output = DevToolsEngine.jsonEscape(input)
+                            errorMsg = nil
+                            isValidJSON = false
+                        }
+                        OmniActionButton(title: OmniL10n.loc("反转义"), role: .secondary, height: 26) {
+                            do {
+                                output = try DevToolsEngine.jsonUnescape(input)
+                                errorMsg = nil
+                                isValidJSON = false
+                            } catch {
+                                errorMsg = error.localizedDescription
+                                isValidJSON = false
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if isValidJSON && errorMsg == nil && !output.isEmpty {
+                        OmniActionButton(title: "JSONPath", systemImage: "magnifyingglass", role: .secondary, height: 26) {
+                            omniOpenTool?(.devJSONPath, input)
+                        }
+                        OmniActionButton(title: "YAML", systemImage: "arrow.left.arrow.right", role: .secondary, height: 26) {
+                            omniOpenTool?(.devFormatConvert, input)
+                        }
+                        if let omniAskAI {
+                            OmniActionButton(title: OmniL10n.loc("AI 解释结构"), systemImage: "sparkles", role: .secondary, height: 26) {
+                                omniAskAI(.ask, OmniL10n.locf("请简要梳理以下 JSON 数据的关键字段含义、类型结构与注意事项：\n%@", String(output.prefix(2400))))
+                            }
+                        }
+                    } else if let errorMsg, let omniAskAI, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        OmniActionButton(title: OmniL10n.loc("AI 修复 JSON"), systemImage: "sparkles", role: .secondary, height: 26) {
+                            omniAskAI(.explainError, OmniL10n.locf("请指出以下 JSON 的语法错误并输出修复后的完整合法 JSON：\n报错：%@\n内容：\n%@", errorMsg, String(input.prefix(2400))))
+                        }
+                    }
                 }
             }
 
@@ -163,7 +192,6 @@ struct JSONToolPane: View {
 
             HStack(spacing: 12) {
                 OmniCodeEditor(title: OmniL10n.loc("输入 JSON"), text: $input, language: .json, placeholder: "{\"hello\": \"omnikit\"}")
-                    .onChange(of: input) { _, _ in runPrimaryAction() }
                 OmniCodeViewer(
                     title: jsonMode == 0 ? OmniL10n.loc("输出结果") : OmniL10n.locf("生成 %@ 模型", "\(modelTarget.title)"),
                     text: output,
@@ -173,7 +201,33 @@ struct JSONToolPane: View {
             .frame(minHeight: 340, maxHeight: .infinity)
         }
         .onAppear {
-            if !input.isEmpty { runPrimaryAction() }
+            consumeInbox()
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devJSON) ?? 0) { _, _ in
+            consumeInbox()
+        }
+        .task(id: "\(input)\0\(jsonMode)\0\(indent)\0\(sortedKeys)\0\(modelTarget.rawValue)\0\(rootModelName)") {
+            let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                output = ""
+                errorMsg = nil
+                isValidJSON = false
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            runPrimaryAction()
+        }
+    }
+
+    private func consumeInbox() {
+        guard let appState else { return }
+        let rev = appState.toolInboxRevision(for: .devJSON)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        if let next = appState.latestToolInput(for: .devJSON),
+           !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            input = next
         }
     }
 
@@ -240,13 +294,16 @@ struct JSONToolPane: View {
 
 // MARK: - 2. Encoder (Base64 / URL / HTML / Unicode)
 struct EncoderToolPane: View {
+    var appState: AppState? = nil
     @State private var rawText: String
     @State private var encodedText: String
     @State private var mode = 0
     @State private var urlSafeBase64 = false
     @State private var errorMsg: String?
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         if let initial = initialInput?.trimmingCharacters(in: .whitespacesAndNewlines), !initial.isEmpty {
             if initial.contains("%"), let decoded = try? DevToolsEngine.urlDecode(initial), decoded != initial {
                 _mode = State(initialValue: 1)
@@ -285,6 +342,7 @@ struct EncoderToolPane: View {
 
                 Spacer()
                 OmniActionButton(title: OmniL10n.loc("编码 →"), role: .primary) { encode() }
+                    .keyboardShortcut(.return, modifiers: .command)
                 OmniActionButton(title: OmniL10n.loc("← 解码"), role: .secondary) { decode() }
             }
 
@@ -297,6 +355,24 @@ struct EncoderToolPane: View {
                 OmniCodeEditor(title: OmniL10n.loc("编码结果"), text: $encodedText, showLineNumbers: false)
             }
             .frame(minHeight: 340, maxHeight: .infinity)
+        }
+        .onAppear {
+            consumeInbox()
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devEncoder) ?? 0) { _, _ in
+            consumeInbox()
+        }
+    }
+
+    private func consumeInbox() {
+        guard let appState else { return }
+        let rev = appState.toolInboxRevision(for: .devEncoder)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        if let incoming = appState.latestToolInput(for: .devEncoder)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !incoming.isEmpty {
+            rawText = incoming
+            encode()
         }
     }
 
@@ -327,12 +403,18 @@ struct EncoderToolPane: View {
 
 // MARK: - 3. JWT
 struct JWTToolPane: View {
+    @Environment(\.omniOpenTool) private var omniOpenTool
+    @Environment(\.omniAskAI) private var omniAskAI
+    var appState: AppState? = nil
+
     @State private var token: String
     @State private var decoded: DevToolsEngine.DecodedJWT?
     @State private var claims: [DevToolsEngine.JWTClaimRow] = []
     @State private var errorMsg: String?
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         _token = State(initialValue: initialInput ?? "")
     }
 
@@ -343,6 +425,14 @@ struct JWTToolPane: View {
                     .font(OmniFont.secondary)
                     .foregroundStyle(.secondary)
                 Spacer()
+                if let d = decoded, let omniAskAI {
+                    OmniActionButton(title: OmniL10n.loc("AI 安全审计"), systemImage: "sparkles", role: .secondary, height: 24) {
+                        omniAskAI(
+                            .reviewCode,
+                            OmniL10n.locf("请对以下已解码的 JWT Header 与 Payload 做安全与权限声明审计（仅基于解码后的 JSON，指出算法、作用域、过期策略与风险点）：\nHeader:\n%@\n\nPayload:\n%@", d.headerJSON, d.payloadJSON)
+                        )
+                    }
+                }
                 if let exp = decoded?.isExpired {
                     OmniBadge(text: exp ? OmniL10n.loc("已过期") : OmniL10n.loc("签名未过期"), color: exp ? .red : .green, showDot: true)
                 }
@@ -378,6 +468,14 @@ struct JWTToolPane: View {
                                     .lineLimit(1)
                                     .textSelection(.enabled)
                                 Spacer()
+                                if ["exp", "iat", "nbf"].contains(row.key.lowercased()) {
+                                    let rawDigits = String(row.value.prefix { $0.isNumber })
+                                    if !rawDigits.isEmpty {
+                                        OmniActionButton(title: OmniL10n.loc("时间"), systemImage: "clock", role: .secondary, height: 22) {
+                                            omniOpenTool?(.devTimestamp, rawDigits)
+                                        }
+                                    }
+                                }
                                 if let note = row.note {
                                     OmniBadge(text: note, color: .blue)
                                 }
@@ -388,7 +486,23 @@ struct JWTToolPane: View {
             }
         }
         .onAppear {
+            consumeInbox()
             if !token.isEmpty { parse() }
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devJWT) ?? 0) { _, _ in
+            consumeInbox()
+        }
+    }
+
+    private func consumeInbox() {
+        guard let appState else { return }
+        let rev = appState.toolInboxRevision(for: .devJWT)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        if let incoming = appState.latestToolInput(for: .devJWT)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !incoming.isEmpty {
+            token = incoming
+            parse()
         }
     }
 
@@ -414,6 +528,7 @@ struct JWTToolPane: View {
 
 // MARK: - 4. Timestamp
 struct TimestampToolPane: View {
+    var appState: AppState? = nil
     @State private var tsInput: String
     @State private var dateInput = ""
     @State private var result: DevToolsEngine.TimestampConversion?
@@ -422,8 +537,10 @@ struct TimestampToolPane: View {
     @State private var nowSeconds: Int64 = Int64(Date().timeIntervalSince1970)
     @State private var suppressDateChange = false
     @State private var suppressTSChange = false
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         _tsInput = State(initialValue: initialInput ?? String(Int(Date().timeIntervalSince1970)))
     }
 
@@ -447,6 +564,7 @@ struct TimestampToolPane: View {
                 VStack(spacing: 10) {
                     HStack(spacing: 8) {
                         OmniTextField(placeholder: OmniL10n.loc("输入秒或毫秒时间戳…"), text: $tsInput)
+                            .onSubmit { convertTS() }
                             .onChange(of: tsInput) { _, _ in
                                 guard !suppressTSChange else {
                                     suppressTSChange = false
@@ -463,6 +581,7 @@ struct TimestampToolPane: View {
 
                     HStack(spacing: 8) {
                         OmniTextField(placeholder: OmniL10n.loc("输入日期 (2026-11-28 16:30:00 或 ISO8601)…"), text: $dateInput)
+                            .onSubmit { convertDate() }
                             .onChange(of: dateInput) { _, _ in
                                 guard !suppressDateChange else {
                                     suppressDateChange = false
@@ -502,13 +621,29 @@ struct TimestampToolPane: View {
             }
         }
         .onAppear {
+            consumeInbox()
             convertTS()
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devTimestamp) ?? 0) { _, _ in
+            consumeInbox()
         }
         .task {
             while !Task.isCancelled {
                 nowSeconds = Int64(Date().timeIntervalSince1970)
                 try? await Task.sleep(for: .seconds(1))
             }
+        }
+    }
+
+    private func consumeInbox() {
+        guard let appState else { return }
+        let rev = appState.toolInboxRevision(for: .devTimestamp)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        if let incoming = appState.latestToolInput(for: .devTimestamp)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !incoming.isEmpty {
+            tsInput = incoming
+            convertTS()
         }
     }
 
@@ -704,6 +839,7 @@ struct GeneratorToolPane: View {
 
 // MARK: - 6. Hash + HMAC + File Checksum
 struct HashToolPane: View {
+    var appState: AppState? = nil
     @State private var input: String
     @State private var hmacKey = ""
     @State private var fileURL: URL?
@@ -711,8 +847,10 @@ struct HashToolPane: View {
     @State private var textDigests = DevToolsEngine.computeHashes("")
     @State private var hmacDigest = ""
     @State private var isHashingFile = false
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         _input = State(initialValue: initialInput ?? "")
     }
 
@@ -769,6 +907,12 @@ struct HashToolPane: View {
                 }
             }
         }
+        .onAppear {
+            consumeInbox()
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devHash) ?? 0) { _, _ in
+            consumeInbox()
+        }
         .task(id: "\(input)\0\(hmacKey)") {
             let textSnapshot = input
             let keySnapshot = hmacKey
@@ -780,6 +924,18 @@ struct HashToolPane: View {
             guard !Task.isCancelled else { return }
             textDigests = result.0
             hmacDigest = result.1
+        }
+    }
+
+    private func consumeInbox() {
+        guard let appState else { return }
+        let rev = appState.toolInboxRevision(for: .devHash)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        if let incoming = appState.latestToolInput(for: .devHash), !incoming.isEmpty {
+            input = incoming
+            fileURL = nil
+            fileDigests = nil
         }
     }
 
@@ -828,6 +984,7 @@ struct HashToolPane: View {
 struct RegexToolPane: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.omniAskAI) private var omniAskAI
+    var appState: AppState? = nil
     @State private var pattern = ""
     @State private var sample: String
     @State private var replacement = ""
@@ -837,8 +994,10 @@ struct RegexToolPane: View {
     @State private var matches: [DevToolsEngine.RegexMatchResult] = []
     @State private var replacedText: String?
     @State private var evalError: String?
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         _sample = State(initialValue: initialInput ?? "")
     }
 
@@ -877,7 +1036,7 @@ struct RegexToolPane: View {
                 OmniPillToggle(title: OmniL10n.loc("替换模式"), isOn: $showReplace)
                 if let omniAskAI {
                     OmniActionButton(title: OmniL10n.loc("AI 解释/生成"), systemImage: "sparkles", role: .secondary, height: 28) {
-                        let prompt = "Regex: \(pattern)\nSample:\n\(String(sample.prefix(600)))\nExplain this regex or suggest a pattern matching the sample."
+                        let prompt = OmniL10n.locf("请逐段解释以下正则表达式（或根据测试文本建议一个精确可靠的正则表达式）：\n正则：%@\n测试样例：\n%@", pattern.isEmpty ? "-" : pattern, String(sample.prefix(600)))
                         omniAskAI(.generateCommand, prompt)
                     }
                 }
@@ -937,6 +1096,24 @@ struct RegexToolPane: View {
                 }
             }
         }
+        .onAppear {
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devRegex)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devRegex), !s.isEmpty { sample = s }
+                }
+            }
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devRegex) ?? 0) { _, _ in
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devRegex)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devRegex), !s.isEmpty { sample = s }
+                }
+            }
+        }
         .task(id: regexTaskKey) {
             let p = pattern
             let s = sample
@@ -971,14 +1148,17 @@ struct RegexToolPane: View {
 // MARK: - 8. Diff
 struct DiffToolPane: View {
     @Environment(\.omniAskAI) private var omniAskAI
+    var appState: AppState? = nil
     @State private var leftText: String
     @State private var rightText = ""
     @State private var ignoreWhitespace = false
     @State private var lines: [DevToolsEngine.DiffLine] = []
     @State private var addedCount = 0
     @State private var removedCount = 0
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         _leftText = State(initialValue: initialInput ?? "")
     }
 
@@ -991,7 +1171,7 @@ struct DiffToolPane: View {
                 OmniBadge(text: OmniL10n.locf("-%@ 删除", "\(removedCount)"), color: .red)
                 if let omniAskAI, (!leftText.isEmpty || !rightText.isEmpty) {
                     OmniActionButton(title: OmniL10n.loc("AI 生成 Commit"), systemImage: "sparkles", role: .secondary, height: 24) {
-                        let prompt = "Left:\n\(String(leftText.prefix(1200)))\n\nRight:\n\(String(rightText.prefix(1200)))\n\nWrite a concise Conventional Commit message and bullet changelog for this diff."
+                        let prompt = OmniL10n.locf("请对比以下两段文本差异，生成一条简洁规范的 Conventional Commit 消息与变更要点列表：\n旧内容：\n%@\n\n新内容：\n%@", String(leftText.prefix(1200)), String(rightText.prefix(1200)))
                         omniAskAI(.reviewCode, prompt)
                     }
                 }
@@ -1023,6 +1203,24 @@ struct DiffToolPane: View {
                     }
                 }
                 .frame(minHeight: 190, maxHeight: .infinity)
+            }
+        }
+        .onAppear {
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devDiff)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devDiff), !s.isEmpty { leftText = s }
+                }
+            }
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devDiff) ?? 0) { _, _ in
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devDiff)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devDiff), !s.isEmpty { leftText = s }
+                }
             }
         }
         .task(id: "\(leftText)\0\(rightText)\0\(ignoreWhitespace)") {
@@ -1072,10 +1270,13 @@ struct DiffToolPane: View {
 // MARK: - 9. Cron
 struct CronToolPane: View {
     @Environment(\.omniAskAI) private var omniAskAI
+    var appState: AppState? = nil
     @State private var expression: String
     @State private var evaluated: Result<DevToolsEngine.CronExplanation, Error>?
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         _expression = State(initialValue: initialInput ?? "*/15 9-18 * * 1-5")
     }
 
@@ -1101,7 +1302,7 @@ struct CronToolPane: View {
                         Spacer()
                         if let omniAskAI {
                             OmniActionButton(title: OmniL10n.loc("AI 解释"), systemImage: "sparkles", role: .secondary, height: 26) {
-                                omniAskAI(.generateCommand, "Cron expression: \(expression)\nExplain this schedule concisely and note any timezone caveats.")
+                                omniAskAI(.generateCommand, OmniL10n.locf("请清晰解释以下 Cron 调度表达式的执行频率、适用场景与时区注意事项：\n%@", expression))
                             }
                         }
                     }
@@ -1128,6 +1329,24 @@ struct CronToolPane: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                }
+            }
+        }
+        .onAppear {
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devCron)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devCron)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty { expression = s }
+                }
+            }
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devCron) ?? 0) { _, _ in
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devCron)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devCron)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty { expression = s }
                 }
             }
         }

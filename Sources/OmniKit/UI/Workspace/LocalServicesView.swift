@@ -3,6 +3,8 @@ import SwiftUI
 
 struct LocalServicesView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniOpenTool) private var omniOpenTool
+    @Environment(\.omniAskAI) private var omniAskAI
     let appState: AppState
 
     @State private var services: [LocalManagedService] = []
@@ -12,6 +14,9 @@ struct LocalServicesView: View {
     @State private var providerFilter = 0 // 0: 全部, 1: Homebrew, 2: Docker
     @State private var query = ""
     @State private var busyID: String?
+    @State private var logTargetService: LocalManagedService?
+    @State private var serviceLogs = ""
+    @State private var isLoadingLogs = false
 
     private var filteredServices: [LocalManagedService] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -53,6 +58,7 @@ struct LocalServicesView: View {
                     reload()
                 }
                 .disabled(isLoading)
+                .keyboardShortcut("r", modifiers: .command)
             }
             .padding(14)
             .background(OmniPalette.subtleSurface(colorScheme))
@@ -104,6 +110,19 @@ struct LocalServicesView: View {
 
                                     Spacer()
 
+                                    if let hostPort = firstExposedPort(from: svc.ports) {
+                                        OmniActionButton(title: ":\(hostPort)", systemImage: "network", role: .secondary, height: 26) {
+                                            omniOpenTool?(.portManager, "\(hostPort)")
+                                        }
+                                        OmniActionButton(title: "API", systemImage: "paperplane", role: .secondary, height: 26) {
+                                            omniOpenTool?(.apiClient, "http://127.0.0.1:\(hostPort)")
+                                        }
+                                    }
+
+                                    OmniActionButton(title: OmniL10n.loc("日志"), systemImage: "doc.plaintext", role: .secondary, height: 26) {
+                                        openLogs(for: svc)
+                                    }
+
                                     let isBusy = busyID == svc.id
                                     if svc.isRunning {
                                         OmniActionButton(title: isBusy ? "…" : OmniL10n.loc("重启"), role: .secondary, height: 26) {
@@ -132,6 +151,68 @@ struct LocalServicesView: View {
         .onAppear {
             if services.isEmpty { reload() }
         }
+        .sheet(item: $logTargetService) { svc in
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Text(OmniL10n.locf("%@ 服务日志", svc.name))
+                        .font(.system(size: 15, weight: .bold))
+                    OmniBadge(text: svc.provider.rawValue, color: svc.provider == .homebrew ? .orange : .cyan)
+                    Spacer()
+                    if appState.isAIReady && !serviceLogs.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        OmniActionButton(title: OmniL10n.loc("AI 诊断日志"), systemImage: "sparkles", role: .secondary, height: 26) {
+                            let sample = String(serviceLogs.suffix(3000))
+                            omniAskAI?(.explainError, OmniL10n.locf("请分析以下本地 %@ 服务「%@」的最近日志输出，排查错误、警告或启动失败原因：\n%@", svc.provider.rawValue, svc.name, sample))
+                        }
+                    }
+                    OmniActionButton(title: isLoadingLogs ? OmniL10n.loc("读取中…") : OmniL10n.loc("刷新"), systemImage: "arrow.clockwise", role: .secondary, height: 26) {
+                        openLogs(for: svc)
+                    }
+                    .disabled(isLoadingLogs)
+                    OmniActionButton(title: OmniL10n.loc("关闭"), role: .primary, height: 26) {
+                        logTargetService = nil
+                    }
+                }
+
+                if isLoadingLogs {
+                    ProgressView(OmniL10n.loc("正在读取服务日志…"))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    OmniCodeViewer(title: svc.name, text: serviceLogs, language: .plain)
+                }
+            }
+            .padding(16)
+            .frame(width: 720, height: 480)
+        }
+    }
+
+    private func openLogs(for service: LocalManagedService) {
+        logTargetService = service
+        isLoadingLogs = true
+        serviceLogs = ""
+        DispatchQueue.global(qos: .userInitiated).async {
+            let text = LocalServicesEngine.fetchServiceLogs(service, tailLines: 140)
+            Task { @MainActor in
+                if self.logTargetService?.id == service.id {
+                    self.serviceLogs = text
+                    self.isLoadingLogs = false
+                }
+            }
+        }
+    }
+
+    private func firstExposedPort(from rawPorts: String) -> Int? {
+        let trimmed = rawPorts.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        for token in trimmed.components(separatedBy: CharacterSet(charactersIn: ", ")) {
+            if let colon = token.lastIndex(of: ":") {
+                let afterColon = token[token.index(after: colon)...]
+                let digits = afterColon.prefix { $0.isNumber }
+                if let port = Int(digits), (1...65535).contains(port) {
+                    return port
+                }
+            }
+        }
+        return nil
     }
 
     private func reload() {

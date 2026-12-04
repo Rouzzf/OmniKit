@@ -10,6 +10,8 @@ struct AIAssistantView: View {
     @State private var showProviderSettings = false
     @State private var showTemplatesBar = false
     @State private var showAddTemplateSheet = false
+    @State private var showClearHistoryConfirm = false
+    @State private var showReasoningDisclosure = false
     @State private var newTemplateName = ""
     @State private var newTemplatePrompt = ""
     @State private var newTemplateAction: AIQuickActionKind = .ask
@@ -20,6 +22,21 @@ struct AIAssistantView: View {
         appState.aiService
     }
 
+    private var readinessBadgeConfig: (text: String, color: Color) {
+        switch ai.readiness {
+        case .ready(let provider, let model):
+            return ("\(provider.title) · \(model)", .green)
+        case .probing:
+            return (OmniL10n.loc("正在检测本机 AI…"), .blue)
+        case .missingAPIKey(let provider):
+            return ("\(provider.title) · \(OmniL10n.loc("待填 Key"))", .orange)
+        case .localOffline(let provider, _):
+            return ("\(provider.title) · \(OmniL10n.loc("未启动"))", .orange)
+        case .unconfigured:
+            return (OmniL10n.loc("待配置 AI"), .orange)
+        }
+    }
+
     var body: some View {
         @Bindable var bindableAI = appState.aiService
 
@@ -27,11 +44,18 @@ struct AIAssistantView: View {
             // Left Sidebar: Actions + History
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
-                    OmniBadge(
-                        text: ai.config.isReadyToRun ? ai.config.provider.title : OmniL10n.loc("待配置 API Key"),
-                        color: ai.config.isReadyToRun ? .green : .orange,
-                        showDot: true
-                    )
+                    let badge = readinessBadgeConfig
+                    Button {
+                        showProviderSettings.toggle()
+                    } label: {
+                        OmniBadge(
+                            text: badge.text,
+                            color: badge.color,
+                            showDot: true
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help(OmniL10n.loc("点击配置模型或 API Key"))
                     Spacer()
                 }
                 .padding(.horizontal, 12)
@@ -82,7 +106,7 @@ struct AIAssistantView: View {
                         Spacer()
                         if !ai.history.isEmpty {
                             Button(OmniL10n.loc("清空")) {
-                                ai.clearHistory()
+                                showClearHistoryConfirm = true
                             }
                             .buttonStyle(.plain)
                             .font(.system(size: 11))
@@ -165,6 +189,7 @@ struct AIAssistantView: View {
                     OmniActionButton(title: OmniL10n.loc("新建对话"), systemImage: "square.and.pencil", role: .secondary, height: 28) {
                         ai.startNewConversation()
                     }
+                    .keyboardShortcut("n", modifiers: .command)
 
                     OmniActionButton(title: OmniL10n.loc("截图 OCR 总结"), systemImage: "text.viewfinder", role: .secondary, height: 28) {
                         appState.triggerOCRToAI()
@@ -192,6 +217,7 @@ struct AIAssistantView: View {
                         OmniActionButton(title: OmniL10n.loc("停止生成"), systemImage: "stop.fill", role: .destructive, height: 28) {
                             ai.cancelCurrentRun()
                         }
+                        .keyboardShortcut(.escape, modifiers: [])
                     } else {
                         OmniActionButton(title: OmniL10n.loc("发送给 AI"), systemImage: "sparkles", role: .primary, height: 28) {
                             ai.startRun(lang: appState.appLanguage)
@@ -209,7 +235,7 @@ struct AIAssistantView: View {
                     providerSettingsCard
                 }
 
-                // Error Banner
+                // Error Banner with Actionable Recovery
                 if let err = ai.errorMessage, !err.isEmpty {
                     OmniCard(padding: 9, highlightBorder: Color.red.opacity(0.45)) {
                         HStack(spacing: 8) {
@@ -219,7 +245,16 @@ struct AIAssistantView: View {
                                 .font(.system(size: 12))
                                 .foregroundStyle(.primary)
                                 .textSelection(.enabled)
+                                .lineLimit(3)
                             Spacer()
+                            OmniActionButton(title: OmniL10n.loc("配置模型"), role: .secondary, height: 22) {
+                                showProviderSettings = true
+                            }
+                            if ai.activeMessages.contains(where: { $0.role == "user" }) && !ai.isRunning {
+                                OmniActionButton(title: OmniL10n.loc("重试"), systemImage: "arrow.clockwise", role: .secondary, height: 22) {
+                                    ai.regenerateLastReply(lang: appState.appLanguage)
+                                }
+                            }
                             Button {
                                 ai.errorMessage = nil
                             } label: {
@@ -241,7 +276,32 @@ struct AIAssistantView: View {
                                 color: ai.isRunning ? .blue : .purple,
                                 showDot: ai.isRunning
                             )
+                            if let ms = ai.lastRunLatencyMs, !ai.isRunning, !ai.activeMessages.isEmpty {
+                                Text("\(ms) ms")
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
+                            }
                             Spacer()
+                            if ai.config.provider == .ollama && !ai.detectedOllamaModels.isEmpty {
+                                Menu {
+                                    ForEach(ai.detectedOllamaModels, id: \.self) { name in
+                                        Button {
+                                            ai.config.model = name
+                                        } label: {
+                                            if ai.config.model == name {
+                                                Label(name, systemImage: "checkmark")
+                                            } else {
+                                                Text(name)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    Label(ai.config.model, systemImage: "cpu")
+                                        .font(.system(size: 11, weight: .medium))
+                                }
+                                .menuStyle(.borderlessButton)
+                                .fixedSize()
+                            }
                             if !ai.activeMessages.isEmpty && !ai.isRunning {
                                 OmniActionButton(title: OmniL10n.loc("重新生成"), systemImage: "arrow.clockwise", role: .secondary, height: 22) {
                                     ai.regenerateLastReply(lang: appState.appLanguage)
@@ -255,16 +315,39 @@ struct AIAssistantView: View {
                         Divider().opacity(0.4)
 
                         if ai.activeMessages.isEmpty {
-                            OmniEmptyState(
-                                icon: "sparkles",
-                                title: OmniL10n.loc("本地 Ollama / 自带 API Key 智能助手"),
-                                subtitle: OmniL10n.loc("支持多轮追问、Markdown 代码高亮复制、截图 OCR/识图，以及本机 Ollama 或 OpenAI/DeepSeek 接口")
-                            )
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            if !ai.isEffectivelyReady {
+                                guidedSetupCard
+                            } else {
+                                OmniEmptyState(
+                                    icon: "sparkles",
+                                    title: OmniL10n.loc("AI 已就绪 · 在下方输入问题或使用快捷模板"),
+                                    subtitle: OmniL10n.loc("支持多轮追问、Markdown 代码高亮复制、截图 OCR/识图，以及统一翻译后端共享")
+                                )
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
                         } else {
                             ScrollViewReader { proxy in
                                 ScrollView {
                                     LazyVStack(alignment: .leading, spacing: 10) {
+                                        if !ai.currentReasoning.isEmpty {
+                                            DisclosureGroup(
+                                                isExpanded: $showReasoningDisclosure,
+                                                content: {
+                                                    Text(ai.currentReasoning)
+                                                        .font(.system(size: 11.5))
+                                                        .foregroundStyle(.secondary)
+                                                        .textSelection(.enabled)
+                                                        .padding(.top, 4)
+                                                },
+                                                label: {
+                                                    Label(OmniL10n.loc("思考过程 (Reasoning)"), systemImage: "brain.head.profile")
+                                                        .font(.system(size: 11, weight: .semibold))
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                            )
+                                            .padding(8)
+                                            .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
+                                        }
                                         ForEach(ai.activeMessages) { msg in
                                             conversationBubble(msg)
                                                 .id(msg.id)
@@ -349,11 +432,21 @@ struct AIAssistantView: View {
         }
         .onAppear {
             apiKeyDraft = ai.config.apiKey
+            if ai.requestExpandSetup {
+                showProviderSettings = true
+                ai.requestExpandSetup = false
+            }
             if !hasAppliedInitialInput, let initialInput, !initialInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 hasAppliedInitialInput = true
                 if ai.activeMessages.isEmpty && !ai.isRunning && ai.draftInput.isEmpty {
                     ai.draftInput = initialInput
                 }
+            }
+        }
+        .onChange(of: ai.requestExpandSetup) { _, want in
+            if want {
+                showProviderSettings = true
+                ai.requestExpandSetup = false
             }
         }
         .onChange(of: ai.config.provider) { _, _ in
@@ -365,9 +458,17 @@ struct AIAssistantView: View {
             }
         }
         .task {
-            if ai.config.provider == .ollama && ai.detectedOllamaModels.isEmpty {
-                _ = await ai.detectLocalOllamaModels()
+            if !ai.config.provider.requiresAPIKey && ai.detectedOllamaModels.isEmpty {
+                _ = await ai.detectLocalModels(silent: true)
             }
+        }
+        .alert(OmniL10n.loc("清空 AI 对话历史？"), isPresented: $showClearHistoryConfirm) {
+            Button(OmniL10n.loc("取消"), role: .cancel) {}
+            Button(OmniL10n.loc("确认清空"), role: .destructive) {
+                ai.clearHistory()
+            }
+        } message: {
+            Text(OmniL10n.loc("将永久移除左侧全部历史会话记录，无法恢复。"))
         }
         .sheet(isPresented: $showAddTemplateSheet) {
             VStack(alignment: .leading, spacing: 12) {
@@ -496,13 +597,215 @@ struct AIAssistantView: View {
         }
     }
 
+    private var guidedSetupCard: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.purple.opacity(0.16))
+                            .frame(width: 36, height: 36)
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.purple)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(OmniL10n.loc("30 秒配置你的 AI 助手"))
+                            .font(.system(size: 14.5, weight: .bold))
+                        Text(OmniL10n.loc("配好后，截图 OCR/识图、剪贴板、开发工具、批量重命名、系统排障等将自动激活深度 AI 能力（与翻译器共用配置）"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+
+                HStack(alignment: .top, spacing: 12) {
+                    // Route A: Cloud API (BYOK)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "key.fill")
+                                .foregroundStyle(.blue)
+                            Text(OmniL10n.loc("方式一：云端 API Key（推荐）"))
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+
+                        HStack(spacing: 5) {
+                            ForEach([AIProviderPreset.deepSeek, .openAI, .openRouter, .custom], id: \.rawValue) { preset in
+                                let selected = ai.config.provider == preset
+                                Button {
+                                    ai.applyProviderPreset(preset)
+                                    apiKeyDraft = ai.config.apiKey
+                                } label: {
+                                    Text(preset.title)
+                                        .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Capsule().fill(selected ? Color.accentColor : OmniPalette.subtleSurface(colorScheme)))
+                                        .foregroundStyle(selected ? .white : .primary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        if ai.config.provider.requiresAPIKey {
+                            OmniTextField(
+                                placeholder: "Base URL",
+                                text: Binding(
+                                    get: { ai.config.baseURL },
+                                    set: { ai.config.baseURL = $0 }
+                                )
+                            )
+                            OmniTextField(
+                                placeholder: OmniL10n.loc("模型名 (如 deepseek-chat / gpt-4o-mini)"),
+                                text: Binding(
+                                    get: { ai.config.model },
+                                    set: { ai.config.model = $0 }
+                                )
+                            )
+                            SecureField(OmniL10n.loc("粘贴 API Key (sk-...) · 加密存入 macOS 钥匙串"), text: $apiKeyDraft)
+                                .textFieldStyle(.roundedBorder)
+                                .onSubmit {
+                                    ai.config.apiKey = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    ai.commitAPIKeyNow()
+                                    Task {
+                                        let ok = await ai.testConnection(lang: appState.appLanguage)
+                                        if ok { showProviderSettings = false }
+                                    }
+                                }
+                        } else {
+                            Text(OmniL10n.loc("点击上方任意云端厂商（如 DeepSeek / OpenAI），输入 Key 即可立即开启。"))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+
+                        HStack(spacing: 8) {
+                            OmniActionButton(
+                                title: ai.isTestingConnection ? OmniL10n.loc("验证中…") : OmniL10n.loc("测试连通性并启用"),
+                                systemImage: "checkmark.seal.fill",
+                                role: .primary,
+                                height: 28
+                            ) {
+                                ai.config.apiKey = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                ai.commitAPIKeyNow()
+                                Task {
+                                    let ok = await ai.testConnection(lang: appState.appLanguage)
+                                    if ok { showProviderSettings = false }
+                                }
+                            }
+                            .disabled(!ai.config.provider.requiresAPIKey || (ai.config.effectivelyRequiresAPIKey && apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                        }
+
+                        if ai.config.provider.requiresAPIKey,
+                           let status = ai.connectionTestStatus,
+                           !status.isEmpty {
+                            Text(status)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(status.contains("ms") ? Color.green : Color.orange)
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(OmniPalette.subtleSurface(colorScheme)))
+
+                    // Route B: Local Zero-Cost Ollama / LM Studio
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "desktopcomputer")
+                                .foregroundStyle(.green)
+                            Text(OmniL10n.loc("方式二：本机免费开源模型"))
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+
+                        HStack(spacing: 6) {
+                            Button {
+                                ai.applyProviderPreset(.ollama)
+                            } label: {
+                                Text("Ollama")
+                                    .font(.system(size: 11, weight: ai.config.provider == .ollama ? .semibold : .medium))
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(ai.config.provider == .ollama ? Color.green.opacity(0.22) : OmniPalette.subtleSurface(colorScheme)))
+                                    .foregroundStyle(ai.config.provider == .ollama ? .green : .primary)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                ai.applyProviderPreset(.lmStudio)
+                            } label: {
+                                Text("LM Studio")
+                                    .font(.system(size: 11, weight: ai.config.provider == .lmStudio ? .semibold : .medium))
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(ai.config.provider == .lmStudio ? Color.green.opacity(0.22) : OmniPalette.subtleSurface(colorScheme)))
+                                    .foregroundStyle(ai.config.provider == .lmStudio ? .green : .primary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Text(ai.config.provider == .lmStudio
+                             ? OmniL10n.loc("确保 LM Studio Local Server 已在 1234 端口运行。")
+                             : OmniL10n.loc("数据完全不离开本机、零 API 费用。首次使用可运行命令安装并拉取模型："))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+
+                        if ai.config.provider != .lmStudio {
+                            HStack(spacing: 6) {
+                                Text("brew install ollama && ollama pull qwen2.5:7b")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .textSelection(.enabled)
+                                    .lineLimit(1)
+                                Spacer()
+                                CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: "brew install ollama && ollama pull qwen2.5:7b", compact: true)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.05)))
+                        }
+
+                        HStack(spacing: 8) {
+                            OmniActionButton(
+                                title: ai.isProbingOllama ? OmniL10n.loc("探测中…") : OmniL10n.loc("重新探测本机服务"),
+                                systemImage: "waveform.path.ecg",
+                                role: .secondary,
+                                height: 28
+                            ) {
+                                if ai.config.provider.requiresAPIKey {
+                                    ai.applyProviderPreset(.ollama)
+                                }
+                                Task { _ = await ai.detectLocalModels() }
+                            }
+                            OmniActionButton(title: OmniL10n.loc("下载 Ollama"), systemImage: "safari", role: .secondary, height: 28) {
+                                if let url = URL(string: "https://ollama.com/download") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+
+                        if let status = ai.connectionTestStatus, !status.isEmpty {
+                            Text(status)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(OmniPalette.subtleSurface(colorScheme)))
+                }
+            }
+            .padding(6)
+        }
+    }
+
     private var providerSettingsCard: some View {
         OmniCard(padding: 12) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 10) {
                     Picker(OmniL10n.loc("提供商"), selection: Binding(
                         get: { ai.config.provider },
-                        set: { ai.applyProviderPreset($0) }
+                        set: {
+                            ai.applyProviderPreset($0)
+                            apiKeyDraft = ai.config.apiKey
+                        }
                     )) {
                         ForEach(AIProviderPreset.allCases) { p in
                             Text(p.title).tag(p)
@@ -536,13 +839,15 @@ struct AIAssistantView: View {
                             }
                     }
 
-                    OmniActionButton(
-                        title: ai.isProbingOllama ? OmniL10n.loc("探测中…") : OmniL10n.loc("探测本机 Ollama"),
-                        systemImage: "waveform.path.ecg",
-                        role: .secondary,
-                        height: 26
-                    ) {
-                        Task { _ = await ai.detectLocalOllamaModels() }
+                    if !ai.config.effectivelyRequiresAPIKey {
+                        OmniActionButton(
+                            title: ai.isProbingOllama ? OmniL10n.loc("探测中…") : OmniL10n.loc("探测本机模型"),
+                            systemImage: "waveform.path.ecg",
+                            role: .secondary,
+                            height: 26
+                        ) {
+                            Task { _ = await ai.detectLocalModels() }
+                        }
                     }
 
                     OmniActionButton(
@@ -579,21 +884,12 @@ struct AIAssistantView: View {
                         )
                     )
 
-                    Menu {
-                        Button(OmniL10n.loc("从翻译器导入配置")) {
-                            ai.syncFromTranslatorConfig(appState.translationService.customAPI)
-                            apiKeyDraft = ai.config.apiKey
-                        }
-                        Button(OmniL10n.loc("同步当前 AI 配置给翻译器")) {
-                            appState.translationService.customAPI = ai.buildTranslatorConfig()
-                            ToastHUDController.shared.show(message: OmniL10n.loc("已同步端点与模型至划词翻译器"), symbol: "checkmark.circle.fill", accent: .green)
-                        }
-                    } label: {
-                        Label(OmniL10n.loc("翻译器同步"), systemImage: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 11))
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
+                    Toggle(OmniL10n.loc("翻译器默认使用统一 AI 引擎"), isOn: Binding(
+                        get: { appState.translationService.backendMode == .unifiedOmniAI },
+                        set: { appState.translationService.backendMode = $0 ? .unifiedOmniAI : .freeEngines }
+                    ))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
                 }
 
                 if let status = ai.connectionTestStatus, !status.isEmpty {
@@ -603,7 +899,7 @@ struct AIAssistantView: View {
                         .lineLimit(2)
                 }
 
-                if !ai.detectedOllamaModels.isEmpty {
+                if !ai.config.effectivelyRequiresAPIKey && !ai.detectedOllamaModels.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             Text(OmniL10n.loc("本机模型:"))
@@ -628,6 +924,7 @@ struct OmniMarkdownView: View {
     @Environment(\.colorScheme) private var colorScheme
     let markdown: String
     let appLanguage: AppLanguage
+    var onToggleChecklistLine: ((Int) -> Void)? = nil
 
     private var blocks: [OmniMarkdownBlock] {
         OmniMarkdownParser.parse(markdown)
@@ -656,6 +953,43 @@ struct OmniMarkdownView: View {
                             }
                         }
                     }
+                case .checklist(_, let items):
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(items) { item in
+                            HStack(alignment: .top, spacing: 7) {
+                                Button {
+                                    onToggleChecklistLine?(item.lineIndex)
+                                } label: {
+                                    Image(systemName: item.isChecked ? "checkmark.square.fill" : "square")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(item.isChecked ? Color.green : Color.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(onToggleChecklistLine == nil)
+
+                                Text(inlineAttributed(item.text))
+                                    .font(.system(size: 13))
+                                    .strikethrough(item.isChecked)
+                                    .foregroundStyle(item.isChecked ? .secondary : .primary)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                case .blockquote(_, let text):
+                    HStack(spacing: 8) {
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(Color.purple.opacity(0.65))
+                            .frame(width: 3)
+                        Text(inlineAttributed(text))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.vertical, 2)
+                case .divider:
+                    Divider().opacity(0.55)
                 case .code(_, let lang, let code):
                     VStack(alignment: .leading, spacing: 0) {
                         HStack {

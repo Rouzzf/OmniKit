@@ -112,9 +112,36 @@ final class AppState {
         OmniL10n.tr(zh, en, lang: appLanguage)
     }
 
-    // MARK: - Drop Shelf & Handoffs
+    // MARK: - Drop Shelf & Non-Destructive Tool Handoff Bus
     var dropShelfURLs: [URL] = []
     var pendingImageOptimizerURLs: [URL] = []
+    var pendingPDFToolURLs: [URL] = []
+    var pendingBatchRenameURLs: [URL] = []
+    var lastBatchRenameUndoJournal: [BatchRenameUndoEntry] = []
+    var toolInboxRevisions: [StandaloneToolID: Int] = [:]
+    var toolInboxPayloads: [StandaloneToolID: String] = [:]
+    @ObservationIgnored private var isApplyingPreset = false
+
+    func deliverToolInput(_ payload: String, to tool: StandaloneToolID) {
+        toolInboxPayloads[tool] = payload
+        toolInboxRevisions[tool, default: 0] &+= 1
+    }
+
+    func toolInboxRevision(for tool: StandaloneToolID) -> Int {
+        toolInboxRevisions[tool] ?? 0
+    }
+
+    func latestToolInput(for tool: StandaloneToolID) -> String? {
+        toolInboxPayloads.removeValue(forKey: tool)
+    }
+
+    func clearToolInput(for tool: StandaloneToolID) {
+        toolInboxPayloads.removeValue(forKey: tool)
+    }
+
+    var isAIReady: Bool {
+        isEnabled(.aiAssistant) && aiService.isEffectivelyReady
+    }
 
     // MARK: - Navigation & Preferences
     var selectedDestination: WorkspaceDestination = .dashboard
@@ -312,6 +339,10 @@ final class AppState {
         self.commandFrecencyStore = CommandFrecencyStore(storageURL: supportDir.appendingPathComponent("command_frecency.json"))
         self.meetingReminderService = MeetingReminderService(smokeTestMode: smokeTestMode)
         self.aiService = AIAssistantService(storageDirectory: supportDir)
+        if !translationService.customAPI.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && aiService.config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            aiService.syncFromTranslatorConfig(translationService.customAPI)
+        }
         self.hostsProfiles = hostsStore.profiles
         self.snippets = snippetStore.snippets
         self.rightClickConfig = rightClickConfigStore.loadOrDiscover()
@@ -319,70 +350,91 @@ final class AppState {
         self.windowWorkspaces = windowWorkspaceStore.presets
         self.focusTimerService.keepAwakeService = self.keepAwake
 
+        let savedPresetKind = UserDefaults.standard.string(forKey: Keys.activeRolePreset).flatMap(RolePresetKind.init(rawValue:))
+        let hasCompletedWelcome = UserDefaults.standard.bool(forKey: Keys.hasCompletedOnboarding)
         if let saved = UserDefaults.standard.stringArray(forKey: Keys.enabledModules) {
             var loaded = Set(saved.compactMap(ModuleID.init(rawValue:)))
+            let allowAutoInsertNewModules = (savedPresetKind == nil || savedPresetKind == .allInOne)
             var didMigrate = false
             if !UserDefaults.standard.bool(forKey: "omnikit.migrated.v2") {
-                loaded.insert(.trafficMonitor)
-                loaded.insert(.packetCapture)
+                if allowAutoInsertNewModules {
+                    loaded.insert(.trafficMonitor)
+                    loaded.insert(.packetCapture)
+                    didMigrate = true
+                }
                 UserDefaults.standard.set(true, forKey: "omnikit.migrated.v2")
-                didMigrate = true
             }
             if !UserDefaults.standard.bool(forKey: "omnikit.migrated.v3") {
-                loaded.insert(.appUninstaller)
-                loaded.insert(.systemCleaner)
+                if allowAutoInsertNewModules {
+                    loaded.insert(.appUninstaller)
+                    loaded.insert(.systemCleaner)
+                    didMigrate = true
+                }
                 UserDefaults.standard.set(true, forKey: "omnikit.migrated.v3")
-                didMigrate = true
             }
             if !UserDefaults.standard.bool(forKey: "omnikit.migrated.v4") {
-                loaded.insert(.tunnelManager)
-                loaded.insert(.translator)
-                loaded.insert(.rightClickHelper)
+                if allowAutoInsertNewModules {
+                    loaded.insert(.tunnelManager)
+                    loaded.insert(.translator)
+                    loaded.insert(.rightClickHelper)
+                    didMigrate = true
+                }
                 UserDefaults.standard.set(true, forKey: "omnikit.migrated.v4")
-                didMigrate = true
             }
             if !UserDefaults.standard.bool(forKey: "omnikit.migrated.v5") {
-                loaded.insert(.focusTimer)
-                loaded.insert(.scratchpad)
-                loaded.insert(.appUpdater)
+                if allowAutoInsertNewModules {
+                    loaded.insert(.focusTimer)
+                    loaded.insert(.scratchpad)
+                    loaded.insert(.appUpdater)
+                    didMigrate = true
+                }
                 UserDefaults.standard.set(true, forKey: "omnikit.migrated.v5")
-                didMigrate = true
             }
             if !UserDefaults.standard.bool(forKey: "omnikit.migrated.v6") {
-                loaded.insert(.apiClient)
-                loaded.insert(.pdfTools)
-                loaded.insert(.batchRename)
-                loaded.insert(.lanShare)
-                loaded.insert(.localServices)
+                if allowAutoInsertNewModules {
+                    loaded.insert(.apiClient)
+                    loaded.insert(.pdfTools)
+                    loaded.insert(.batchRename)
+                    loaded.insert(.lanShare)
+                    loaded.insert(.localServices)
+                    didMigrate = true
+                }
                 UserDefaults.standard.set(true, forKey: "omnikit.migrated.v6")
-                didMigrate = true
             }
             if !UserDefaults.standard.bool(forKey: "omnikit.migrated.v7") {
-                loaded.insert(.screenRecorder)
-                loaded.insert(.inputPeripherals)
-                loaded.insert(.usbInspector)
-                loaded.insert(.diskLens)
-                loaded.insert(.privacyGuard)
+                if allowAutoInsertNewModules {
+                    loaded.insert(.screenRecorder)
+                    loaded.insert(.inputPeripherals)
+                    loaded.insert(.usbInspector)
+                    loaded.insert(.diskLens)
+                    loaded.insert(.privacyGuard)
+                    didMigrate = true
+                }
                 UserDefaults.standard.set(true, forKey: "omnikit.migrated.v7")
-                didMigrate = true
             }
             if !UserDefaults.standard.bool(forKey: "omnikit.migrated.v8") {
-                loaded.insert(.miniCalendar)
+                if allowAutoInsertNewModules {
+                    loaded.insert(.miniCalendar)
+                    didMigrate = true
+                }
                 UserDefaults.standard.set(true, forKey: "omnikit.migrated.v8")
-                didMigrate = true
             }
             if !UserDefaults.standard.bool(forKey: "omnikit.migrated.v9") {
-                loaded.insert(.aiAssistant)
+                if allowAutoInsertNewModules {
+                    loaded.insert(.aiAssistant)
+                    didMigrate = true
+                }
                 UserDefaults.standard.set(true, forKey: "omnikit.migrated.v9")
-                didMigrate = true
             }
             self.enabledModules = loaded
             if didMigrate {
                 UserDefaults.standard.set(loaded.map(\.rawValue), forKey: Keys.enabledModules)
             }
         } else {
-            let allModules = Set(ModuleID.allCases)
-            self.enabledModules = allModules
+            let initialModules = hasCompletedWelcome
+                ? Set(ModuleID.allCases)
+                : RolePresetEngine.spec(for: .minimalDaily).enabledModules
+            self.enabledModules = initialModules
             UserDefaults.standard.set(true, forKey: "omnikit.migrated.v2")
             UserDefaults.standard.set(true, forKey: "omnikit.migrated.v3")
             UserDefaults.standard.set(true, forKey: "omnikit.migrated.v4")
@@ -391,7 +443,7 @@ final class AppState {
             UserDefaults.standard.set(true, forKey: "omnikit.migrated.v7")
             UserDefaults.standard.set(true, forKey: "omnikit.migrated.v8")
             UserDefaults.standard.set(true, forKey: "omnikit.migrated.v9")
-            UserDefaults.standard.set(allModules.map(\.rawValue), forKey: Keys.enabledModules)
+            UserDefaults.standard.set(initialModules.map(\.rawValue), forKey: Keys.enabledModules)
         }
 
         let defaults = UserDefaults.standard
@@ -435,6 +487,11 @@ final class AppState {
         if !smokeTestMode {
             NSApp?.appearance = appearanceMode.nsAppearance
             packetCaptureService.cleanupOrphanedSystemProxyIfNeeded()
+            translationService.unifiedAIConfigProvider = { [weak self] in
+                guard let self, self.isAIReady else { return nil }
+                return self.aiService.config
+            }
+            inputPeripheralsService.clipboardMonitor = clipboardService
             hotkeyManager.onTrigger = { [weak self] action in
                 self?.handleHotkey(action)
             }
@@ -445,7 +502,7 @@ final class AppState {
             if isEnabled(.portManager) {
                 Task { await refreshPorts() }
             }
-            if isEnabled(.trafficMonitor) && trafficService.publicIPInfo == nil {
+            if hasCompletedOnboarding && isEnabled(.trafficMonitor) && trafficService.publicIPInfo == nil {
                 Task { await trafficService.refreshPublicIP() }
             }
             reloadCustomScripts()
@@ -465,6 +522,10 @@ final class AppState {
             enabledModules.insert(module)
         } else {
             enabledModules.remove(module)
+        }
+        if !isApplyingPreset, let activeRolePreset,
+           enabledModules != RolePresetEngine.spec(for: activeRolePreset).enabledModules {
+            self.activeRolePreset = nil
         }
     }
 
@@ -507,6 +568,15 @@ final class AppState {
             focusTimerService.pause()
         }
 
+        privacyGuardService.setModuleEnabled(isEnabled(.privacyGuard))
+        inputPeripheralsService.setModuleEnabled(isEnabled(.inputPeripherals))
+        if !isEnabled(.lanShare) && lanShareService.isRunning {
+            lanShareService.stop()
+        }
+        if !isEnabled(.screenRecorder) && screenRecorderService.isRecording {
+            screenRecorderService.stopRecording()
+        }
+
         meetingReminderService.setModuleEnabled(isEnabled(.miniCalendar))
 
         windowManager.setAXWarmupEnabled(isEnabled(.windowManager) || isEnabled(.translator))
@@ -515,7 +585,7 @@ final class AppState {
             self?.presentTranslation(text: text, sourceLabel: sourceLabel)
         }
         screenshotService.isAIEnabled = { [weak self] in
-            self?.isEnabled(.aiAssistant) ?? false
+            self?.isAIReady ?? false
         }
         screenshotService.onOCRTextToAI = { [weak self] recognized, action in
             self?.openAIAssistant(action: action, initialInput: recognized, autoRun: true)
@@ -580,6 +650,16 @@ final class AppState {
         monitorTickCount += 1
         if monitorTickCount == 1 || monitorTickCount % 2 == 0 {
             refreshProcessTopLists()
+        }
+
+        if keepAwake.isActive && keepAwake.autoDisableOnLowBattery,
+           snap.hasBattery && !snap.isPluggedIn && snap.batteryPercent > 0 && snap.batteryPercent < 20 {
+            keepAwake.deactivate(showToast: false)
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("电量低于 20%，已自动暂停防休眠以节省电量"),
+                symbol: "battery.25",
+                accent: .orange
+            )
         }
     }
 
@@ -690,7 +770,7 @@ final class AppState {
         case .miniCalendar:
             openStandaloneTool(.miniCalendar)
         case .aiAssistant:
-            openAIAssistant()
+            openAIAssistant(openSetup: !isAIReady)
         case .windowLeftHalf:
             triggerWindowSnap(.leftHalf)
         case .windowRightHalf:
@@ -777,21 +857,29 @@ final class AppState {
         case .usbInspector: openStandaloneTool(.usbInspector)
         case .diskLens: openStandaloneTool(.diskLens)
         case .miniCalendar: openStandaloneTool(.miniCalendar)
-        case .aiAssistant: openAIAssistant()
+        case .aiAssistant: openAIAssistant(openSetup: !isAIReady)
         }
     }
 
-    func openAIAssistant(action: AIQuickActionKind? = nil, initialInput: String? = nil, autoRun: Bool = false) {
+    func openAIAssistant(
+        action: AIQuickActionKind? = nil,
+        initialInput: String? = nil,
+        autoRun: Bool = false,
+        openSetup: Bool = false
+    ) {
         let hasSeedInput = initialInput.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
         if hasSeedInput {
-            aiService.activeMessages.removeAll()
-            aiService.activeHistoryRecordID = nil
+            aiService.cancelCurrentRun()
+            aiService.archiveCurrentConversationIfNeeded()
         }
         if let action {
             aiService.selectedAction = action
         }
         if let initialInput {
             aiService.draftInput = initialInput
+        }
+        if openSetup {
+            aiService.requestExpandSetup = true
         }
         openStandaloneTool(.aiAssistant, initialInput: nil)
         if autoRun {
@@ -800,15 +888,23 @@ final class AppState {
     }
 
     func triggerOCRToAI() {
+        guard isAIReady else {
+            openAIAssistant(openSetup: true)
+            return
+        }
         triggerScreenshot(mode: .ocrToAI)
     }
 
     func triggerVisionToAI() {
+        guard isAIReady else {
+            openAIAssistant(openSetup: true)
+            return
+        }
         triggerScreenshot(mode: .visionToAI)
     }
 
     func askAIEnvironmentHandler() -> (@MainActor @Sendable (AIQuickActionKind, String) -> Void)? {
-        guard isEnabled(.aiAssistant) else { return nil }
+        guard isAIReady else { return nil }
         return { [weak self] action, input in
             self?.openAIAssistant(action: action, initialInput: input, autoRun: true)
         }
@@ -834,6 +930,7 @@ final class AppState {
         case .windowSwitcher: return hotkeyManager.displayLabel(for: .windowSwitcher)
         case .shortcutCheatsheet: return hotkeyManager.displayLabel(for: .shortcutCheatsheet)
         case .aiAssistant: return hotkeyManager.displayLabel(for: .aiAssistant)
+        case .miniCalendar: return hotkeyManager.displayLabel(for: .miniCalendar)
         case .portManager: return t("快查", "Quick")
         default: return t("独立窗", "Window")
         }
@@ -853,10 +950,12 @@ final class AppState {
         case .settings:
             openStandaloneTool(.settings(selectedSettingsTab))
         case .module(let id):
-            if id == .dropShelf {
+            if id == .aiAssistant {
+                openAIAssistant(openSetup: !isAIReady)
+            } else if let tool = StandaloneToolID.from(moduleID: id) {
+                openStandaloneTool(tool)
+            } else if id == .dropShelf {
                 onToggleDropShelf?()
-            } else {
-                openStandaloneTool(StandaloneToolID.from(moduleID: id))
             }
         }
     }
@@ -1019,7 +1118,7 @@ final class AppState {
     // MARK: - Scratchpad CRUD
 
     func updateScratchpadNote(_ note: ScratchpadNote) {
-        scratchpadStore.update(note)
+        scratchpadStore.update(note, immediate: false)
         scratchpadNotes = scratchpadStore.notes
     }
 
@@ -1231,7 +1330,7 @@ final class AppState {
                 ("hash", OmniL10n.loc("Hash 摘要 & HMAC / 文件校验"), OmniL10n.loc("MD5 / SHA-1 / SHA-256 / SHA-512 / HMAC 与文件校验"), "number.square", ["hash", "md5", "sha256", "hmac", "checksum"]),
                 ("regex", OmniL10n.loc("正则表达式测试与替换"), OmniL10n.loc("常用预设、实时匹配捕获组与文本替换"), "asterisk.circle", ["regex", "regexp", "replace", "zhengze"]),
                 ("diff", OmniL10n.loc("文本 Diff 对比"), OmniL10n.loc("行级文本差异对比（支持忽略空白）"), "square.split.2x1", ["diff", "compare", "duibi"]),
-                ("cron", OmniL10n.loc("Cron 表达式解析"), OmniL10n.loc("解析规则与未来 5 次执行时间"), "calendar.badge.clock", ["cron", "schedule", "crontab"]),
+                ("cron", OmniL10n.loc("Cron 表达式解析"), OmniL10n.loc("解析规则与未来 5 次执行时间"), "clock.badge.checkmark", ["cron", "schedule", "crontab"]),
                 ("numberBase", OmniL10n.loc("进制转换器 (2/8/10/16)"), OmniL10n.loc("二进制、八进制、十进制、十六进制与 ASCII 互转"), "number", ["hex", "binary", "octal", "decimal", "jinzhi"]),
                 ("formatConvert", OmniL10n.loc("格式转换 (JSON ↔ YAML ↔ Properties)"), OmniL10n.loc("配置文件格式双向无损转换"), "doc.text.magnifyingglass", ["yaml", "json", "properties", "config", "convert"]),
                 ("qrCode", OmniL10n.loc("二维码生成与识别"), OmniL10n.loc("文本/URL 转高清二维码，支持拖图离线解码"), "qrcode", ["qr", "qrcode", "erweima"]),
@@ -1257,16 +1356,21 @@ final class AppState {
             }
         }
 
-        // Other Modules as Standalone Panels
-        for desc in OmniModuleDescriptor.all where isEnabled(desc.id) && desc.id != .devTools {
+        // Other Modules as Standalone Panels (deduplicating modules already covered cleanly by quick actions above)
+        let deduplicatedQuickModules: Set<ModuleID> = [.dropShelf, .tunnelManager, .aiAssistant, .rightClickHelper]
+        for desc in OmniModuleDescriptor.all where isEnabled(desc.id) && desc.id != .devTools && !deduplicatedQuickModules.contains(desc.id) {
+            let locName = OmniL10n.moduleName(desc, lang: appLanguage)
+            let locSub = OmniL10n.moduleSubtitle(desc, lang: appLanguage)
+            let enName = OmniL10n.moduleName(desc, lang: .en)
+            let catTitle = OmniL10n.categoryTitle(desc.category, lang: appLanguage)
             actions.append(CommandAction(
                 id: "module.\(desc.id.rawValue)",
-                title: desc.name,
-                subtitle: desc.subtitle,
-                category: OmniL10n.loc("工具面板"),
+                title: locName,
+                subtitle: locSub,
+                category: OmniL10n.loc("工具面板", lang: appLanguage),
                 sfSymbol: desc.sfSymbol,
                 shortcutLabel: shortcutLabel(for: desc),
-                keywords: [desc.name, desc.id.rawValue, desc.category.title],
+                keywords: [locName, enName, desc.name, desc.id.rawValue, catTitle],
                 payload: "module:\(desc.id.rawValue)"
             ))
         }
@@ -1316,47 +1420,50 @@ final class AppState {
         }
 
         if isEnabled(.aiAssistant) {
+            let aiReadyNow = isAIReady
             actions.append(CommandAction(
                 id: "cmd.aiAssistant",
-                title: OmniL10n.loc("打开 AI 智能助手", lang: appLanguage),
+                title: aiReadyNow ? OmniL10n.loc("打开 AI 智能助手", lang: appLanguage) : OmniL10n.loc("配置 AI 智能助手", lang: appLanguage),
                 subtitle: OmniL10n.loc("接入 Ollama 本地模型或自带 API Key 问答、排错与总结", lang: appLanguage),
                 category: OmniL10n.loc("AI 助手", lang: appLanguage),
                 sfSymbol: "sparkles",
                 shortcutLabel: hotkeyManager.displayLabel(for: .aiAssistant),
-                keywords: ["ai", "ollama", "gpt", "deepseek", "llm", "chat", "ask"],
+                keywords: ["ai", "ollama", "gpt", "deepseek", "llm", "chat", "ask", "assistant"],
                 payload: "module:aiAssistant"
             ))
 
-            actions.append(CommandAction(
-                id: "cmd.aiOCR",
-                title: OmniL10n.loc("截图 OCR 并发送给 AI 总结", lang: appLanguage),
-                subtitle: OmniL10n.loc("框选屏幕文本，离线 OCR 后自动由 AI 梳理重点", lang: appLanguage),
-                category: OmniL10n.loc("AI 助手", lang: appLanguage),
-                sfSymbol: "text.viewfinder",
-                keywords: ["ai", "ocr", "screenshot", "digest", "summarize"],
-                payload: "action:ocrToAI"
-            ))
-
-            actions.append(CommandAction(
-                id: "cmd.aiVision",
-                title: OmniL10n.loc("截图直接发图给多模态 AI 识图", lang: appLanguage),
-                subtitle: OmniL10n.loc("将屏幕选区截图直接传给支持视觉的模型分析架构图/报错", lang: appLanguage),
-                category: OmniL10n.loc("AI 助手", lang: appLanguage),
-                sfSymbol: "photo.badge.sparkles",
-                keywords: ["ai", "vision", "image", "screenshot", "multimodal"],
-                payload: "action:visionToAI"
-            ))
-
-            for tpl in aiService.customTemplates {
+            if aiReadyNow {
                 actions.append(CommandAction(
-                    id: "cmd.aitpl.\(tpl.id)",
-                    title: "AI: \(tpl.name)",
-                    subtitle: tpl.prompt.replacingOccurrences(of: "\n", with: " "),
-                    category: OmniL10n.loc("AI 模板", lang: appLanguage),
-                    sfSymbol: tpl.sfSymbol,
-                    keywords: ["ai", "template", "prompt", tpl.name],
-                    payload: "aitpl:\(tpl.id)"
+                    id: "cmd.aiOCR",
+                    title: OmniL10n.loc("截图 OCR 并发送给 AI 总结", lang: appLanguage),
+                    subtitle: OmniL10n.loc("框选屏幕文本，离线 OCR 后自动由 AI 梳理重点", lang: appLanguage),
+                    category: OmniL10n.loc("AI 助手", lang: appLanguage),
+                    sfSymbol: "text.viewfinder",
+                    keywords: ["ai", "ocr", "screenshot", "digest", "summarize"],
+                    payload: "action:ocrToAI"
                 ))
+
+                actions.append(CommandAction(
+                    id: "cmd.aiVision",
+                    title: OmniL10n.loc("截图直接发图给多模态 AI 识图", lang: appLanguage),
+                    subtitle: OmniL10n.loc("将屏幕选区截图直接传给支持视觉的模型分析架构图/报错", lang: appLanguage),
+                    category: OmniL10n.loc("AI 助手", lang: appLanguage),
+                    sfSymbol: "photo.badge.sparkles",
+                    keywords: ["ai", "vision", "image", "screenshot", "multimodal"],
+                    payload: "action:visionToAI"
+                ))
+
+                for tpl in aiService.customTemplates {
+                    actions.append(CommandAction(
+                        id: "cmd.aitpl.\(tpl.id)",
+                        title: "AI: \(tpl.name)",
+                        subtitle: tpl.prompt.replacingOccurrences(of: "\n", with: " "),
+                        category: OmniL10n.loc("AI 模板", lang: appLanguage),
+                        sfSymbol: tpl.sfSymbol,
+                        keywords: ["ai", "template", "prompt", tpl.name],
+                        payload: "aitpl:\(tpl.id)"
+                    ))
+                }
             }
         }
 
@@ -1539,6 +1646,7 @@ final class AppState {
 
     func shortcutLabel(for desc: OmniModuleDescriptor) -> String? {
         switch desc.id {
+        case .aiAssistant: return hotkeyManager.displayLabel(for: .aiAssistant)
         case .screenshot: return hotkeyManager.displayLabel(for: .screenshotInteractive)
         case .colorPicker: return hotkeyManager.displayLabel(for: .colorPicker)
         case .clipboard: return hotkeyManager.displayLabel(for: .clipboardPicker)
@@ -1550,6 +1658,8 @@ final class AppState {
         case .rightClickHelper: return hotkeyManager.displayLabel(for: .rightClickMenu)
         case .scratchpad: return hotkeyManager.displayLabel(for: .scratchpad)
         case .focusTimer: return hotkeyManager.displayLabel(for: .focusTimer)
+        case .miniCalendar: return hotkeyManager.displayLabel(for: .miniCalendar)
+        case .screenRecorder: return hotkeyManager.displayLabel(for: .screenRecorder)
         default: return desc.defaultShortcutLabel
         }
     }
@@ -1679,7 +1789,11 @@ final class AppState {
         } else if payload.hasPrefix("module:") {
             let raw = String(payload.dropFirst("module:".count))
             if let moduleId = ModuleID(rawValue: raw) {
-                openWorkspace(destination: .module(moduleId))
+                if moduleId == .aiAssistant, let initInput = action.initialInput, !initInput.isEmpty {
+                    openAIAssistant(action: .explainError, initialInput: initInput, autoRun: true, openSetup: !isAIReady)
+                } else {
+                    openWorkspace(destination: .module(moduleId))
+                }
             }
         } else if payload.hasPrefix("snap:") {
             let raw = String(payload.dropFirst("snap:".count))
@@ -1950,13 +2064,13 @@ final class AppState {
             inputPeripheralsService.textExpanderEnabled = textEnabled
         }
         if let aiProvRaw = backup.aiProvider, let prov = AIProviderPreset(rawValue: aiProvRaw) {
-            var nextAI = aiService.config
-            nextAI.provider = prov
-            if let base = backup.aiBaseURL, !base.isEmpty { nextAI.baseURL = base }
-            if let model = backup.aiModel, !model.isEmpty { nextAI.model = model }
-            if let temp = backup.aiTemperature { nextAI.temperature = temp }
-            if let sysPrompt = backup.aiCustomSystemPrompt { nextAI.customSystemPrompt = sysPrompt }
-            aiService.config = nextAI
+            aiService.applyBackupConfig(
+                provider: prov,
+                baseURL: backup.aiBaseURL,
+                model: backup.aiModel,
+                temperature: backup.aiTemperature,
+                customSystemPrompt: backup.aiCustomSystemPrompt
+            )
         }
         if let aiTpls = backup.aiPromptTemplates, !aiTpls.isEmpty {
             aiService.replaceTemplates(aiTpls)
@@ -2059,8 +2173,10 @@ final class AppState {
 
     func applyRolePreset(_ kind: RolePresetKind) {
         let spec = RolePresetEngine.spec(for: kind)
+        isApplyingPreset = true
         activeRolePreset = kind
         enabledModules = spec.enabledModules
+        isApplyingPreset = false
         popoverTileIDs = spec.popoverTiles
         showCPUInMenuBar = spec.showCPU
         showGPUInMenuBar = spec.showGPU
@@ -2068,7 +2184,7 @@ final class AppState {
         showNetInMenuBar = spec.showNet
         showBatteryInMenuBar = spec.showBattery
         ToastHUDController.shared.show(
-            message: OmniL10n.locf("已应用「%@」预设（已启用 %@ 个模块）", "\(kind.title)", "\(spec.enabledModules.count)"),
+            message: OmniL10n.locf("已应用「%@」预设（已启用 %@ 个模块）", "\(OmniL10n.presetTitle(kind, lang: appLanguage))", "\(spec.enabledModules.count)"),
             symbol: kind.sfSymbol,
             accent: Color(hex: kind.accentHex)
         )
@@ -2141,14 +2257,19 @@ final class AppState {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: executable)
             proc.arguments = arguments
-            proc.standardOutput = Pipe()
-            proc.standardError = Pipe()
-            try? proc.run()
-            proc.waitUntilExit()
-            if let toast {
-                Task { @MainActor in
-                    ToastHUDController.shared.show(message: toast, symbol: symbol, accent: .accentColor)
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                guard proc.terminationStatus == 0 else { return }
+                if let toast {
+                    Task { @MainActor in
+                        ToastHUDController.shared.show(message: toast, symbol: symbol, accent: .accentColor)
+                    }
                 }
+            } catch {
+                // ignore launch failure without crashing
             }
         }
     }
@@ -2158,12 +2279,17 @@ final class AppState {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             proc.arguments = ["-e", script]
-            proc.standardOutput = Pipe()
-            proc.standardError = Pipe()
-            try? proc.run()
-            proc.waitUntilExit()
-            Task { @MainActor in
-                ToastHUDController.shared.show(message: toast, symbol: symbol, accent: .accentColor)
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                guard proc.terminationStatus == 0 else { return }
+                Task { @MainActor in
+                    ToastHUDController.shared.show(message: toast, symbol: symbol, accent: .accentColor)
+                }
+            } catch {
+                // ignore launch failure without crashing
             }
         }
     }

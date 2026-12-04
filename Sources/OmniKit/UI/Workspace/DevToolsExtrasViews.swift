@@ -5,10 +5,13 @@ import UniformTypeIdentifiers
 
 // MARK: - 10. Number Base Converter
 struct NumberBaseToolPane: View {
+    var appState: AppState? = nil
     @State private var input: String
     @State private var base: Int = 10
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         let initial = initialInput?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         _input = State(initialValue: initial)
         if initial.lowercased().hasPrefix("0x") {
@@ -51,6 +54,25 @@ struct NumberBaseToolPane: View {
                 OmniEmptyState(icon: "number", title: OmniL10n.loc("输入任意整数实时转换"), subtitle: OmniL10n.loc("支持 2 / 8 / 10 / 16 进制互转及 ASCII 码查看"))
             }
         }
+        .onAppear {
+            consumeInbox()
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devNumberBase) ?? 0) { _, _ in
+            consumeInbox()
+        }
+    }
+
+    private func consumeInbox() {
+        guard let appState else { return }
+        let rev = appState.toolInboxRevision(for: .devNumberBase)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        if let incoming = appState.latestToolInput(for: .devNumberBase)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !incoming.isEmpty {
+            input = incoming
+            if incoming.lowercased().hasPrefix("0x") { base = 16 }
+            else if incoming.lowercased().hasPrefix("0b") { base = 2 }
+        }
     }
 
     private func baseRow(_ label: String, _ value: String) -> some View {
@@ -72,13 +94,16 @@ struct NumberBaseToolPane: View {
 
 // MARK: - 11. Format Converter (JSON <-> YAML <-> Properties)
 struct FormatConvertToolPane: View {
+    var appState: AppState? = nil
     @State private var sourceFormat: DevToolsExtrasEngine.ConfigFormat = .json
     @State private var targetFormat: DevToolsExtrasEngine.ConfigFormat = .yaml
     @State private var input: String
     @State private var output = ""
     @State private var errorMsg: String?
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         _input = State(initialValue: initialInput ?? "")
     }
 
@@ -89,7 +114,6 @@ struct FormatConvertToolPane: View {
                     options: DevToolsExtrasEngine.ConfigFormat.allCases.map { ($0, $0.rawValue) },
                     selection: $sourceFormat
                 )
-                .onChange(of: sourceFormat) { _, _ in convert() }
 
                 Image(systemName: "arrow.right")
                     .foregroundStyle(.secondary)
@@ -98,9 +122,9 @@ struct FormatConvertToolPane: View {
                     options: DevToolsExtrasEngine.ConfigFormat.allCases.map { ($0, $0.rawValue) },
                     selection: $targetFormat
                 )
-                .onChange(of: targetFormat) { _, _ in convert() }
 
                 OmniActionButton(title: OmniL10n.loc("立即转换"), role: .primary) { convert() }
+                    .keyboardShortcut(.return, modifiers: .command)
                 Spacer()
             }
 
@@ -110,13 +134,39 @@ struct FormatConvertToolPane: View {
 
             HStack(spacing: 12) {
                 OmniCodeEditor(title: OmniL10n.locf("输入 %@", "\(sourceFormat.rawValue)"), text: $input, language: syntaxLang(for: sourceFormat))
-                    .onChange(of: input) { _, _ in convert() }
                 OmniCodeViewer(title: OmniL10n.locf("输出 %@", "\(targetFormat.rawValue)"), text: output, language: syntaxLang(for: targetFormat))
             }
             .frame(minHeight: 340, maxHeight: .infinity)
         }
         .onAppear {
+            consumeInbox()
             if !input.isEmpty { convert() }
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devFormatConvert) ?? 0) { _, _ in
+            consumeInbox()
+        }
+        .task(id: "\(input)\0\(sourceFormat.rawValue)\0\(targetFormat.rawValue)") {
+            let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                output = ""
+                errorMsg = nil
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            convert()
+        }
+    }
+
+    private func consumeInbox() {
+        guard let appState else { return }
+        let rev = appState.toolInboxRevision(for: .devFormatConvert)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        if let incoming = appState.latestToolInput(for: .devFormatConvert),
+           !incoming.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            input = incoming
+            convert()
         }
     }
 
@@ -146,12 +196,15 @@ struct FormatConvertToolPane: View {
 
 // MARK: - 12. QR Code Generator & Decoder
 struct QRCodeToolPane: View {
+    var appState: AppState? = nil
     @State private var input: String
     @State private var qrCGImage: CGImage?
     @State private var decodedResults: [String] = []
     @State private var isDropTargeted = false
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         _input = State(initialValue: initialInput ?? "")
     }
 
@@ -256,6 +309,24 @@ struct QRCodeToolPane: View {
                 }
             }
         }
+        .onAppear {
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devQRCode)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devQRCode), !s.isEmpty { input = s }
+                }
+            }
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devQRCode) ?? 0) { _, _ in
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devQRCode)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devQRCode), !s.isEmpty { input = s }
+                }
+            }
+        }
         .task(id: input) {
             let text = input
             if text.isEmpty {
@@ -309,9 +380,12 @@ struct QRCodeToolPane: View {
 
 // MARK: - 13. Color Lab & Shades
 struct ColorLabToolPane: View {
+    var appState: AppState? = nil
     @State private var hexInput: String
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         _hexInput = State(initialValue: initialInput ?? "#3B82F6")
     }
 
@@ -387,14 +461,35 @@ struct ColorLabToolPane: View {
                 OmniBadge(text: OmniL10n.loc("请输入合法的 3/6 位十六进制色值"), color: .red)
             }
         }
+        .onAppear {
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devColorLab)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devColorLab), !s.isEmpty { hexInput = s }
+                }
+            }
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devColorLab) ?? 0) { _, _ in
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devColorLab)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devColorLab), !s.isEmpty { hexInput = s }
+                }
+            }
+        }
     }
 }
 
 // MARK: - 14. Text Inspector & Case Converter
 struct TextInspectorToolPane: View {
+    var appState: AppState? = nil
     @State private var text: String
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         _text = State(initialValue: initialInput ?? "")
     }
 
@@ -453,6 +548,24 @@ struct TextInspectorToolPane: View {
                 }
             }
         }
+        .onAppear {
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devTextInspector)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devTextInspector), !s.isEmpty { text = s }
+                }
+            }
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devTextInspector) ?? 0) { _, _ in
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devTextInspector)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devTextInspector), !s.isEmpty { text = s }
+                }
+            }
+        }
     }
 
     private func statItem(_ label: String, _ value: String) -> some View {
@@ -470,10 +583,13 @@ struct TextInspectorToolPane: View {
 // MARK: - 15. CIDR Subnet Calculator
 
 struct SubnetToolPane: View {
+    var appState: AppState? = nil
     @State private var input: String
     @State private var result: DevToolsExtrasEngine.SubnetInfo?
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         let initial = initialInput ?? "192.168.10.42/24"
         _input = State(initialValue: initial)
         _result = State(initialValue: DevToolsExtrasEngine.calculateIPv4Subnet(initial))
@@ -539,6 +655,30 @@ struct SubnetToolPane: View {
                     title: OmniL10n.loc("请输入有效的 IPv4 / CIDR 格式"),
                     subtitle: OmniL10n.loc("支持 192.168.1.10/24、10.0.0.1/16 或带子网掩码 192.168.1.1 255.255.255.0")
                 )
+            }
+        }
+        .onAppear {
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devSubnet)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devSubnet)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                        input = s
+                        result = DevToolsExtrasEngine.calculateIPv4Subnet(s)
+                    }
+                }
+            }
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devSubnet) ?? 0) { _, _ in
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devSubnet)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devSubnet)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                        input = s
+                        result = DevToolsExtrasEngine.calculateIPv4Subnet(s)
+                    }
+                }
             }
         }
     }
@@ -698,11 +838,14 @@ struct ChmodToolPane: View {
 
 struct SQLToolPane: View {
     @Environment(\.omniAskAI) private var omniAskAI
+    var appState: AppState? = nil
     @State private var input: String
     @State private var output = ""
     @State private var uppercaseKeywords = true
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         let initial = initialInput ?? "select u.id, u.name, count(o.id) as orders from users u left join orders o on u.id = o.user_id where u.active = 1 and u.role = 'admin' group by u.id, u.name order by orders desc limit 20;"
         _input = State(initialValue: initial)
         _output = State(initialValue: DevToolsExtrasEngine.formatSQL(initial, uppercaseKeywords: true))
@@ -720,12 +863,13 @@ struct SQLToolPane: View {
                 OmniActionButton(title: OmniL10n.loc("格式化 SQL"), systemImage: "text.alignleft", role: .primary) {
                     output = DevToolsExtrasEngine.formatSQL(input, uppercaseKeywords: uppercaseKeywords)
                 }
+                .keyboardShortcut(.return, modifiers: .command)
                 OmniActionButton(title: OmniL10n.loc("单行压缩"), systemImage: "arrow.down.right.and.arrow.up.left", role: .secondary) {
                     output = DevToolsExtrasEngine.minifySQL(input)
                 }
                 if let omniAskAI, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     OmniActionButton(title: OmniL10n.loc("AI 优化/解释"), systemImage: "sparkles", role: .secondary) {
-                        omniAskAI(.reviewCode, "SQL query:\n\(String(input.prefix(1800)))\nExplain this query and suggest index/performance optimizations.")
+                        omniAskAI(.reviewCode, OmniL10n.locf("请解释以下 SQL 查询的逻辑、潜在全表扫描风险，并给出索引或写法优化建议：\n%@", String(input.prefix(1800))))
                     }
                 }
                 Spacer()
@@ -733,8 +877,33 @@ struct SQLToolPane: View {
             }
 
             HStack(spacing: 12) {
-                OmniCodeEditor(title: OmniL10n.loc("原始 SQL 语句"), text: $input, language: .plain)
-                OmniCodeViewer(title: OmniL10n.loc("格式化 / 压缩输出"), text: output, language: .plain)
+                OmniCodeEditor(title: OmniL10n.loc("原始 SQL 语句"), text: $input, language: .sql)
+                OmniCodeViewer(title: OmniL10n.loc("格式化 / 压缩输出"), text: output, language: .sql)
+            }
+            .frame(minHeight: 340, maxHeight: .infinity)
+        }
+        .onAppear {
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devSQL)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devSQL), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        input = s
+                        output = DevToolsExtrasEngine.formatSQL(s, uppercaseKeywords: uppercaseKeywords)
+                    }
+                }
+            }
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devSQL) ?? 0) { _, _ in
+            if let appState {
+                let rev = appState.toolInboxRevision(for: .devSQL)
+                if rev != lastConsumedInboxRev {
+                    lastConsumedInboxRev = rev
+                    if let s = appState.latestToolInput(for: .devSQL), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        input = s
+                        output = DevToolsExtrasEngine.formatSQL(s, uppercaseKeywords: uppercaseKeywords)
+                    }
+                }
             }
         }
     }
@@ -850,13 +1019,16 @@ struct MockDataToolPane: View {
 // MARK: - 19. JSONPath Query Evaluator
 
 struct JSONPathToolPane: View {
+    var appState: AppState? = nil
     @State private var jsonInput: String
     @State private var pathQuery = "$.services[?(@.port>=8000)]"
     @State private var resultOutput = ""
     @State private var matchesCount = 0
     @State private var errorMsg: String?
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         let sample = initialInput ?? """
         {
           "cluster": "prod-hk",
@@ -878,9 +1050,10 @@ struct JSONPathToolPane: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 OmniTextField(placeholder: OmniL10n.loc("JSONPath 表达式，如 $.services[*].name 或 $..port"), text: $pathQuery)
-                    .onChange(of: pathQuery) { _, _ in evaluate() }
+                    .onSubmit { evaluate() }
 
                 OmniActionButton(title: OmniL10n.loc("查询"), systemImage: "magnifyingglass", role: .primary) { evaluate() }
+                    .keyboardShortcut(.return, modifiers: .command)
                 OmniBadge(text: OmniL10n.locf("匹配 %@ 项", "\(matchesCount)"), color: matchesCount > 0 ? .green : .secondary, showDot: true)
             }
 
@@ -904,10 +1077,41 @@ struct JSONPathToolPane: View {
 
             HStack(spacing: 12) {
                 OmniCodeEditor(title: OmniL10n.loc("源 JSON 数据"), text: $jsonInput, language: .json)
-                    .onChange(of: jsonInput) { _, _ in evaluate() }
                 OmniCodeViewer(title: OmniL10n.locf("查询结果 (%@ 项)", "\(matchesCount)"), text: resultOutput, language: .json)
             }
             .frame(minHeight: 340, maxHeight: .infinity)
+        }
+        .onAppear {
+            consumeInbox()
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devJSONPath) ?? 0) { _, _ in
+            consumeInbox()
+        }
+        .task(id: "\(jsonInput)\0\(pathQuery)") {
+            guard !jsonInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                resultOutput = ""
+                matchesCount = 0
+                errorMsg = nil
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            evaluate()
+        }
+    }
+
+    private func consumeInbox() {
+        guard let appState else { return }
+        let rev = appState.toolInboxRevision(for: .devJSONPath)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        if let incoming = appState.latestToolInput(for: .devJSONPath),
+           !incoming.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            jsonInput = incoming
+            if !pathQuery.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("$") {
+                pathQuery = "$"
+            }
+            evaluate()
         }
     }
 
@@ -927,13 +1131,17 @@ struct JSONPathToolPane: View {
 
 struct CertInspectorToolPane: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniAskAI) private var omniAskAI
+    var appState: AppState? = nil
     @State private var hostInput = "apple.com:443"
     @State private var pemInput = ""
     @State private var summary: DevToolsExtrasEngine.CertificateSummary?
     @State private var errorMsg: String?
     @State private var isFetching = false
+    @State private var lastConsumedInboxRev = 0
 
-    init(initialInput: String? = nil) {
+    init(initialInput: String? = nil, appState: AppState? = nil) {
+        self.appState = appState
         if let raw = initialInput?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
             if raw.contains("BEGIN CERTIFICATE") {
                 _pemInput = State(initialValue: raw)
@@ -949,7 +1157,8 @@ struct CertInspectorToolPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                OmniTextField(placeholder: OmniL10n.loc("输入域名与端口（如 github.com:443）"), text: $hostInput)
+                OmniTextField(placeholder: OmniL10n.loc("输入域名、端口或 URL（如 github.com:443 或 https://example.com）"), text: $hostInput)
+                    .onSubmit { inspectRemote() }
                 OmniActionButton(
                     title: isFetching ? OmniL10n.loc("探测中…") : OmniL10n.loc("在线检测 HTTPS 证书"),
                     systemImage: "lock.shield",
@@ -963,6 +1172,18 @@ struct CertInspectorToolPane: View {
                     inspectPEM()
                 }
                 .disabled(pemInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if let omniAskAI, (summary != nil || errorMsg != nil) {
+                    OmniActionButton(title: OmniL10n.loc("AI 证书诊断"), systemImage: "sparkles", role: .secondary) {
+                        let diagInfo: String
+                        if let summary {
+                            diagInfo = "Target: \(hostInput)\nSubject: \(summary.subject)\nIssuer: \(summary.issuer)\nValid: \(summary.notBefore) -> \(summary.notAfter) (Expired: \(summary.isExpired), Days left: \(summary.daysRemaining ?? -1))\nSANs: \(summary.sanDomains.joined(separator: ", "))"
+                        } else {
+                            diagInfo = "Target: \(hostInput)\nError: \(errorMsg ?? "unknown")"
+                        }
+                        omniAskAI(summary == nil ? .explainError : .ask, OmniL10n.locf("请对以下 X.509 SSL/TLS 证书检测结果做安全性与运维诊断（检查过期风险、SAN 域名匹配与颁发链问题）：\n%@", diagInfo))
+                    }
+                }
             }
 
             if let errorMsg {
@@ -1023,6 +1244,28 @@ struct CertInspectorToolPane: View {
             }
             .frame(minHeight: 340, maxHeight: .infinity)
         }
+        .onAppear {
+            consumeInbox()
+        }
+        .onChange(of: appState?.toolInboxRevision(for: .devCertInspector) ?? 0) { _, _ in
+            consumeInbox()
+        }
+    }
+
+    private func consumeInbox() {
+        guard let appState else { return }
+        let rev = appState.toolInboxRevision(for: .devCertInspector)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        guard let raw = appState.latestToolInput(for: .devCertInspector)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return }
+        if raw.contains("BEGIN CERTIFICATE") {
+            pemInput = raw
+            inspectPEM()
+        } else {
+            hostInput = raw
+            inspectRemote()
+        }
     }
 
     private func certRow(_ label: String, _ value: String) -> some View {
@@ -1053,14 +1296,14 @@ struct CertInspectorToolPane: View {
     }
 
     private func inspectRemote() {
-        let raw = hostInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let comps = raw.split(separator: ":", maxSplits: 1).map(String.init)
-        let host = comps[0]
-        let port = comps.count > 1 ? (Int(comps[1]) ?? 443) : 443
+        guard let parsedTarget = DevToolsExtrasEngine.parseCertificateTarget(hostInput) else {
+            errorMsg = OmniL10n.loc("请输入有效域名或 https:// 地址")
+            return
+        }
         isFetching = true
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let parsed = try DevToolsExtrasEngine.inspectRemoteHostCertificate(host: host, port: port)
+                let parsed = try DevToolsExtrasEngine.inspectRemoteHostCertificate(host: parsedTarget.host, port: parsedTarget.port)
                 Task { @MainActor in
                     self.summary = parsed
                     self.errorMsg = nil

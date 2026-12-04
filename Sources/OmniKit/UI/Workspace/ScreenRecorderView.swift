@@ -1,9 +1,11 @@
+import AVFoundation
 import AppKit
 import OmniKitCore
 import SwiftUI
 
 struct ScreenRecorderView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
 
     private var recorder: ScreenRecorderService {
@@ -43,6 +45,7 @@ struct ScreenRecorderView: View {
                     options: ScreenRecordingFormat.allCases.map { ($0, OmniL10n.recordingFormatTitle($0, lang: appState.appLanguage)) },
                     selection: $bindableRecorder.config.format
                 )
+                .disabled(recorder.isRecording || recorder.isExporting)
             }
             .padding(14)
             .background(OmniPalette.subtleSurface(colorScheme))
@@ -51,6 +54,40 @@ struct ScreenRecorderView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if !appState.permissionManager.hasScreenRecording {
+                        OmniCard(padding: 12, highlightBorder: .orange.opacity(0.45)) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "video.badge.checkmark")
+                                    .font(.title3)
+                                    .foregroundStyle(.orange)
+                                Text(OmniL10n.loc("录屏需要「屏幕录制」权限才能捕获画面，请先授权"))
+                                    .font(.system(size: 12.5, weight: .medium))
+                                Spacer()
+                                OmniActionButton(title: OmniL10n.loc("前往授权"), systemImage: "shield", role: .primary, height: 26) {
+                                    appState.permissionManager.request(.screenRecording)
+                                }
+                            }
+                        }
+                    }
+
+                    if recorder.config.format == .mp4 && recorder.config.recordMicrophone && AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
+                        OmniCard(padding: 12, highlightBorder: .yellow.opacity(0.45)) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "mic.badge.plus")
+                                    .font(.title3)
+                                    .foregroundStyle(.orange)
+                                Text(OmniL10n.loc("录制麦克风人声需要授予「麦克风」权限"))
+                                    .font(.system(size: 12.5))
+                                Spacer()
+                                OmniActionButton(title: OmniL10n.loc("请求麦克风权限"), role: .secondary, height: 26) {
+                                    AVCaptureDevice.requestAccess(for: .audio) { _ in
+                                        Task { @MainActor in appState.permissionManager.refresh() }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if let err = recorder.lastError {
                         OmniBadge(text: err, color: .red)
                     }
@@ -91,6 +128,7 @@ struct ScreenRecorderView: View {
                                     )
                                 }
                             }
+                            .disabled(recorder.isRecording || recorder.isExporting)
 
                             Divider().opacity(0.4)
 
@@ -99,11 +137,11 @@ struct ScreenRecorderView: View {
 
                             Toggle(appState.t("录制系统内部声音（MP4 模式自动启用，无需虚拟声卡）", "Capture system internal audio (MP4, no virtual driver needed)"), isOn: $bindableRecorder.config.recordSystemAudio)
                                 .font(.system(size: 12.5))
-                                .disabled(recorder.config.format == .gif)
+                                .disabled(recorder.config.format == .gif || recorder.isRecording)
 
                             Toggle(appState.t("同时叠加麦克风解说人声（MP4 / macOS 15+）", "Mix microphone narration track (MP4 / macOS 15+)"), isOn: $bindableRecorder.config.recordMicrophone)
                                 .font(.system(size: 12.5))
-                                .disabled(recorder.config.format == .gif)
+                                .disabled(recorder.config.format == .gif || recorder.isRecording)
 
                             Toggle(appState.t("导出完成后自动将文件复制到剪贴板（可直接粘贴到 GitHub / 聊天窗）", "Copy exported file URL to clipboard on finish"), isOn: $bindableRecorder.config.copyToClipboardOnFinish)
                                 .font(.system(size: 12.5))
@@ -111,8 +149,16 @@ struct ScreenRecorderView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(OmniL10n.locf("最近录屏导出（保存在桌面，共 %@ 条）", "\(recorder.history.count)"))
-                            .font(.system(size: 13, weight: .semibold))
+                        HStack {
+                            Text(OmniL10n.locf("最近录屏导出（保存在桌面，共 %@ 条）", "\(recorder.history.count)"))
+                                .font(.system(size: 13, weight: .semibold))
+                            Spacer()
+                            if !recorder.history.isEmpty {
+                                OmniActionButton(title: OmniL10n.loc("清空列表"), role: .secondary, height: 24) {
+                                    recorder.clearHistory()
+                                }
+                            }
+                        }
 
                         if recorder.history.isEmpty {
                             OmniEmptyState(
@@ -134,6 +180,13 @@ struct ScreenRecorderView: View {
                                                 .foregroundStyle(.secondary)
                                         }
                                         Spacer()
+                                        OmniActionButton(title: OmniL10n.loc("播放"), systemImage: "play.fill", role: .secondary, height: 24) {
+                                            NSWorkspace.shared.open(rec.url)
+                                        }
+                                        OmniActionButton(title: OmniL10n.loc("快传"), systemImage: "wifi.router", role: .secondary, height: 24) {
+                                            appState.lanShareService.addSharedFiles([rec.url])
+                                            omniOpenTool?(.lanShare, nil)
+                                        }
                                         OmniActionButton(title: appState.t("复制文件", "Copy File"), role: .secondary, height: 24) {
                                             let pb = NSPasteboard.general
                                             pb.clearContents()
@@ -143,6 +196,15 @@ struct ScreenRecorderView: View {
                                         OmniActionButton(title: appState.t("访达定位", "Reveal"), systemImage: "folder", role: .secondary, height: 24) {
                                             NSWorkspace.shared.activateFileViewerSelecting([rec.url])
                                         }
+                                        Button {
+                                            recorder.removeRecord(id: rec.id, deleteFile: true)
+                                            ToastHUDController.shared.show(message: OmniL10n.loc("已移至废纸篓"), symbol: "trash", accent: .orange)
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .foregroundStyle(.red)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help(OmniL10n.loc("删除录制文件"))
                                     }
                                 }
                             }

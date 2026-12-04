@@ -18,7 +18,7 @@
 
 ---
 
-**OmniKit** 将 **57 项原生 macOS 高频能力**融为一体：融合了硬件状态栏遥测、智能命令面板、原生 AI 助手（Ollama / BYOK）、截图标注贴图 OCR、流式 MP4/GIF 录屏、极简农历/会议日历、HTTP 抓包调试、SSH 内网穿透、PDF/图片/批量改名与 20 款开发微工具。支持 **4 大场景角色预设**与 **6 种主流语言实时热切换（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语）**，无需重启即可全域生效，常驻低耗。
+**OmniKit v2.0.0** 将 **57 项原生 macOS 高频能力**融合成一套彼此打通的生产力套件：以纯原生低耗 Swift 单二进制为底座，提供 **ToolHandoffBus 跨工具工作流总线**、**6 种主流语言实时热切换（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语）** 与 **全局统一 AI 智能引擎（Ollama 本地零密钥 / BYOK 云端密钥）**——一旦配好 AI，即可自动激活截图识图、批量重命名、系统排障、日历备会、便签提炼与开发工具全域智能联动。支持 **4 大场景角色预设**，无需重启即可生效。
 
 ## 实机预览
 
@@ -74,10 +74,12 @@
 </table>
 
 <details>
-<summary>查看亮色模式设置页与角色预设截图</summary>
+<summary>展开查看 30 秒 AI 引导配置、AI 服务设置与亮色模式截图</summary>
 <br />
 <p align="center">
-  <img src="docs/images/settings-light.png" width="760" alt="OmniKit 设置与场景角色预设" />
+  <img src="docs/images/ai-setup-dark.png" width="760" alt="OmniKit 30 秒引导配置 AI 智能助手" /><br /><br />
+  <img src="docs/images/settings-ai-dark.png" width="760" alt="OmniKit 全局统一 AI 服务配置中心" /><br /><br />
+  <img src="docs/images/settings-light.png" width="760" alt="OmniKit 亮色设置与场景角色预设" />
 </p>
 </details>
 
@@ -114,7 +116,7 @@
 - **屏幕取色器（`⇧⌘P`） & 像素标尺（`⌥L`）**：HEX/RGB/HSL/SwiftUI 复制、WCAG 对比度检测与全屏十字标尺测量。
 
 ### 高效办公、AI 助手与日历议程
-- **AI 智能工作台 2.0（`⇧⌘I`、面板内联 `ai `/`?`、OCR & 多模态截图识图）**：原生零三方包 SSE 流式客户端，API Key 加密存入 **macOS Keychain**，支持本地免费 **Ollama** / **LM Studio** 与自备 **OpenAI** / **DeepSeek** / **OpenRouter** 端点；支持多轮上下文追问、Markdown 代码高亮与代码块一键复制、可复用 `{{clipboard}}` Prompt 模板、连通性测速及双向同步翻译器配置；并在 **OCR 结果窗、剪贴板历史、翻译浮窗、抓包/API 调试、进程详情与 DevTools（正则/Diff 生成 Commit/Cron/SQL）** 内置上下文 AI 一键入口。
+- **全局统一 AI 工作台与全域联动（`⇧⌘I`、「设置 → AI 服务」、面板 `ai `/`?`、OCR & 识图）**：原生零三方包 SSE 流式客户端（支持思考过程 `reasoning` 展示与 macOS Keychain 密钥加密），支持本地零费用 **Ollama** / **LM Studio** 与自备 **DeepSeek** / **OpenAI** / **OpenRouter** 端点；内置 30 秒引导配置向导、翻译器引擎一键联动及失败自动回退免费引擎；并在 **截图 OCR/识图、剪贴板异常排查、日历今日简报/备会、悬浮便签待办提取、批量重命名自然语言生成规则、PDF 摘要、磁盘/缓存/残留审计、系统体检、USB/流量/隧道/服务日志诊断、抓包/API 调试、进程透视及 DevTools（JSON 修复与结构解读 / JWT 审计 / SSL 证书诊断 / 正则 / Diff / Cron / SQL）** 中严格按 AI 就绪态激活上下文能力。
 - **智能命令面板（`⌥Space`）**：Frecency 常用记忆加权、剪贴板意图自动识别（JSON/时间戳/`0x`/JWT/Cron/Base64/算式）并右侧实时高亮预览、支持应用启动、Spotlight 文件/路径搜索（`~/` 与 `f `）、`:3000` 查杀端口、`ai `/`?` 右侧直接流式作答（`⌘O` 可转完整窗口续聊）与交互式 `list` 扩展。
 - **极简日历 & 一键入会（`⌥⌘C`）**：带周数与 **原生中国农历/传统节日** 的 6×7 月视图，同步 `EventKit` 日程并在会前 3 分钟弹出桌面入会卡片（支持 Zoom / Google Meet / Teams / 腾讯会议 / 飞书会议 / 钉钉 / Webex），可选状态栏会议倒计时胶囊。
 - **划词/悬停翻译（`⌥D` / `⌥S`）**：划词气泡、Option 悬停取词、系统词典离线释义与截图一步直译。
@@ -239,6 +241,10 @@ OmniKit/
   - [x] **AI 工作台 2.0**：macOS Keychain 密钥加密存储、多轮对话上下文、原生 Markdown 渲染与代码块复制、多模态 Vision 截图识图、自定义 Prompt 模板与连通性测速
   - [x] **AI 上下文总线全域联动**：`⌥Space` 面板内联流式回答，打通 OCR 弹窗、剪贴板、翻译浮窗、抓包 / API 调试器、进程透视与开发微工具（Regex / Diff / Cron / SQL）
   - [x] **多语言布局精雕与扩展 2.5**：适配西语/日语紧凑托盘底栏与按钮自适应、独立窗标题与命令面板缓存语言热更新、Bash `list` 模板与设置页带参测试运行器
+- [x] **v2.0.0**：
+  - [x] **全局统一 AI 配置中心与 30 秒极速引导**：新增「设置 → AI 服务」一级配置标签与真实可用性探测（`isAIReady`），内置 Ollama/LM Studio 自动发现及翻译器 AI 引擎联动与回退开关
+  - [x] **跨工具协作总线（`ToolHandoffBus`）**：全面打通磁盘透视/清理/卸载/中转站/PDF/批量重命名/快传、日历/通知/便签、`PPID` 进程链穿透、流量/隧道/服务/端口管理、API/抓包与 DevTools 互通流转
+  - [x] **可靠性、安全确认与视觉多轮审计**：后台异步化重命名与 PDF 操作、高危清理/卸载防误删确认及自保护、`⌘E` 与 Markdown 交互待办清单、WCAG 明暗对比度统一、`sparkles` AI 专属语义、`macos-14` CI 升级及 2,697 条 6 语种词条全量校验
 
 ---
 

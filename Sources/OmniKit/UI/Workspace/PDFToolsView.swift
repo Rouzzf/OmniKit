@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct PDFToolsView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
 
     @State private var mode = 0 // 0: 合并 PDF, 1: 拆分提取, 2: 图片 ↔ PDF
@@ -15,6 +16,9 @@ struct PDFToolsView: View {
     @State private var exportScale: CGFloat = 2.0
     @State private var statusMessage: String?
     @State private var lastOutputURL: URL?
+    @State private var isProcessing = false
+    @State private var isExtractingAI = false
+    @State private var isDropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,8 +31,19 @@ struct PDFToolsView: View {
                     ],
                     selection: $mode
                 )
+                if isProcessing || isExtractingAI {
+                    ProgressView().controlSize(.small)
+                }
                 Spacer()
                 if let lastOutputURL {
+                    OmniActionButton(title: appState.t("中转站", "Drop Shelf"), systemImage: "tray.and.arrow.down", role: .secondary, height: 28) {
+                        appState.addDropShelfURLs([lastOutputURL])
+                        ToastHUDController.shared.show(message: OmniL10n.loc("已加入文件中转站"), symbol: "tray.and.arrow.down.fill", accent: .cyan)
+                    }
+                    OmniActionButton(title: appState.t("局域网快传", "LAN Share"), systemImage: "wifi.router", role: .secondary, height: 28) {
+                        appState.lanShareService.addSharedFiles([lastOutputURL])
+                        appState.openStandaloneTool(.lanShare)
+                    }
                     OmniActionButton(title: appState.t("在访达中显示结果", "Reveal Result"), systemImage: "folder", role: .secondary, height: 28) {
                         NSWorkspace.shared.activateFileViewerSelecting([lastOutputURL])
                     }
@@ -53,6 +68,12 @@ struct PDFToolsView: View {
                 }
                 .padding(16)
             }
+        }
+        .onAppear {
+            consumePendingURLs()
+        }
+        .onChange(of: appState.pendingPDFToolURLs.count) { _, _ in
+            consumePendingURLs()
         }
     }
 
@@ -124,12 +145,18 @@ struct PDFToolsView: View {
                 }
             }
         }
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleFileDrop(providers) { url in
-                if url.pathExtension.lowercased() == "pdf",
-                   !mergeList.contains(where: { $0.url == url }),
-                   let info = PDFToolsEngine.inspectPDF(url: url) {
-                    mergeList.append(info)
+                guard url.pathExtension.lowercased() == "pdf" else {
+                    ToastHUDController.shared.show(message: OmniL10n.locf("请拖入 PDF 文件：%@", url.lastPathComponent), symbol: "exclamationmark.triangle", accent: .orange)
+                    return
+                }
+                if !mergeList.contains(where: { $0.url == url }) {
+                    if let info = PDFToolsEngine.inspectPDF(url: url) {
+                        mergeList.append(info)
+                    } else {
+                        ToastHUDController.shared.show(message: OmniL10n.locf("无法读取 PDF（可能已加密或损坏）：%@", url.lastPathComponent), symbol: "exclamationmark.triangle", accent: .red)
+                    }
                 }
             }
             return true
@@ -144,10 +171,7 @@ struct PDFToolsView: View {
                 OmniActionButton(title: splitDoc == nil ? OmniL10n.loc("选择源 PDF 文件…") : OmniL10n.loc("更换 PDF…"), systemImage: "doc.badge.plus", role: .secondary) {
                     pickPDFs(allowsMultiple: false) { urls in
                         if let first = urls.first {
-                            splitDoc = PDFToolsEngine.inspectPDF(url: first)
-                            if let info = splitDoc {
-                                pageRangeText = info.pageCount > 1 ? "1-\(min(3, info.pageCount))" : "1"
-                            }
+                            loadSplitDoc(url: first)
                         }
                     }
                 }
@@ -168,6 +192,7 @@ struct PDFToolsView: View {
                             OmniActionButton(title: OmniL10n.loc("提取生成新 PDF"), systemImage: "scissors", role: .primary) {
                                 runExtractPDF(doc: doc)
                             }
+                            .disabled(isProcessing)
 
                             Picker(OmniL10n.loc("PNG 分辨率"), selection: $exportScale) {
                                 Text(OmniL10n.loc("1x 标准")).tag(CGFloat(1.0))
@@ -179,20 +204,33 @@ struct PDFToolsView: View {
                             OmniActionButton(title: OmniL10n.loc("逐页导出为 PNG 图片"), systemImage: "photo.on.rectangle", role: .secondary) {
                                 runExportPNG(doc: doc)
                             }
+                            .disabled(isProcessing)
+
+                            OmniActionButton(title: OmniL10n.loc("提取纯文本"), systemImage: "doc.plaintext", role: .secondary) {
+                                runExtractText(doc: doc)
+                            }
+                            .disabled(isProcessing)
+
+                            if appState.isAIReady {
+                                OmniActionButton(title: OmniL10n.loc("AI 总结页码内容"), systemImage: "sparkles", role: .secondary) {
+                                    runAISummary(doc: doc)
+                                }
+                                .disabled(isExtractingAI || isProcessing)
+                            }
                         }
                     }
                 }
             } else {
-                dropHintCard(title: OmniL10n.loc("拖入或选择一个 PDF 文件"), subtitle: OmniL10n.loc("按页码范围拆分成新 PDF，或渲染导出为高清 PNG 图片"))
+                dropHintCard(title: OmniL10n.loc("拖入或选择一个 PDF 文件"), subtitle: OmniL10n.loc("按页码范围拆分成新 PDF、提取纯文本，或渲染导出为高清 PNG 图片"))
             }
         }
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleFileDrop(providers) { url in
-                if url.pathExtension.lowercased() == "pdf",
-                   let info = PDFToolsEngine.inspectPDF(url: url) {
-                    splitDoc = info
-                    pageRangeText = info.pageCount > 1 ? "1-\(min(3, info.pageCount))" : "1"
+                guard url.pathExtension.lowercased() == "pdf" else {
+                    ToastHUDController.shared.show(message: OmniL10n.locf("请拖入 PDF 文件：%@", url.lastPathComponent), symbol: "exclamationmark.triangle", accent: .orange)
+                    return
                 }
+                loadSplitDoc(url: url)
             }
             return true
         }
@@ -223,24 +261,46 @@ struct PDFToolsView: View {
                 OmniActionButton(title: OmniL10n.loc("合成 PDF 文档"), systemImage: "doc.fill.badge.plus", role: .primary) {
                     runImagesToPDF()
                 }
-                .disabled(imageURLs.isEmpty)
+                .disabled(imageURLs.isEmpty || isProcessing)
             }
 
             if imageURLs.isEmpty {
-                dropHintCard(title: OmniL10n.loc("拖入多张图片合成 PDF"), subtitle: OmniL10n.loc("每张图片自动作为一页，适合报销单据/扫描件/设计稿合集打包"))
+                dropHintCard(title: OmniL10n.loc("拖入多张图片合成 PDF"), subtitle: OmniL10n.loc("每张图片自动作为一页，支持调整顺序，适合报销单据/扫描件/设计稿合集打包"))
             } else {
-                VStack(spacing: 6) {
-                    ForEach(Array(imageURLs.enumerated()), id: \.element.path) { idx, url in
+                LazyVStack(spacing: 6) {
+                    ForEach(Array(imageURLs.enumerated()), id: \.element) { idx, url in
                         OmniCard(padding: 9) {
                             HStack(spacing: 10) {
                                 OmniBadge(text: "#\(idx + 1)", color: .accentColor)
-                                Image(systemName: "photo")
-                                    .foregroundStyle(.cyan)
+                                if let thumb = NSImage(contentsOf: url) {
+                                    Image(nsImage: thumb)
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fill)
+                                        .frame(width: 28, height: 28)
+                                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                } else {
+                                    Image(systemName: "photo")
+                                        .foregroundStyle(.cyan)
+                                        .frame(width: 28, height: 28)
+                                }
                                 Text(url.lastPathComponent)
                                     .font(.system(size: 12.5))
+                                    .lineLimit(1)
                                 Spacer()
                                 Button {
-                                    imageURLs.remove(at: idx)
+                                    if idx > 0 { imageURLs.swapAt(idx, idx - 1) }
+                                } label: { Image(systemName: "arrow.up") }
+                                .buttonStyle(.plain)
+                                .disabled(idx == 0)
+
+                                Button {
+                                    if idx + 1 < imageURLs.count { imageURLs.swapAt(idx, idx + 1) }
+                                } label: { Image(systemName: "arrow.down") }
+                                .buttonStyle(.plain)
+                                .disabled(idx + 1 >= imageURLs.count)
+
+                                Button {
+                                    imageURLs.removeAll { $0 == url }
                                 } label: {
                                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                                 }
@@ -251,10 +311,14 @@ struct PDFToolsView: View {
                 }
             }
         }
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             let imageExts: Set<String> = ["png", "jpg", "jpeg", "heic", "tiff", "bmp", "webp"]
             handleFileDrop(providers) { url in
-                if imageExts.contains(url.pathExtension.lowercased()), !imageURLs.contains(url) {
+                guard imageExts.contains(url.pathExtension.lowercased()) else {
+                    ToastHUDController.shared.show(message: OmniL10n.locf("不支持的图片格式：%@", url.lastPathComponent), symbol: "exclamationmark.triangle", accent: .orange)
+                    return
+                }
+                if !imageURLs.contains(url) {
                     imageURLs.append(url)
                 }
             }
@@ -264,17 +328,67 @@ struct PDFToolsView: View {
 
     // MARK: - Actions & Helpers
 
+    private func consumePendingURLs() {
+        guard !appState.pendingPDFToolURLs.isEmpty else { return }
+        let urls = appState.pendingPDFToolURLs
+        appState.pendingPDFToolURLs.removeAll()
+        let imageExts: Set<String> = ["png", "jpg", "jpeg", "heic", "tiff", "bmp", "webp"]
+        var pdfAdded = false
+        var imgAdded = false
+        for url in urls {
+            let ext = url.pathExtension.lowercased()
+            if ext == "pdf", let info = PDFToolsEngine.inspectPDF(url: url) {
+                if !mergeList.contains(where: { $0.url == url }) {
+                    mergeList.append(info)
+                }
+                if splitDoc == nil {
+                    splitDoc = info
+                    pageRangeText = info.pageCount > 1 ? "1-\(min(3, info.pageCount))" : "1"
+                }
+                pdfAdded = true
+            } else if imageExts.contains(ext), !imageURLs.contains(url) {
+                imageURLs.append(url)
+                imgAdded = true
+            }
+        }
+        if imgAdded && !pdfAdded {
+            mode = 2
+        } else if mergeList.count == 1 && splitDoc != nil && mode == 0 {
+            mode = 1
+        }
+    }
+
+    private func loadSplitDoc(url: URL) {
+        if let info = PDFToolsEngine.inspectPDF(url: url) {
+            splitDoc = info
+            pageRangeText = info.pageCount > 1 ? "1-\(min(3, info.pageCount))" : "1"
+        } else {
+            ToastHUDController.shared.show(message: OmniL10n.locf("无法读取 PDF（可能已加密或损坏）：%@", url.lastPathComponent), symbol: "exclamationmark.triangle", accent: .red)
+        }
+    }
+
     private func runMerge() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "Merged_OmniKit.pdf"
         guard panel.runModal() == .OK, let outURL = panel.url else { return }
-        do {
-            let pages = try PDFToolsEngine.mergePDFs(urls: mergeList.map(\.url), outputURL: outURL)
-            lastOutputURL = outURL
-            statusMessage = OmniL10n.locf("已成功合并 %@ 个文件（共 %@ 页）→ %@", "\(mergeList.count)", "\(pages)", "\(outURL.lastPathComponent)")
-        } catch {
-            ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+        let urls = mergeList.map(\.url)
+        let fileCount = mergeList.count
+        isProcessing = true
+        Task.detached(priority: .userInitiated) {
+            do {
+                let pages = try PDFToolsEngine.mergePDFs(urls: urls, outputURL: outURL)
+                await MainActor.run {
+                    self.isProcessing = false
+                    self.lastOutputURL = outURL
+                    self.statusMessage = OmniL10n.locf("已成功合并 %@ 个文件（共 %@ 页）→ %@", "\(fileCount)", "\(pages)", "\(outURL.lastPathComponent)")
+                }
+            } catch {
+                await MainActor.run {
+                    self.isProcessing = false
+                    ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+                }
+            }
         }
     }
 
@@ -283,12 +397,22 @@ struct PDFToolsView: View {
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "\(doc.url.deletingPathExtension().lastPathComponent)_extracted.pdf"
         guard panel.runModal() == .OK, let outURL = panel.url else { return }
-        do {
-            let count = try PDFToolsEngine.extractPages(from: doc.url, pageRange: pageRangeText, outputURL: outURL)
-            lastOutputURL = outURL
-            statusMessage = OmniL10n.locf("已成功提取 %@ 页 → %@", "\(count)", "\(outURL.lastPathComponent)")
-        } catch {
-            ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+        let spec = pageRangeText
+        isProcessing = true
+        Task.detached(priority: .userInitiated) {
+            do {
+                let count = try PDFToolsEngine.extractPages(from: doc.url, pageRange: spec, outputURL: outURL)
+                await MainActor.run {
+                    self.isProcessing = false
+                    self.lastOutputURL = outURL
+                    self.statusMessage = OmniL10n.locf("已成功提取 %@ 页 → %@", "\(count)", "\(outURL.lastPathComponent)")
+                }
+            } catch {
+                await MainActor.run {
+                    self.isProcessing = false
+                    ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+                }
+            }
         }
     }
 
@@ -299,17 +423,28 @@ struct PDFToolsView: View {
         panel.canCreateDirectories = true
         panel.prompt = OmniL10n.loc("选择 PNG 导出目录")
         guard panel.runModal() == .OK, let dirURL = panel.url else { return }
-        do {
-            let files = try PDFToolsEngine.exportPagesAsPNG(
-                from: doc.url,
-                pageRange: pageRangeText,
-                outputDirectory: dirURL,
-                scale: exportScale
-            )
-            lastOutputURL = files.first ?? dirURL
-            statusMessage = OmniL10n.locf("已导出 %@ 张高清 PNG 图片到 %@", "\(files.count)", "\(dirURL.lastPathComponent)")
-        } catch {
-            ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+        let spec = pageRangeText
+        let scale = exportScale
+        isProcessing = true
+        Task.detached(priority: .userInitiated) {
+            do {
+                let files = try PDFToolsEngine.exportPagesAsPNG(
+                    from: doc.url,
+                    pageRange: spec,
+                    outputDirectory: dirURL,
+                    scale: scale
+                )
+                await MainActor.run {
+                    self.isProcessing = false
+                    self.lastOutputURL = files.first ?? dirURL
+                    self.statusMessage = OmniL10n.locf("已导出 %@ 张高清 PNG 图片到 %@", "\(files.count)", "\(dirURL.lastPathComponent)")
+                }
+            } catch {
+                await MainActor.run {
+                    self.isProcessing = false
+                    ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+                }
+            }
         }
     }
 
@@ -318,12 +453,66 @@ struct PDFToolsView: View {
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "Images_OmniKit.pdf"
         guard panel.runModal() == .OK, let outURL = panel.url else { return }
-        do {
-            let pages = try PDFToolsEngine.imagesToPDF(imageURLs: imageURLs, outputURL: outURL)
-            lastOutputURL = outURL
-            statusMessage = OmniL10n.locf("已将 %@ 张图片合成为 %@", "\(pages)", "\(outURL.lastPathComponent)")
-        } catch {
-            ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+        let urls = imageURLs
+        isProcessing = true
+        Task.detached(priority: .userInitiated) {
+            do {
+                let pages = try PDFToolsEngine.imagesToPDF(imageURLs: urls, outputURL: outURL)
+                await MainActor.run {
+                    self.isProcessing = false
+                    self.lastOutputURL = outURL
+                    self.statusMessage = OmniL10n.locf("已将 %@ 张图片合成为 %@", "\(pages)", "\(outURL.lastPathComponent)")
+                }
+            } catch {
+                await MainActor.run {
+                    self.isProcessing = false
+                    ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+                }
+            }
+        }
+    }
+
+    private func runExtractText(doc: PDFDocumentInfo) {
+        let spec = pageRangeText
+        isProcessing = true
+        Task.detached(priority: .userInitiated) {
+            do {
+                let extracted = try PDFToolsEngine.extractText(from: doc.url, pageRangeSpec: spec, maxCharacters: 40_000)
+                await MainActor.run {
+                    self.isProcessing = false
+                    appState.clipboardService.copyPlainText(extracted, toastMessage: OmniL10n.locf("已提取并复制 %@ 字文本", "\(extracted.count)"))
+                    omniOpenTool?(.scratchpad, "# \(doc.fileName)\n\n\(extracted)")
+                }
+            } catch {
+                await MainActor.run {
+                    self.isProcessing = false
+                    ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+                }
+            }
+        }
+    }
+
+    private func runAISummary(doc: PDFDocumentInfo) {
+        guard appState.isAIReady, !isExtractingAI else { return }
+        let spec = pageRangeText
+        isExtractingAI = true
+        Task.detached(priority: .userInitiated) {
+            do {
+                let text = try PDFToolsEngine.extractText(from: doc.url, pageRangeSpec: spec, maxCharacters: 12_000)
+                await MainActor.run {
+                    self.isExtractingAI = false
+                    appState.openAIAssistant(
+                        action: .summarize,
+                        initialInput: "PDF: \(doc.fileName)\n\n\(text)",
+                        autoRun: true
+                    )
+                }
+            } catch {
+                await MainActor.run {
+                    self.isExtractingAI = false
+                    ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+                }
+            }
         }
     }
 
@@ -350,18 +539,26 @@ struct PDFToolsView: View {
     }
 
     private func dropHintCard(title: String, subtitle: String) -> some View {
-        OmniCard(padding: 28) {
-            VStack(spacing: 8) {
+        OmniCard(padding: 36) {
+            VStack(spacing: 10) {
                 Image(systemName: "doc.richtext")
-                    .font(.system(size: 30))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 32))
+                    .foregroundStyle(isDropTargeted ? Color.accentColor : Color.secondary)
                 Text(title)
                     .font(.system(size: 14, weight: .semibold))
                 Text(subtitle)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 180)
         }
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    isDropTargeted ? Color.accentColor : Color.clear,
+                    style: StrokeStyle(lineWidth: 2, dash: [6, 4])
+                )
+        )
     }
 }

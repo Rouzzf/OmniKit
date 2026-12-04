@@ -15,7 +15,7 @@ final class V110ReleaseTests: XCTestCase {
 
     func testVersionMetadataMatchesV110() {
         XCTAssertEqual(OmniKitMetadata.defaultRepoSlug, "Rouzzf/OmniKit")
-        XCTAssertEqual(OmniKitMetadata.version, "1.3.0")
+        XCTAssertEqual(OmniKitMetadata.version, "2.0.0")
     }
 
     func testSafeRelativeEntryScriptValidation() {

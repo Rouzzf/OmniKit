@@ -208,7 +208,7 @@ public enum SystemCleanerEngine {
                         url: child,
                         name: itemName,
                         sizeBytes: size,
-                        isSelected: true
+                        isSelected: category.isSelected
                     ))
                 }
             }

@@ -38,6 +38,12 @@ final class TranslationService {
     var targetLanguage: TranslationLanguage {
         didSet { UserDefaults.standard.set(targetLanguage.rawValue, forKey: Keys.targetLang) }
     }
+    var backendMode: TranslationBackendMode {
+        didSet { UserDefaults.standard.set(backendMode.rawValue, forKey: Keys.backendMode) }
+    }
+    var fallbackToFreeOnAIError: Bool {
+        didSet { UserDefaults.standard.set(fallbackToFreeOnAIError, forKey: Keys.fallbackToFree) }
+    }
     var customAPI: CustomTranslateAPIConfig {
         didSet {
             if customAPI.apiKey != oldValue.apiKey {
@@ -50,6 +56,7 @@ final class TranslationService {
             }
         }
     }
+    @ObservationIgnored var unifiedAIConfigProvider: (() -> AIAssistantConfig?)?
     var enableSelectionBadge: Bool {
         didSet {
             UserDefaults.standard.set(enableSelectionBadge, forKey: Keys.selectionBadge)
@@ -81,10 +88,13 @@ final class TranslationService {
     private var isResolvingHover: Bool = false
     private var isCapturingSelection: Bool = false
     private var activeTranslationCount: Int = 0
+    @ObservationIgnored private var translationSequence: Int = 0
 
     private enum Keys {
         static let sourceLang = "omnikit.translator.source"
         static let targetLang = "omnikit.translator.target"
+        static let backendMode = "omnikit.translator.backendMode"
+        static let fallbackToFree = "omnikit.translator.fallbackToFree"
         static let customAPI = "omnikit.translator.customAPI"
         static let customAPIKeychain = "omnikit.translator.apiKey"
         static let selectionBadge = "omnikit.translator.selectionBadge"
@@ -100,6 +110,7 @@ final class TranslationService {
             .flatMap(TranslationLanguage.init(rawValue:)) ?? .auto
         self.targetLanguage = defaults.string(forKey: Keys.targetLang)
             .flatMap(TranslationLanguage.init(rawValue:)) ?? .zhHans
+        self.fallbackToFreeOnAIError = defaults.object(forKey: Keys.fallbackToFree) as? Bool ?? false
 
         var loadedCustom = CustomTranslateAPIConfig()
         if let data = defaults.data(forKey: Keys.customAPI),
@@ -120,6 +131,12 @@ final class TranslationService {
             loadedCustom.apiKey = keychainAPIKey
         }
         self.customAPI = loadedCustom
+        if let rawBackend = defaults.string(forKey: Keys.backendMode),
+           let parsedMode = TranslationBackendMode(rawValue: rawBackend) {
+            self.backendMode = parsedMode
+        } else {
+            self.backendMode = loadedCustom.isConfigured ? .unifiedOmniAI : .freeEngines
+        }
 
         self.enableSelectionBadge = defaults.object(forKey: Keys.selectionBadge) as? Bool ?? false
         self.enableHoverTranslate = defaults.object(forKey: Keys.hoverTranslate) as? Bool ?? false
@@ -150,13 +167,57 @@ final class TranslationService {
             isTranslating = activeTranslationCount > 0
         }
 
-        let result = await TranslationEngine.translate(
+        translationSequence &+= 1
+        let mySeq = translationSequence
+
+        var activeCustomAPI: CustomTranslateAPIConfig? = nil
+        if backendMode == .unifiedOmniAI {
+            if let aiCfg = unifiedAIConfigProvider?() {
+                let candidate = CustomTranslateAPIConfig(
+                    baseURL: aiCfg.baseURL,
+                    apiKey: aiCfg.apiKey,
+                    model: aiCfg.model
+                )
+                if candidate.isConfigured {
+                    activeCustomAPI = candidate
+                }
+            }
+            if activeCustomAPI == nil && !fallbackToFreeOnAIError {
+                let cleanedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let errResult = TranslationResult(
+                    sourceText: cleanedText,
+                    translatedText: "",
+                    dictionaryDefinitions: TranslationEngine.lookupSystemDictionary(cleanedText),
+                    engineName: OmniL10n.loc("AI 引擎"),
+                    sourceLanguage: (source ?? sourceLanguage).googleCode,
+                    targetLanguage: (target ?? targetLanguage).googleCode,
+                    latencyMs: 0,
+                    errorMessage: OmniL10n.loc("尚未检测到可用本机 Ollama 或云端 API Key")
+                )
+                if mySeq == translationSequence {
+                    latestResult = errResult
+                }
+                return errResult
+            }
+        }
+
+        var result = await TranslationEngine.translate(
             text: text,
             source: source ?? sourceLanguage,
             target: target ?? targetLanguage,
-            customAPI: customAPI.isConfigured ? customAPI : nil
+            customAPI: activeCustomAPI
         )
-        latestResult = result
+        if activeCustomAPI != nil, let err = result.errorMessage, !err.isEmpty, fallbackToFreeOnAIError {
+            result = await TranslationEngine.translate(
+                text: text,
+                source: source ?? sourceLanguage,
+                target: target ?? targetLanguage,
+                customAPI: nil
+            )
+        }
+        if mySeq == translationSequence {
+            latestResult = result
+        }
 
         if recordHistory && result.errorMessage == nil && !result.translatedText.isEmpty {
             history.removeAll { $0.sourceText == result.sourceText && $0.targetLanguage == result.targetLanguage }
@@ -533,7 +594,7 @@ final class TranslationService {
             DispatchQueue.global(qos: .userInitiated).async {
                 let request = VNRecognizeTextRequest()
                 request.recognitionLevel = .accurate
-                request.recognitionLanguages = ["zh-Hans", "en-US", "ja-JP"]
+                request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US", "ja-JP", "ko-KR"]
                 request.usesLanguageCorrection = true
 
                 let handler = VNImageRequestHandler(cgImage: image, options: [:])
@@ -601,6 +662,9 @@ final class TranslationService {
                 Task { @MainActor [weak self] in
                     guard let self, let start = self.dragStartPoint else { return }
                     self.dragStartPoint = nil
+                    if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier {
+                        return
+                    }
                     let end = NSEvent.mouseLocation
                     let dist = hypot(end.x - start.x, end.y - start.y)
                     guard dist > 16 else { return }

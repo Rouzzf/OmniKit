@@ -3,6 +3,8 @@ import CoreGraphics
 import Foundation
 import OmniKitCore
 
+signal(SIGPIPE, SIG_IGN)
+
 if CommandLine.arguments.contains("--smoke-test") {
     let isHeadlessCI = (ProcessInfo.processInfo.environment["CI"] != nil)
         || (CGSessionCopyCurrentDictionary() == nil)

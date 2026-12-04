@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 public enum AppLanguage: String, CaseIterable, Codable, Sendable, Identifiable {
     case system
@@ -40,6 +41,13 @@ public enum AppLanguage: String, CaseIterable, Codable, Sendable, Identifiable {
 
 private final class OmniCoreBundleAnchor: NSObject {}
 
+@Observable
+public final class OmniL10nObserver: @unchecked Sendable {
+    public static let shared = OmniL10nObserver()
+    public var revision: Int = 0
+    private init() {}
+}
+
 /// Multi-language localization engine (zh-Hans, zh-Hant, en, ja, ko, es) backed by `.lproj` string catalogs with zero external dependencies.
 public enum OmniL10n {
     private static let lock = NSLock()
@@ -53,6 +61,9 @@ public enum OmniL10n {
     }
 
     public static var activeLanguage: AppLanguage {
+        if Thread.isMainThread {
+            _ = OmniL10nObserver.shared.revision
+        }
         lock.lock()
         defer { lock.unlock() }
         return _activeLanguage
@@ -62,6 +73,13 @@ public enum OmniL10n {
         lock.lock()
         _activeLanguage = language
         lock.unlock()
+        if Thread.isMainThread {
+            OmniL10nObserver.shared.revision &+= 1
+        } else {
+            DispatchQueue.main.async {
+                OmniL10nObserver.shared.revision &+= 1
+            }
+        }
     }
 
     public static func resolvedLanguage(
@@ -219,6 +237,9 @@ public enum OmniL10n {
 
     /// Look up a Simplified-Chinese source phrase in all 6 languages (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`).
     public static func loc(_ zhSource: String, lang: AppLanguage? = nil) -> String {
+        if Thread.isMainThread {
+            _ = OmniL10nObserver.shared.revision
+        }
         let resolved = resolvedLanguage(for: lang ?? activeLanguage)
         if resolved == .zhHans {
             return zhSource
@@ -244,6 +265,9 @@ public enum OmniL10n {
 
     /// Bilingual helper that also consults `.lproj` catalogs for `zh-Hant`, `ja`, `ko`, and `es`.
     public static func tr(_ zh: String, _ en: String, lang: AppLanguage? = nil) -> String {
+        if Thread.isMainThread {
+            _ = OmniL10nObserver.shared.revision
+        }
         let resolved = resolvedLanguage(for: lang ?? activeLanguage)
         switch resolved {
         case .zhHans:

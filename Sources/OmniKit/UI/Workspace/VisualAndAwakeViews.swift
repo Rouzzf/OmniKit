@@ -107,11 +107,32 @@ struct ScreenshotHubView: View {
 
 struct ColorPickerView: View {
     @Bindable var appState: AppState
+    @State private var selectedRecordID: UUID? = nil
     @State private var showClearHistoryConfirm = false
+
+    private var activeRecord: PickedColorRecord? {
+        appState.colorPickerService.history.first(where: { $0.id == selectedRecordID }) ?? appState.colorPickerService.history.first
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if !appState.permissionManager.hasScreenRecording {
+                    OmniCard(padding: 12, highlightBorder: .orange.opacity(0.45)) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "eyedropper.halffull")
+                                .font(.title3)
+                                .foregroundStyle(.orange)
+                            Text(OmniL10n.loc("屏幕取色放大镜需要「屏幕录制」权限以读取桌面像素"))
+                                .font(.system(size: 12.5, weight: .medium))
+                            Spacer()
+                            OmniActionButton(title: OmniL10n.loc("前往授权"), systemImage: "shield", role: .primary, height: 26) {
+                                appState.permissionManager.request(.screenRecording)
+                            }
+                        }
+                    }
+                }
+
                 HStack {
                     OmniSegmentedControl(
                         options: ColorCopyFormat.allCases.map { ($0, $0.rawValue) },
@@ -140,7 +161,7 @@ struct ColorPickerView: View {
                         .padding(.vertical, 28)
                     }
                 } else {
-                    if let latest = appState.colorPickerService.history.first {
+                    if let latest = activeRecord {
                         OmniCard {
                             HStack(spacing: 16) {
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -152,7 +173,7 @@ struct ColorPickerView: View {
                                     )
 
                                 VStack(alignment: .leading, spacing: 8) {
-                                    Text(OmniL10n.locf("最新采样 %@", "\(latest.hexString)"))
+                                    Text(OmniL10n.locf("当前选中 %@", "\(latest.hexString)"))
                                         .font(.system(size: 16, weight: .semibold, design: .monospaced))
 
                                     FlowLayout(spacing: 8) {
@@ -192,17 +213,27 @@ struct ColorPickerView: View {
 
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 10)], spacing: 10) {
                         ForEach(appState.colorPickerService.history) { record in
-                            OmniCard(padding: 10) {
+                            let isSelected = activeRecord?.id == record.id
+                            OmniCard(padding: 10, highlightBorder: isSelected ? Color.accentColor : nil) {
                                 VStack(alignment: .leading, spacing: 8) {
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                                         .fill(Color(nsColor: record.nsColor))
                                         .frame(height: 54)
                                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
 
-                                    HStack {
+                                    HStack(spacing: 6) {
                                         Text(record.hexString)
                                             .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                                         Spacer()
+                                        Button {
+                                            appState.openStandaloneTool(.devColorLab, initialInput: record.hexString)
+                                        } label: {
+                                            Image(systemName: "swatchpalette")
+                                                .font(.system(size: 11.5))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help(OmniL10n.loc("打开色阶实验室"))
                                         Button {
                                             let val = appState.colorPickerService.formattedString(for: record, format: appState.colorPickerService.preferredFormat)
                                             appState.clipboardService.copyPlainText(val, toastMessage: OmniL10n.locf("已复制 %@", "\(val)"))
@@ -212,6 +243,10 @@ struct ColorPickerView: View {
                                         }
                                         .buttonStyle(.plain)
                                     }
+                                }
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    selectedRecordID = record.id
                                 }
                             }
                         }
@@ -313,6 +348,15 @@ struct KeepAwakeView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
+                        }
+
+                        if appState.metrics.hasBattery {
+                            Divider().opacity(0.4)
+                            Toggle(
+                                OmniL10n.loc("低电量保护：未插电且电量低于 20% 时自动关闭防休眠"),
+                                isOn: Bindable(appState.keepAwake).autoDisableOnLowBattery
+                            )
+                            .font(.system(size: 12.5))
                         }
                     }
                 }

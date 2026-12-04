@@ -118,6 +118,7 @@ enum PreviewSnapshotRenderer {
                 onExecute: { _ in },
                 onCopyValue: { _ in },
                 onOpenTool: { _ in },
+                onConfigureAI: {},
                 onRevealFile: { _ in },
                 onAddToDropShelf: { _ in },
                 onQueryOrScopeChanged: {},
@@ -184,7 +185,7 @@ enum PreviewSnapshotRenderer {
         )
 
         renderStandaloneWindow(
-            tool: .settings(1),
+            tool: .settings(2),
             initialInput: nil,
             appState: appState,
             size: NSSize(width: 860, height: 560),
@@ -428,7 +429,7 @@ enum PreviewSnapshotRenderer {
         )
 
         renderStandaloneWindow(
-            tool: .settings(3),
+            tool: .settings(4),
             initialInput: nil,
             appState: appState,
             size: NSSize(width: 880, height: 600),
@@ -505,13 +506,34 @@ enum PreviewSnapshotRenderer {
 
         appState.appLanguage = .zhHant
         renderStandaloneWindow(
-            tool: .settings(3),
+            tool: .settings(4),
             initialInput: nil,
             appState: appState,
             size: NSSize(width: 880, height: 600),
             appearance: .dark,
             pinned: false,
             to: outDir.appendingPathComponent("38_settings_zh_hant_dark.png")
+        )
+
+        appState.appLanguage = .zhHans
+        appState.aiService.activeMessages = []
+        renderStandaloneWindow(
+            tool: .aiAssistant,
+            initialInput: nil,
+            appState: appState,
+            size: NSSize(width: 980, height: 660),
+            appearance: .dark,
+            pinned: false,
+            to: outDir.appendingPathComponent("39_ai_setup_dark.png")
+        )
+        renderStandaloneWindow(
+            tool: .settings(1),
+            initialInput: nil,
+            appState: appState,
+            size: NSSize(width: 880, height: 600),
+            appearance: .dark,
+            pinned: false,
+            to: outDir.appendingPathComponent("40_settings_ai_dark.png")
         )
     }
 

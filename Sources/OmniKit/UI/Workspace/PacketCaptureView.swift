@@ -4,6 +4,8 @@ import SwiftUI
 
 struct PacketCaptureView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniOpenTool) private var omniOpenTool
+    @Environment(\.omniAskAI) private var omniAskAI
     let appState: AppState
 
     @State private var query = ""
@@ -116,7 +118,7 @@ struct PacketCaptureView: View {
 
             Divider().opacity(0.5)
 
-            HStack(spacing: 0) {
+            HSplitView {
                 if filteredExchanges.isEmpty {
                     OmniEmptyState(
                         icon: "dot.radiowaves.left.and.right",
@@ -130,7 +132,7 @@ struct PacketCaptureView: View {
                             capture.start()
                         }
                     }
-                    .frame(width: 380)
+                    .frame(minWidth: 280, maxHeight: .infinity)
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 3) {
@@ -146,21 +148,19 @@ struct PacketCaptureView: View {
                         }
                         .padding(10)
                     }
-                    .frame(width: 380)
+                    .frame(minWidth: 280, idealWidth: 360, maxHeight: .infinity)
                 }
-
-                Divider().opacity(0.5)
 
                 if let current = filteredExchanges.first(where: { $0.id == selectedID }) ?? filteredExchanges.first {
                     inspectorView(for: current)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     OmniEmptyState(
                         icon: "doc.text.magnifyingglass",
                         title: appState.t("未选中请求", "No Request Selected"),
                         subtitle: appState.t("在左侧列表选择一条记录查看 Headers、Query 参数、JSON 响应与 cURL", "Select an exchange on the left to inspect headers, query params, JSON body, and cURL")
                     )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -241,6 +241,7 @@ struct PacketCaptureView: View {
             selectedID = nil
         }
         .disabled(capture.exchanges.isEmpty)
+        .keyboardShortcut("k", modifiers: .command)
     }
 
     private var composerSheet: some View {
@@ -336,17 +337,44 @@ struct PacketCaptureView: View {
                         capture.replayExchange(ex)
                     }
                     OmniActionButton(title: OmniL10n.loc("编辑调试"), systemImage: "paperplane", role: .secondary, height: 26) {
-                        appState.openStandaloneTool(.apiClient, initialInput: ex.cURLCommand)
+                        omniOpenTool?(.apiClient, ex.cURLCommand)
                     }
                 }
 
-                if appState.isEnabled(.aiAssistant) {
+                Menu {
+                    if ex.isJSON && !ex.prettyResponseBody.isEmpty {
+                        Button(OmniL10n.loc("在 JSON 工具中格式化")) {
+                            omniOpenTool?(.devJSON, ex.prettyResponseBody)
+                        }
+                        Button(OmniL10n.loc("在 JSONPath 中过滤")) {
+                            omniOpenTool?(.devJSONPath, ex.prettyResponseBody)
+                        }
+                    }
+                    if ex.scheme == "https" {
+                        Button(OmniL10n.loc("检查目标 HTTPS 证书")) {
+                            omniOpenTool?(.devCertInspector, "\(ex.host):\(ex.port)")
+                        }
+                    }
+                } label: {
+                    Label(OmniL10n.loc("流转"), systemImage: "arrow.triangle.branch")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .padding(.horizontal, 8)
+                        .frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(OmniPalette.subtleSurface(colorScheme)))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+
+                if appState.isAIReady {
                     OmniActionButton(title: OmniL10n.loc("AI 解读"), systemImage: "sparkles", role: .secondary, height: 26) {
                         let statusStr = ex.statusCode.map { "\($0) \(ex.statusText ?? "")" } ?? "pending"
-                        let bodySnippet = String(ex.prettyResponseBody.prefix(2400))
-                        let prompt = "\(ex.method) \(ex.fullURL)\nStatus: \(statusStr)\n\n\(bodySnippet)"
-                        let isErr = (ex.statusCode ?? 200) >= 400
-                        appState.openAIAssistant(action: isErr ? .explainError : .ask, initialInput: prompt, autoRun: true)
+                        let reqHdrs = ex.requestHeaders.prefix(12).map { "\($0.name): \($0.value)" }.joined(separator: "\n")
+                        let reqBody = ex.prettyRequestBody.isEmpty ? "" : "\nRequest Body:\n\(String(ex.prettyRequestBody.prefix(800)))"
+                        let respHdrs = ex.responseHeaders.prefix(12).map { "\($0.name): \($0.value)" }.joined(separator: "\n")
+                        let bodySnippet = String(ex.prettyResponseBody.prefix(2000))
+                        let prompt = "\(ex.method) \(ex.fullURL)\nRequest Headers:\n\(reqHdrs)\(reqBody)\n\nStatus: \(statusStr)\nResponse Headers:\n\(respHdrs)\n\nResponse Body:\n\(bodySnippet)"
+                        let isErr = (ex.statusCode ?? 200) >= 400 || ex.errorMessage != nil
+                        omniAskAI?(isErr ? .explainError : .ask, prompt)
                     }
                 }
 

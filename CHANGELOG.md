@@ -5,6 +5,25 @@ All notable changes to **OmniKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-04
+
+### Added
+- **Unified AI Configuration Hub, 30s Guided Setup & Real Readiness (`isAIReady`)**:
+  - Added a dedicated **Settings -> AI Service** configuration center with live local Ollama / LM Studio discovery, macOS Keychain secret storage (`OmniKeychainStore`), streaming reasoning (`reasoning_content` / `reasoning`) & model list parsing, and strict real-readiness checks (`isAIReady`) instead of naive config checks.
+  - Added an interactive **30s Guided AI Setup** card directly inside unconfigured AI entrypoints (Cloud Key quick-presets for DeepSeek / OpenAI / OpenRouter + zero-key local Ollama / LM Studio onboarding) plus Popover readiness pill (`AI` dot indicator), Command Palette setup guidance, and bidirectional Translator backend unification (`freeEngines` / `unifiedOmniAI` with automatic fallback toggle).
+- **Deep Contextual AI Synergy Across Tools (Strictly Gated on AI Readiness)**:
+  - **Command Palette (`⌥Space`) & Capture**: Instant `?` / `ai` inline answers + `⌘O` handoff, Vision/OCR direct analysis & translation, Clipboard `.stackTrace` debugging & `⌘I` image AI inspection.
+  - **Workspace & Productivity**: Mini Calendar Daily Brief & Meeting Prep, Scratchpad AI actions (`Summarize`, `Extract Todos - [ ]`, `Polish`, `Structure Markdown`), Code Snippets `AI Generate` / `AI Explain`, and Batch Rename natural-language rule generation (`BatchRenameEngine.decodeAIRuleJSON`).
+  - **System, Files & DevOps**: System Monitor `AI System Checkup`, System Cleaner & App Uninstaller `AI Cleanup Plan` / orphan analysis, Disk Lens file safety audit, PDF Tools page summary, USB Topology diagnostics, Hosts conflict review, Traffic/Services/Tunnel log diagnostics, API Client / Packet Capture inspection, and DevTools JSON Fix/Explain, JWT Security Audit, and X.509 Cert Diagnostics.
+- **Cross-Tool Handoff Bus (`ToolHandoffBus`) & Production Ergonomics**:
+  - Unified tool-to-tool handoffs connecting Disk Lens, Drop Shelf, PDF Tools, Batch Rename, LAN Share, Image Optimizer, Process Inspector (`PPID` navigation + `.appUninstaller` + `.trafficMonitor`), API Client / Packet Capture -> JSON / JSONPath / JWT / Cert, Clipboard URL/Calc/Timezone jumps, and Hosts / Local Services -> Port Manager / API Client.
+  - Interactive Markdown checklist toggling & `⌘E` inline evaluation in Scratchpad, `30s` live meeting countdowns in Mini Calendar, and `<20%` low-battery auto-pause in Keep Awake.
+
+### Fixed & Hardened
+- Moved Batch Rename, PDF Tools, App Uninstaller app discovery, and Network diagnostics off the main thread with cancellation/generation tokens (`scanGeneration`) and in-flight mutation locks.
+- Added safe confirmation alerts before destructive System Cleaner `.caution`/`.irreversible` cleanups (with one-click `Safe Only` preset & `$subItem` bindings), Batch Rename execution (preserving conflict/failed items & accurate undo journals), App Uninstaller self-bundle guard & running-app quit flow, and critical/`root` process kill + `SIGKILL` warnings.
+- Upgraded `OmniTheme` Light/Dark WCAG contrast tokens, reserved `sparkles` strictly for AI features, refreshed Translator & System Monitor compact layouts for all 6 languages (`2,697` verified `.lproj` keys, `0` unwrapped UI strings), and updated GitHub CI/Release runners to `macos-14`.
+
 ## [1.3.0] - 2026-12-04
 
 ### Added

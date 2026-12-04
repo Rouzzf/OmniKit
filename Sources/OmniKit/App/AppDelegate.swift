@@ -125,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.onboardingWindowController?.syncAppearance(mode)
         }
         appState.onLanguageChanged = { [weak self] _ in
+            self?.setupMainMenu()
             self?.standaloneToolManager?.syncLanguage()
             self?.workspaceWindow?.title = "OmniKit — \(OmniL10n.loc("全部工具中心"))"
         }
@@ -147,6 +148,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        appState?.aiService.commitAPIKeyNow()
+        appState?.scratchpadStore.flushImmediately()
         appState?.focusTimerService.pause()
         appState?.lanShareService.stop()
         appState?.screenRecorderService.shutdown()
@@ -197,7 +200,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.isMovableByWindowBackground = true
         window.hidesOnDeactivate = false
         window.minSize = NSSize(width: 760, height: 520)
-        window.center()
+        window.setFrameAutosaveName("OmniKit.Hub.v1")
+        if !window.setFrameUsingName("OmniKit.Hub.v1") {
+            window.center()
+        }
         window.contentViewController = hostingController
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -227,6 +233,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 return event
             }
             if event.keyCode == 53 && win.attachedSheet == nil {
+                if let textView = win.firstResponder as? NSTextView, textView.hasMarkedText() {
+                    return event
+                }
                 win.orderOut(nil)
                 return nil
             }

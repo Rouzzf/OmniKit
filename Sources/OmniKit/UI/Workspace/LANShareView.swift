@@ -7,6 +7,12 @@ struct LANShareView: View {
     let appState: AppState
 
     @State private var portText = "18900"
+    @State private var isDropTargeted = false
+
+    private var parsedValidPort: UInt16? {
+        guard let p = UInt16(portText.trimmingCharacters(in: .whitespacesAndNewlines)), p >= 1024 else { return nil }
+        return p
+    }
 
     private var share: LANShareService { appState.lanShareService }
 
@@ -21,11 +27,12 @@ struct LANShareView: View {
                     systemImage: share.isRunning ? "stop.circle.fill" : "antenna.radiowaves.left.and.right",
                     role: share.isRunning ? .destructive : .primary
                 ) {
-                    if !share.isRunning, let p = UInt16(portText), p >= 1024 {
+                    if !share.isRunning, let p = parsedValidPort {
                         share.port = p
                     }
                     share.toggle()
                 }
+                .disabled(!share.isRunning && parsedValidPort == nil)
 
                 HStack(spacing: 5) {
                     Text(appState.t("端口", "Port"))
@@ -36,6 +43,11 @@ struct LANShareView: View {
                         .font(.system(size: 12, design: .monospaced))
                         .frame(width: 68)
                         .disabled(share.isRunning)
+                    if parsedValidPort == nil && !share.isRunning {
+                        Text("1024–65535")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.red)
+                    }
                 }
 
                 Toggle(appState.t("允许手机传回 Mac", "Allow Mobile Upload"), isOn: $bindableShare.allowUpload)
@@ -89,12 +101,18 @@ struct LANShareView: View {
                             }
 
                             if let qr = generateQRCode(share.shareURL) {
-                                Image(nsImage: qr)
-                                    .interpolation(.none)
-                                    .resizable()
-                                    .frame(width: 170, height: 170)
-                                    .padding(10)
-                                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+                                ZStack {
+                                    Image(nsImage: qr)
+                                        .interpolation(.none)
+                                        .resizable()
+                                        .frame(width: 170, height: 170)
+                                        .padding(10)
+                                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+                                        .opacity(share.isRunning ? 1.0 : 0.35)
+                                    if !share.isRunning {
+                                        OmniBadge(text: OmniL10n.loc("点击左上角开启后扫码"), color: .orange)
+                                    }
+                                }
                             }
 
                             Text(share.shareURL)
@@ -169,7 +187,14 @@ struct LANShareView: View {
                             }
                         }
                     }
-                    .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(
+                                isDropTargeted ? Color.accentColor : Color.clear,
+                                style: StrokeStyle(lineWidth: 2, dash: [6, 4])
+                            )
+                    )
+                    .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
                         for provider in providers {
                             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                                 guard let url else { return }
@@ -196,7 +221,7 @@ struct LANShareView: View {
                                     VStack(spacing: 6) {
                                         ForEach(share.receivedLogs) { log in
                                             HStack(spacing: 8) {
-                                                OmniBadge(text: OmniL10n.loc(log.kind), color: log.isIncoming ? .green : .blue)
+                                                OmniBadge(text: log.localizedKind, color: log.isIncoming ? .green : .blue)
                                                 Text(log.summary)
                                                     .font(.system(size: 12))
                                                     .lineLimit(1)

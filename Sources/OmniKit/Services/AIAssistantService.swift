@@ -8,31 +8,33 @@ import OmniKitCore
 final class AIAssistantService {
     var config: AIAssistantConfig {
         didSet {
-            if config.provider == oldValue.provider && config.apiKey != oldValue.apiKey {
-                OmniKeychainStore.save(secret: config.apiKey, forAccount: Self.keychainAccount(for: config.provider))
-            }
-            var sanitized = config
-            sanitized.apiKey = ""
-            if let data = try? JSONEncoder().encode(sanitized) {
-                UserDefaults.standard.set(data, forKey: Keys.config)
-            }
+            saveCurrentProfileAndConfig(oldValue: oldValue)
+            recomputeReadiness()
         }
     }
+
+    private(set) var readiness: AIReadinessState = .unconfigured
+    var isEffectivelyReady: Bool { readiness.isReady }
 
     var selectedAction: AIQuickActionKind = .ask
     var draftInput: String = ""
     var activeMessages: [AIConversationMessage] = []
     var currentOutput: String = ""
+    var currentReasoning: String = ""
     var errorMessage: String? = nil
+    var requestExpandSetup: Bool = false
     private(set) var isRunning: Bool = false
     private(set) var detectedOllamaModels: [String] = []
     private(set) var isProbingOllama: Bool = false
     var connectionTestStatus: String? = nil
     var isTestingConnection: Bool = false
+    var lastRunLatencyMs: Int? = nil
 
     // Multimodal attachment (JPEG base64, stored only in memory for current turn)
     var pendingImageBase64: String? = nil
     var pendingImagePreview: NSImage? = nil
+    @ObservationIgnored private var lastTurnImageBase64: String? = nil
+    @ObservationIgnored private var lastTurnImagePreview: NSImage? = nil
 
     // History & Templates
     private(set) var history: [AISessionRecord] = []
@@ -49,14 +51,29 @@ final class AIAssistantService {
     @ObservationIgnored private let templatesURL: URL
     @ObservationIgnored private var activeTask: Task<Void, Never>?
     @ObservationIgnored private var inlineTask: Task<Void, Never>?
+    @ObservationIgnored private var activeRunID: Int = 0
+    @ObservationIgnored private var inlineRunID: Int = 0
+    @ObservationIgnored private var keychainDebounceTask: Task<Void, Never>?
+    @ObservationIgnored private var providerProfiles: [String: AIProviderProfile] = [:]
+    @ObservationIgnored private var localServerVerified: Set<AIProviderPreset> = []
+    @ObservationIgnored private var localServerLastError: [AIProviderPreset: String] = [:]
 
     private enum Keys {
         static let config = "omnikit.ai.config"
+        static let profiles = "omnikit.ai.providerProfiles"
         static let legacyKeychainAccount = "omnikit.ai.apiKey"
     }
 
     private static func keychainAccount(for provider: AIProviderPreset) -> String {
         "omnikit.ai.apiKey.\(provider.rawValue)"
+    }
+
+    private static var shouldSkipNetworkStartupProbe: Bool {
+        if NSClassFromString("XCTestCase") != nil { return true }
+        let env = ProcessInfo.processInfo.environment
+        if env["CI"] == "true" || env["XCTestConfigurationFilePath"] != nil { return true }
+        let args = ProcessInfo.processInfo.arguments
+        return args.contains("--smoke-test") || args.contains("--render-previews")
     }
 
     init(storageDirectory: URL) {
@@ -91,20 +108,138 @@ final class AIAssistantService {
             loadedConfig.apiKey = legacyKeychainSecret
         }
 
+        if let pData = UserDefaults.standard.data(forKey: Keys.profiles),
+           let decodedProfiles = try? JSONDecoder().decode([String: AIProviderProfile].self, from: pData) {
+            self.providerProfiles = decodedProfiles
+        }
+
         self.config = loadedConfig
         loadHistory()
         loadTemplates()
+        recomputeReadiness()
+
+        if !Self.shouldSkipNetworkStartupProbe && !loadedConfig.provider.requiresAPIKey {
+            Task { @MainActor [weak self] in
+                _ = await self?.detectLocalModels(silent: true)
+            }
+        }
+    }
+
+    private func saveCurrentProfileAndConfig(oldValue: AIAssistantConfig) {
+        if config.provider == oldValue.provider && config.baseURL != oldValue.baseURL {
+            localServerVerified.remove(config.provider)
+            localServerLastError.removeValue(forKey: config.provider)
+        }
+        if config.provider == oldValue.provider && config.apiKey != oldValue.apiKey {
+            let acct = Self.keychainAccount(for: config.provider)
+            let secret = config.apiKey
+            keychainDebounceTask?.cancel()
+            keychainDebounceTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
+                OmniKeychainStore.save(secret: secret, forAccount: acct)
+            }
+        }
+        providerProfiles[config.provider.rawValue] = AIProviderProfile(
+            baseURL: config.baseURL,
+            model: config.model,
+            temperature: config.temperature
+        )
+        if let pData = try? JSONEncoder().encode(providerProfiles) {
+            UserDefaults.standard.set(pData, forKey: Keys.profiles)
+        }
+        var sanitized = config
+        sanitized.apiKey = ""
+        if let data = try? JSONEncoder().encode(sanitized) {
+            UserDefaults.standard.set(data, forKey: Keys.config)
+        }
+    }
+
+    func commitAPIKeyNow() {
+        keychainDebounceTask?.cancel()
+        keychainDebounceTask = nil
+        if config.provider.requiresAPIKey {
+            OmniKeychainStore.save(secret: config.apiKey, forAccount: Self.keychainAccount(for: config.provider))
+        }
+        recomputeReadiness()
+    }
+
+    func recomputeReadiness() {
+        let prov = config.provider
+        let cleanBase = config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanModel = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanKey = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !cleanBase.isEmpty, !cleanModel.isEmpty else {
+            readiness = .unconfigured
+            return
+        }
+
+        if config.effectivelyRequiresAPIKey {
+            if cleanKey.isEmpty {
+                readiness = .missingAPIKey(prov)
+            } else {
+                readiness = .ready(provider: prov, model: cleanModel)
+            }
+            return
+        }
+
+        if isProbingOllama {
+            readiness = .probing
+            return
+        }
+        if localServerVerified.contains(prov) {
+            readiness = .ready(provider: prov, model: cleanModel)
+        } else if let offlineMsg = localServerLastError[prov] {
+            readiness = .localOffline(prov, offlineMsg)
+        } else {
+            readiness = .unconfigured
+        }
     }
 
     func applyProviderPreset(_ preset: AIProviderPreset) {
+        commitAPIKeyNow()
         var next = config
         next.provider = preset
-        next.baseURL = preset.defaultBaseURL
-        next.model = preset.defaultModel
+        if let savedProfile = providerProfiles[preset.rawValue] {
+            next.baseURL = savedProfile.baseURL.isEmpty ? preset.defaultBaseURL : savedProfile.baseURL
+            next.model = savedProfile.model.isEmpty ? preset.defaultModel : savedProfile.model
+            next.temperature = savedProfile.temperature
+        } else {
+            next.baseURL = preset.defaultBaseURL
+            next.model = preset.defaultModel
+        }
         next.apiKey = preset.requiresAPIKey ? (OmniKeychainStore.load(forAccount: Self.keychainAccount(for: preset)) ?? "") : ""
         config = next
         errorMessage = nil
         connectionTestStatus = nil
+        if !preset.requiresAPIKey && !Self.shouldSkipNetworkStartupProbe {
+            Task { @MainActor [weak self] in
+                _ = await self?.detectLocalModels(silent: true)
+            }
+        }
+    }
+
+    func applyBackupConfig(
+        provider: AIProviderPreset,
+        baseURL: String?,
+        model: String?,
+        temperature: Double?,
+        customSystemPrompt: String?
+    ) {
+        var next = config
+        next.provider = provider
+        if let baseURL, !baseURL.isEmpty { next.baseURL = baseURL }
+        if let model, !model.isEmpty { next.model = model }
+        if let temperature { next.temperature = temperature }
+        if let customSystemPrompt { next.customSystemPrompt = customSystemPrompt }
+        next.apiKey = provider.requiresAPIKey ? (OmniKeychainStore.load(forAccount: Self.keychainAccount(for: provider)) ?? "") : ""
+        config = next
+        if !config.effectivelyRequiresAPIKey && !Self.shouldSkipNetworkStartupProbe {
+            Task { @MainActor [weak self] in
+                _ = await self?.detectLocalModels(silent: true)
+            }
+        }
     }
 
     func syncFromTranslatorConfig(_ customAPI: CustomTranslateAPIConfig) {
@@ -131,6 +266,11 @@ final class AIAssistantService {
         if !model.isEmpty { next.model = model }
         config = next
         connectionTestStatus = nil
+        if !config.effectivelyRequiresAPIKey && !Self.shouldSkipNetworkStartupProbe {
+            Task { @MainActor [weak self] in
+                _ = await self?.detectLocalModels(silent: true)
+            }
+        }
     }
 
     func buildTranslatorConfig() -> CustomTranslateAPIConfig {
@@ -180,30 +320,62 @@ final class AIAssistantService {
         pendingImagePreview = nil
     }
 
-    func detectLocalOllamaModels() async -> [String] {
-        guard !isProbingOllama else { return detectedOllamaModels }
-        let targetBase = config.provider == .ollama ? config.baseURL : AIProviderPreset.ollama.defaultBaseURL
-        guard let tagsURL = AIAssistantEngine.ollamaTagsURL(from: targetBase) else {
-            return detectedOllamaModels
-        }
-        isProbingOllama = true
-        defer { isProbingOllama = false }
+    func detectLocalOllamaModels(silent: Bool = false) async -> [String] {
+        await detectLocalModels(silent: silent)
+    }
 
-        var req = URLRequest(url: tagsURL, timeoutInterval: 2.5)
+    func detectLocalModels(silent: Bool = false) async -> [String] {
+        guard !isProbingOllama else { return detectedOllamaModels }
+        let prov = config.provider
+        let targetProvider: AIProviderPreset = config.effectivelyRequiresAPIKey ? .ollama : prov
+        let targetBase = config.effectivelyRequiresAPIKey ? AIProviderPreset.ollama.defaultBaseURL : config.baseURL
+
+        let probeURL: URL?
+        if targetProvider == .ollama {
+            probeURL = AIAssistantEngine.ollamaTagsURL(from: targetBase)
+        } else {
+            let trimmed = targetBase.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            probeURL = URL(string: "\(trimmed)/models")
+        }
+        guard let probeURL else { return detectedOllamaModels }
+
+        isProbingOllama = true
+        recomputeReadiness()
+        defer {
+            isProbingOllama = false
+            recomputeReadiness()
+        }
+
+        var req = URLRequest(url: probeURL, timeoutInterval: 1.8)
         req.httpMethod = "GET"
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                connectionTestStatus = "HTTP \(http.statusCode)"
+                let err = "HTTP \(http.statusCode)"
+                localServerVerified.remove(targetProvider)
+                localServerLastError[targetProvider] = err
+                if !silent { connectionTestStatus = err }
                 return []
             }
-            let names = AIAssistantEngine.parseOllamaModelNames(from: data)
+            let names: [String]
+            if targetProvider == .ollama {
+                names = AIAssistantEngine.parseOllamaModelNames(from: data)
+            } else {
+                names = AIAssistantEngine.parseOpenAICompatibleModelNames(from: data)
+            }
             detectedOllamaModels = names
             if names.isEmpty {
-                connectionTestStatus = OmniL10n.loc("本机 Ollama 已连接，但尚未下载模型")
+                let msg = OmniL10n.loc("本机服务已连接，但尚未检测到可用模型")
+                localServerVerified.remove(targetProvider)
+                localServerLastError[targetProvider] = msg
+                if !silent { connectionTestStatus = msg }
             } else {
-                connectionTestStatus = OmniL10n.locf("已发现 %@ 个本机 Ollama 模型", "\(names.count)")
-                if config.provider == .ollama && !names.contains(config.model) {
+                localServerVerified.insert(targetProvider)
+                localServerLastError.removeValue(forKey: targetProvider)
+                if !silent {
+                    connectionTestStatus = OmniL10n.locf("已发现 %@ 个本机可用模型", "\(names.count)")
+                }
+                if config.provider == targetProvider && !names.contains(config.model) {
                     var next = config
                     next.model = names[0]
                     config = next
@@ -211,16 +383,26 @@ final class AIAssistantService {
             }
             return names
         } catch {
-            connectionTestStatus = OmniL10n.loc("未检测到运行中的本机 Ollama (127.0.0.1:11434)")
+            let msg = targetProvider == .ollama
+                ? OmniL10n.loc("未检测到运行中的本机 Ollama (127.0.0.1:11434)")
+                : OmniL10n.loc("未检测到运行中的本机 LM Studio (127.0.0.1:1234)")
+            localServerVerified.remove(targetProvider)
+            localServerLastError[targetProvider] = msg
+            if !silent { connectionTestStatus = msg }
             return []
         }
     }
 
-    func testConnection(lang: AppLanguage) async {
-        guard !isTestingConnection else { return }
+    @discardableResult
+    func testConnection(lang: AppLanguage) async -> Bool {
+        guard !isTestingConnection else { return false }
+        commitAPIKeyNow()
         isTestingConnection = true
         connectionTestStatus = nil
-        defer { isTestingConnection = false }
+        defer {
+            isTestingConnection = false
+            recomputeReadiness()
+        }
 
         let req: URLRequest
         do {
@@ -233,7 +415,7 @@ final class AIAssistantService {
             )
         } catch {
             connectionTestStatus = error.localizedDescription
-            return
+            return false
         }
 
         let start = Date()
@@ -241,14 +423,42 @@ final class AIAssistantService {
             let (data, response) = try await URLSession.shared.data(for: req)
             let ms = Int(Date().timeIntervalSince(start) * 1000)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                connectionTestStatus = AIAssistantEngine.extractErrorMessage(from: data, statusCode: http.statusCode)
-                return
+                let msg = AIAssistantEngine.extractErrorMessage(from: data, statusCode: http.statusCode)
+                connectionTestStatus = msg
+                if !config.effectivelyRequiresAPIKey {
+                    localServerVerified.remove(config.provider)
+                    localServerLastError[config.provider] = msg
+                }
+                return false
             }
             _ = try AIAssistantEngine.parseChatCompletionResponse(from: data)
+            if !config.effectivelyRequiresAPIKey {
+                localServerVerified.insert(config.provider)
+                localServerLastError.removeValue(forKey: config.provider)
+            }
             connectionTestStatus = OmniL10n.locf("连接成功 · %@ ms", "\(ms)")
+            return true
         } catch {
             connectionTestStatus = error.localizedDescription
+            if !config.effectivelyRequiresAPIKey {
+                localServerVerified.remove(config.provider)
+                localServerLastError[config.provider] = error.localizedDescription
+            }
+            return false
         }
+    }
+
+    func archiveCurrentConversationIfNeeded() {
+        let userFirst = activeMessages.first(where: { $0.role == "user" })?.content ?? ""
+        let lastOut = activeMessages.last(where: { $0.role == "assistant" && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?.content ?? ""
+        if !userFirst.isEmpty && !lastOut.isEmpty {
+            saveOrUpdateHistory(action: selectedAction, firstInput: userFirst, latestOutput: lastOut)
+        }
+        activeHistoryRecordID = nil
+        activeMessages.removeAll()
+        currentOutput = ""
+        currentReasoning = ""
+        errorMessage = nil
     }
 
     func startNewConversation() {
@@ -257,27 +467,31 @@ final class AIAssistantService {
         activeMessages.removeAll()
         draftInput = ""
         currentOutput = ""
+        currentReasoning = ""
         errorMessage = nil
         clearPendingImage()
     }
 
     func cancelCurrentRun() {
+        activeRunID &+= 1
         activeTask?.cancel()
         activeTask = nil
         isRunning = false
     }
 
     func startRun(action: AIQuickActionKind? = nil, input: String? = nil, lang: AppLanguage, resetThread: Bool = false) {
+        commitAPIKeyNow()
+        cancelCurrentRun()
         if resetThread {
             activeMessages.removeAll()
             activeHistoryRecordID = nil
         }
         if let action { selectedAction = action }
         if let input { draftInput = input }
-        activeTask?.cancel()
+        let runID = activeRunID
         activeTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.run(action: self.selectedAction, input: self.draftInput, lang: lang)
+            await self.run(action: self.selectedAction, input: self.draftInput, lang: lang, runID: runID)
         }
     }
 
@@ -287,34 +501,85 @@ final class AIAssistantService {
             activeMessages.removeLast()
         }
         guard let lastUser = activeMessages.last(where: { $0.role == "user" }) else { return }
-        activeTask?.cancel()
+        cancelCurrentRun()
+        let runID = activeRunID
+        let fallbackImg = lastUser.hasImageAttachment ? lastTurnImageBase64 : nil
         activeTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.streamConversation(action: self.selectedAction, appendUserText: nil, fallbackTitleInput: lastUser.content, lang: lang)
+            await self.streamConversation(
+                action: self.selectedAction,
+                appendUserText: nil,
+                explicitImageBase64: fallbackImg,
+                fallbackTitleInput: lastUser.content,
+                lang: lang,
+                runID: runID
+            )
         }
     }
 
-    func run(action: AIQuickActionKind, input: String, lang: AppLanguage) async {
+    func run(action: AIQuickActionKind, input: String, lang: AppLanguage, runID: Int? = nil) async {
         selectedAction = action
         let trimmedInput = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedInput.isEmpty || pendingImageBase64 != nil else {
             errorMessage = AIAssistantError.emptyInput.localizedDescription
             return
         }
-        await streamConversation(action: action, appendUserText: trimmedInput, fallbackTitleInput: trimmedInput, lang: lang)
+        let targetRunID: Int
+        if let runID {
+            targetRunID = runID
+        } else {
+            activeRunID &+= 1
+            targetRunID = activeRunID
+        }
+        await streamConversation(
+            action: action,
+            appendUserText: trimmedInput,
+            explicitImageBase64: nil,
+            fallbackTitleInput: trimmedInput,
+            lang: lang,
+            runID: targetRunID
+        )
+    }
+
+    func runStructuredPrompt(
+        systemPrompt: String,
+        userPrompt: String,
+        temperature: Double = 0.1
+    ) async throws -> String {
+        commitAPIKeyNow()
+        var customConfig = config
+        customConfig.temperature = temperature
+        customConfig.customSystemPrompt = systemPrompt
+        let req = try AIAssistantEngine.buildChatCompletionsRequest(
+            config: customConfig,
+            action: .ask,
+            input: userPrompt,
+            lang: .en,
+            stream: false
+        )
+        let (data, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw AIAssistantError.serverError(AIAssistantEngine.extractErrorMessage(from: data, statusCode: http.statusCode))
+        }
+        return try AIAssistantEngine.parseChatCompletionResponse(from: data)
     }
 
     private func streamConversation(
         action: AIQuickActionKind,
         appendUserText: String?,
+        explicitImageBase64: String? = nil,
         fallbackTitleInput: String,
-        lang: AppLanguage
+        lang: AppLanguage,
+        runID: Int
     ) async {
         errorMessage = nil
         currentOutput = ""
+        currentReasoning = ""
+        lastRunLatencyMs = nil
+        let startTime = Date()
 
         var snapshotMessages = activeMessages
-        let attachedImage = pendingImageBase64
+        let attachedImage = explicitImageBase64 ?? pendingImageBase64
         if let appendUserText {
             let userMsg = AIConversationMessage(
                 role: "user",
@@ -339,6 +604,16 @@ final class AIAssistantService {
             return
         }
 
+        let savedDraftBackup = draftInput
+        let savedImgB64 = pendingImageBase64
+        let savedImgPreview = pendingImagePreview
+        if let attachedImage {
+            lastTurnImageBase64 = attachedImage
+            if let savedImgPreview {
+                lastTurnImagePreview = savedImgPreview
+            }
+        }
+
         if appendUserText != nil {
             activeMessages = snapshotMessages
             draftInput = ""
@@ -350,7 +625,11 @@ final class AIAssistantService {
         let assistantID = assistantPlaceholder.id
 
         isRunning = true
-        defer { isRunning = false }
+        defer {
+            if self.activeRunID == runID {
+                self.isRunning = false
+            }
+        }
 
         do {
             let (bytes, response) = try await URLSession.shared.bytes(for: request)
@@ -361,24 +640,54 @@ final class AIAssistantService {
                     if rawData.count > 16_384 { break }
                 }
                 removeMessageIfEmpty(id: assistantID)
+                if appendUserText != nil && savedDraftBackup.isEmpty == false {
+                    draftInput = savedDraftBackup
+                }
+                if pendingImageBase64 == nil, let savedImgB64, let savedImgPreview {
+                    pendingImageBase64 = savedImgB64
+                    pendingImagePreview = savedImgPreview
+                }
                 errorMessage = AIAssistantEngine.extractErrorMessage(from: rawData, statusCode: http.statusCode)
                 return
             }
 
             var accumulated = ""
+            var accumulatedReasoning = ""
             var nonStreamBuffer: [String] = []
+            var lastUIUpdate = ContinuousClock.now
             for try await line in bytes.lines {
-                if Task.isCancelled { break }
-                let parsed = AIAssistantEngine.parseSSEDelta(fromLine: line)
-                if let delta = parsed.delta {
+                if Task.isCancelled || self.activeRunID != runID { break }
+                let chunk = AIAssistantEngine.parseSSEChunk(fromLine: line)
+                if let rDelta = chunk.reasoning {
+                    accumulatedReasoning += rDelta
+                    let now = ContinuousClock.now
+                    if now - lastUIUpdate >= .milliseconds(35) {
+                        currentReasoning = accumulatedReasoning
+                        lastUIUpdate = now
+                    }
+                }
+                if let delta = chunk.content {
                     accumulated += delta
-                    currentOutput = accumulated
-                    updateMessageContent(id: assistantID, content: accumulated)
-                } else if parsed.finished {
+                    let now = ContinuousClock.now
+                    if now - lastUIUpdate >= .milliseconds(35) {
+                        currentOutput = accumulated
+                        currentReasoning = accumulatedReasoning
+                        updateMessageContent(id: assistantID, content: accumulated)
+                        lastUIUpdate = now
+                    }
+                } else if chunk.finished {
                     break
                 } else if !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !line.hasPrefix("data:") {
                     nonStreamBuffer.append(line)
                 }
+            }
+
+            if accumulatedReasoning != currentReasoning {
+                currentReasoning = accumulatedReasoning
+            }
+            if accumulated != currentOutput {
+                currentOutput = accumulated
+                updateMessageContent(id: assistantID, content: accumulated)
             }
 
             if accumulated.isEmpty && !nonStreamBuffer.isEmpty {
@@ -393,6 +702,12 @@ final class AIAssistantService {
 
             let trimmedOut = currentOutput.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmedOut.isEmpty {
+                if !config.provider.requiresAPIKey {
+                    localServerVerified.insert(config.provider)
+                    localServerLastError.removeValue(forKey: config.provider)
+                    recomputeReadiness()
+                }
+                lastRunLatencyMs = max(1, Int(Date().timeIntervalSince(startTime) * 1000))
                 updateMessageContent(id: assistantID, content: trimmedOut)
                 saveOrUpdateHistory(
                     action: action,
@@ -401,14 +716,26 @@ final class AIAssistantService {
                 )
             } else {
                 removeMessageIfEmpty(id: assistantID)
-                if !Task.isCancelled && errorMessage == nil {
+                if !Task.isCancelled && self.activeRunID == runID && errorMessage == nil {
                     errorMessage = OmniL10n.loc("AI 未返回有效文本", lang: lang)
                 }
             }
         } catch {
             removeMessageIfEmpty(id: assistantID)
-            if !Task.isCancelled {
+            if appendUserText != nil && !savedDraftBackup.isEmpty {
+                draftInput = savedDraftBackup
+            }
+            if pendingImageBase64 == nil, let savedImgB64, let savedImgPreview {
+                pendingImageBase64 = savedImgB64
+                pendingImagePreview = savedImgPreview
+            }
+            if !Task.isCancelled && self.activeRunID == runID {
                 errorMessage = error.localizedDescription
+                if !config.provider.requiresAPIKey {
+                    localServerVerified.remove(config.provider)
+                    localServerLastError[config.provider] = error.localizedDescription
+                    recomputeReadiness()
+                }
             }
         }
     }
@@ -438,10 +765,16 @@ final class AIAssistantService {
             return
         }
 
+        inlineRunID &+= 1
+        let myRunID = inlineRunID
         inlineIsRunning = true
         inlineTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.inlineIsRunning = false }
+            defer {
+                if self.inlineRunID == myRunID {
+                    self.inlineIsRunning = false
+                }
+            }
             do {
                 let (bytes, response) = try await URLSession.shared.bytes(for: request)
                 if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
@@ -492,6 +825,7 @@ final class AIAssistantService {
         let prompt = inlinePrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let answer = inlineOutput.trimmingCharacters(in: .whitespacesAndNewlines)
         cancelInlinePaletteQuery()
+        archiveCurrentConversationIfNeeded()
         selectedAction = .ask
         errorMessage = inlineError
         activeHistoryRecordID = nil

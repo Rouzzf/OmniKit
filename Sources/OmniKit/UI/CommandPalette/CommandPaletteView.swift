@@ -7,6 +7,7 @@ struct CommandPaletteView: View {
     let onExecute: (CommandAction) -> Void
     let onCopyValue: (String) -> Void
     let onOpenTool: (CommandAction) -> Void
+    let onConfigureAI: () -> Void
     let onRevealFile: (String) -> Void
     let onAddToDropShelf: (String) -> Void
     let onQueryOrScopeChanged: () -> Void
@@ -26,7 +27,7 @@ struct CommandPaletteView: View {
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.secondary)
 
-                TextField(OmniL10n.tr("搜索应用、本地文件 (~ /)、工具/拼音、:端口、算式…", "Search apps, files (~ /), tools, :port, math…", lang: state.appLanguage), text: $state.query)
+                TextField(OmniL10n.tr("搜索应用、文件 (~ /)、工具、:端口、算式或 ? 问 AI…", "Search apps, files (~ /), tools, :port, math or ? AI…", lang: state.appLanguage), text: $state.query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 16))
                     .focused($searchFocused)
@@ -97,7 +98,7 @@ struct CommandPaletteView: View {
 
                     Spacer()
 
-                    Text(OmniL10n.tr("Tab 切换范围 · ~ / 直达路径 · f 文件", "Tab scope · ~ / path · f files", lang: state.appLanguage))
+                    Text(OmniL10n.tr("Tab 范围 · ? 问 AI · ~ / 路径 · f 文件", "Tab scope · ? AI · ~ / path · f files", lang: state.appLanguage))
                         .font(.system(size: 10.5))
                         .foregroundStyle(.tertiary)
                 }
@@ -109,7 +110,7 @@ struct CommandPaletteView: View {
             if state.query.isEmpty && (state.scope == .all || state.scope == .tools),
                let clipPreview = state.clipboardPreviewText, !state.clipboardMatches.isEmpty {
                 HStack(spacing: 8) {
-                    Image(systemName: "sparkles")
+                    Image(systemName: "bolt.fill")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.orange)
                     Text(OmniL10n.loc("自动匹配剪贴板："))
@@ -123,6 +124,7 @@ struct CommandPaletteView: View {
                     Button {
                         state.clipboardMatches.removeAll()
                         state.clipboardPreviewText = nil
+                        state.selectedIndex = 0
                         onSelectionChanged()
                     } label: {
                         Image(systemName: "xmark")
@@ -257,7 +259,11 @@ struct CommandPaletteView: View {
                     if action.previewLanguage == "ai_inline" {
                         let promptText = action.previewContent ?? ""
                         let hasCurrentAnswer = (aiService.inlinePrompt == promptText) && !aiService.inlineOutput.isEmpty
-                        if hasCurrentAnswer && !aiService.inlineIsRunning {
+                        if !aiService.isEffectivelyReady {
+                            OmniActionButton(title: OmniL10n.loc("去配置 AI ↩"), systemImage: "slider.horizontal.3", role: .primary, height: 22) {
+                                onConfigureAI()
+                            }
+                        } else if hasCurrentAnswer && !aiService.inlineIsRunning {
                             OmniActionButton(title: OmniL10n.loc("重问"), systemImage: "arrow.clockwise", role: .secondary, height: 22) {
                                 aiService.runInlinePaletteQuery(promptText, lang: state.appLanguage)
                             }
@@ -278,7 +284,8 @@ struct CommandPaletteView: View {
                             onCopyValue(copyVal)
                         }
                     }
-                    if action.secondaryToolPayload != nil || action.payload.hasPrefix("tool:") || action.payload.hasPrefix("module:") {
+                    if (action.secondaryToolPayload != nil || action.payload.hasPrefix("tool:") || action.payload.hasPrefix("module:"))
+                        && !(action.previewLanguage == "ai_inline" && !aiService.isEffectivelyReady) {
                         OmniActionButton(title: OmniL10n.loc("独立窗 ⌘O"), systemImage: "macwindow", role: .secondary, height: 22) {
                             onOpenTool(action)
                         }
@@ -297,8 +304,7 @@ struct CommandPaletteView: View {
                     .overlay(
                         Text(hex)
                             .font(.system(size: 14, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.white)
-                            .shadow(radius: 3)
+                            .foregroundStyle(OmniContrast.swatchForeground(forHex: hex))
                     )
             }
 
@@ -309,9 +315,9 @@ struct CommandPaletteView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 6) {
                                 OmniBadge(
-                                    text: aiService.config.isReadyToRun ? aiService.config.model : OmniL10n.loc("待配置 API Key"),
-                                    color: aiService.config.isReadyToRun ? .purple : .orange,
-                                    showDot: aiService.inlineIsRunning
+                                    text: aiService.isEffectivelyReady ? "\(aiService.config.provider.title) · \(aiService.config.model)" : OmniL10n.loc("尚未配置 AI 模型"),
+                                    color: aiService.isEffectivelyReady ? .purple : .orange,
+                                    showDot: aiService.inlineIsRunning || !aiService.isEffectivelyReady
                                 )
                                 Spacer()
                                 if aiService.inlineIsRunning {
@@ -321,7 +327,20 @@ struct CommandPaletteView: View {
                                 }
                             }
 
-                            if let err = aiService.inlineError, !err.isEmpty {
+                            if !aiService.isEffectivelyReady {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(OmniL10n.loc("尚未检测到可用本机 Ollama 或云端 API Key"))
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text(OmniL10n.loc("请先在「设置 → AI 服务」配置本机 Ollama（零费用）或粘贴云端 API Key，配置完成后按 `? + 问题` 即可直接在此内联流式回答。"))
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.secondary)
+                                    HStack(spacing: 8) {
+                                        OmniActionButton(title: OmniL10n.loc("打开 AI 配置向导"), systemImage: "sparkles", role: .primary, height: 24) {
+                                            onConfigureAI()
+                                        }
+                                    }
+                                }
+                            } else if aiService.inlinePrompt == promptText, let err = aiService.inlineError, !err.isEmpty {
                                 Text(err)
                                     .font(.system(size: 12))
                                     .foregroundStyle(.red)
@@ -388,7 +407,23 @@ struct CommandPaletteView: View {
 
     private func bottomActionBar(for selected: CommandAction?, totalCount: Int) -> some View {
         HStack(spacing: 14) {
-            if let selected, selected.filePath != nil {
+            if let selected, selected.previewLanguage == "ai_inline" {
+                if !aiService.isEffectivelyReady {
+                    Label(OmniL10n.loc("↩ 打开 AI 配置"), systemImage: "slider.horizontal.3")
+                        .foregroundStyle(.orange)
+                } else if aiService.inlineIsRunning {
+                    Label(OmniL10n.loc("Esc 停止生成"), systemImage: "stop.circle")
+                        .foregroundStyle(.red)
+                } else if aiService.inlinePrompt == (selected.previewContent ?? "") && !aiService.inlineOutput.isEmpty {
+                    Label(OmniL10n.loc("↩ 复制回答"), systemImage: "return")
+                        .foregroundStyle(Color.accentColor)
+                    Label(OmniL10n.loc("⌘O 转入多轮追问"), systemImage: "macwindow")
+                } else {
+                    Label(OmniL10n.loc("↩ 立即提问"), systemImage: "sparkles")
+                        .foregroundStyle(.purple)
+                    Label(OmniL10n.loc("⌘O 独立窗提问"), systemImage: "macwindow")
+                }
+            } else if let selected, selected.filePath != nil {
                 Label(OmniL10n.loc("↩ 打开"), systemImage: "return")
                     .foregroundStyle(Color.accentColor)
                 Label(OmniL10n.loc("⌘↩ 访达显示"), systemImage: "folder")

@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 
 struct TrafficMonitorView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniAskAI) private var omniAskAI
+    @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
     @State private var tab = 0 // 0: 进程全维流量, 1: 活跃连接与出口归属地, 2: 网络诊断与 IP 查询
     @State private var searchQuery = ""
@@ -47,7 +49,10 @@ struct TrafficMonitorView: View {
     @State private var dnsResult: DNSLookupResult?
     @State private var resolvedGeoResult: PublicIPInfo?
     @State private var isDiagnosing = false
+    @State private var diagTask: Task<Void, Never>?
     @State private var inspectedPID: Int32?
+    @State private var pendingKill: (pid: Int32, name: String)?
+    @State private var lastConsumedInboxRev = 0
     @State private var didBeginDetail = false
 
     enum ConnectionFilter: String, CaseIterable, Identifiable {
@@ -182,6 +187,7 @@ struct TrafficMonitorView: View {
                         appState.refreshProcessTopLists()
                         Task { await traffic.refreshProcessesAndConnections() }
                     }
+                    .keyboardShortcut("r", modifiers: .command)
 
                     OmniActionButton(title: appState.t("重置统计", "Reset Stats"), systemImage: "gobackward", role: .secondary, height: 28) {
                         traffic.resetSession()
@@ -600,6 +606,10 @@ struct TrafficMonitorView: View {
                 traffic.beginDetailObservation()
             }
             consumeSharedInspectedPID()
+            consumeInbox()
+        }
+        .onChange(of: appState.toolInboxRevision(for: .trafficMonitor)) { _, _ in
+            consumeInbox()
         }
         .onChange(of: appState.inspectedProcessPID) { _, _ in
             consumeSharedInspectedPID()
@@ -612,6 +622,8 @@ struct TrafficMonitorView: View {
             }
         }
         .onDisappear {
+            diagTask?.cancel()
+            diagTask = nil
             if didBeginDetail {
                 didBeginDetail = false
                 traffic.endDetailObservation()
@@ -620,6 +632,31 @@ struct TrafficMonitorView: View {
         .sheet(item: inspectedBinding) { wrapper in
             ProcessDetailInspectorSheet(appState: appState, pid: wrapper.id) {
                 inspectedPID = nil
+            }
+        }
+        .alert(
+            OmniL10n.loc("确认结束联网进程？"),
+            isPresented: Binding(
+                get: { pendingKill != nil },
+                set: { if !$0 { pendingKill = nil } }
+            )
+        ) {
+            Button(OmniL10n.loc("取消"), role: .cancel) { pendingKill = nil }
+            Button(OmniL10n.loc("结束进程"), role: .destructive) {
+                if let target = pendingKill {
+                    pendingKill = nil
+                    appState.killAnyProcess(pid: target.pid, name: target.name, force: false)
+                }
+            }
+            Button(OmniL10n.loc("强制结束 (SIGKILL)"), role: .destructive) {
+                if let target = pendingKill {
+                    pendingKill = nil
+                    appState.killAnyProcess(pid: target.pid, name: target.name, force: true)
+                }
+            }
+        } message: {
+            if let target = pendingKill {
+                Text(OmniL10n.locf("将终止进程「%@」(PID %@)。", "\(target.name)", "\(target.pid)"))
             }
         }
     }
@@ -670,16 +707,16 @@ struct TrafficMonitorView: View {
     @ViewBuilder
     private var processesList: some View {
         if filteredProcesses.isEmpty {
-            Text(OmniL10n.loc("暂无进程流量数据（可点击右上角「刷新进程与端口」重新采集）"))
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 24)
+            OmniEmptyState(
+                icon: "waveform.path.ecg",
+                title: OmniL10n.loc("暂无匹配的进程流量数据"),
+                subtitle: OmniL10n.loc("可调整筛选条件或点击右上角「刷新进程与端口」重新采集")
+            )
         } else {
             let maxBytes = max(1, filteredProcesses.map(\.totalCombinedBytes).max() ?? 1)
             let resourceByPID = Dictionary(appState.processCatalog.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
 
-            VStack(spacing: 6) {
+            LazyVStack(spacing: 6) {
                 ForEach(filteredProcesses.prefix(50)) { proc in
                     let res = resourceByPID[proc.pid]
                     HStack(spacing: 12) {
@@ -750,7 +787,7 @@ struct TrafficMonitorView: View {
 
                         if proc.pid != ProcessInfo.processInfo.processIdentifier {
                             OmniActionButton(title: OmniL10n.loc("结束"), role: .destructive, height: 22) {
-                                appState.killAnyProcess(pid: proc.pid, name: proc.processName, force: false)
+                                pendingKill = (proc.pid, proc.processName)
                             }
                         }
                     }
@@ -770,13 +807,13 @@ struct TrafficMonitorView: View {
     @ViewBuilder
     private var connectionsList: some View {
         if filteredConnections.isEmpty {
-            Text(OmniL10n.loc("当前未检测到匹配的 TCP/UDP Socket 连接"))
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 24)
+            OmniEmptyState(
+                icon: "network.slash",
+                title: OmniL10n.loc("当前未检测到匹配的 TCP/UDP Socket 连接"),
+                subtitle: OmniL10n.loc("可切换路由过滤标签或清除搜索词后重试")
+            )
         } else {
-            VStack(spacing: 5) {
+            LazyVStack(spacing: 5) {
                 ForEach(filteredConnections.prefix(80)) { conn in
                     let cleanIP = NetworkDiagnosticsEngine.stripBracketsAndScope(conn.remoteAddress)
                     let geoLabel = traffic.remoteGeoLabels[cleanIP]
@@ -850,17 +887,25 @@ struct TrafficMonitorView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 OmniTextField(placeholder: OmniL10n.loc("主机域名或 IP（如 github.com / 203.0.113.42）"), text: $diagHost)
+                    .onSubmit { runDiagnostics() }
 
                 Text(OmniL10n.loc("TCP 端口"))
                     .font(OmniFont.secondary)
                     .foregroundStyle(.secondary)
                 OmniTextField(placeholder: "443", text: $diagPortText)
                     .frame(width: 72)
+                    .onSubmit { runDiagnostics() }
 
                 OmniActionButton(title: isDiagnosing ? OmniL10n.loc("检测中…") : OmniL10n.loc("全面诊断"), systemImage: "bolt.horizontal.fill", role: .primary) {
                     runDiagnostics()
                 }
                 .disabled(isDiagnosing || diagHost.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                if appState.isAIReady && (pingSummary != nil || dnsResult != nil) {
+                    OmniActionButton(title: OmniL10n.loc("AI 网络诊断"), systemImage: "sparkles", role: .secondary) {
+                        triggerAINetworkDiagnosis()
+                    }
+                }
             }
 
             HStack(alignment: .top, spacing: 12) {
@@ -945,6 +990,37 @@ struct TrafficMonitorView: View {
         }
     }
 
+    private func consumeInbox() {
+        let rev = appState.toolInboxRevision(for: .trafficMonitor)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        guard let host = appState.latestToolInput(for: .trafficMonitor)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !host.isEmpty else { return }
+        diagHost = host
+        tab = 2
+        runDiagnostics()
+    }
+
+    private func triggerAINetworkDiagnosis() {
+        let pingDesc = pingSummary.map {
+            "TCP \($0.reachableCount)/4 ok (min \($0.minMs)ms, avg \($0.avgMs)ms, max \($0.maxMs)ms, err: \($0.lastError ?? "none"))"
+        } ?? "none"
+        let dnsDesc = dnsResult.map {
+            "DNS A=[\($0.ipv4Addresses.joined(separator: ","))], AAAA=[\($0.ipv6Addresses.joined(separator: ","))], err=\($0.errorMessage ?? "none")"
+        } ?? "none"
+        let geoDesc = resolvedGeoResult.map { "\($0.ip) (\($0.compactGeoSummary), ASN \($0.asn))" } ?? "none"
+        let report = """
+        Target: \(testedHost):\(testedPort)
+        Local Interface: \(appState.metrics.localIPAddress) (\(appState.metrics.primaryInterface)) | Gateway: \(traffic.gatewayIP ?? "-") | DNS: \(traffic.dnsServers.joined(separator: ", "))
+        Public Egress: \(traffic.publicIPInfo?.ip ?? "-") (\(traffic.publicIPInfo?.compactGeoSummary ?? "-"))
+        \(pingDesc)
+        \(dnsDesc)
+        Resolved Target Geo: \(geoDesc)
+        """
+        omniAskAI?(.explainError, OmniL10n.locf("请根据以下网络连通性遥测数据诊断延迟来源、DNS 或代理异常，并给出排查建议：\n%@", report))
+    }
+
     private func runDiagnostics() {
         let host = diagHost.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !host.isEmpty else { return }
@@ -953,6 +1029,7 @@ struct TrafficMonitorView: View {
             ToastHUDController.shared.show(message: OmniL10n.loc("请输入有效的 TCP 端口 (1-65535)"), symbol: "exclamationmark.triangle.fill", accent: .orange)
             return
         }
+        diagTask?.cancel()
         let port = UInt16(parsedPort)
         testedHost = host
         testedPort = port
@@ -961,14 +1038,17 @@ struct TrafficMonitorView: View {
         resolvedGeoResult = nil
         isDiagnosing = true
 
-        Task {
+        diagTask = Task {
             async let ping = NetworkDiagnosticsEngine.multiTCPPing(host: host, port: port, count: 4)
             async let dns = NetworkDiagnosticsEngine.dnsLookup(host: host)
             let (p, d) = await (ping, dns)
+            guard !Task.isCancelled else { return }
             pingSummary = p
             dnsResult = d
             let targetIP = d.ipv4Addresses.first ?? d.ipv6Addresses.first ?? host
-            resolvedGeoResult = await NetworkDiagnosticsEngine.lookupIPGeolocation(ip: targetIP)
+            let geo = await NetworkDiagnosticsEngine.lookupIPGeolocation(ip: targetIP)
+            guard !Task.isCancelled else { return }
+            resolvedGeoResult = geo
             isDiagnosing = false
         }
     }

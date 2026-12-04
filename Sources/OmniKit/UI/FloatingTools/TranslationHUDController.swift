@@ -418,7 +418,7 @@ private struct TranslationHUDView: View {
                                     Button {
                                         appState.translationService.speak(
                                             text,
-                                            languageCode: state.targetLanguage.googleCode
+                                            languageCode: state.result?.targetLanguage ?? state.targetLanguage.googleCode
                                         )
                                     } label: {
                                         Image(systemName: "speaker.wave.2")
@@ -466,7 +466,7 @@ private struct TranslationHUDView: View {
 
             HStack(spacing: 8) {
                 OmniActionButton(title: OmniL10n.loc("完整窗口"), systemImage: "macwindow", role: .secondary, height: 24, action: onOpenFullWindow)
-                if appState.isEnabled(.aiAssistant), !state.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if appState.isAIReady, !state.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     OmniActionButton(title: OmniL10n.loc("AI 润色"), systemImage: "sparkles", role: .secondary, height: 24) {
                         let source = state.sourceText
                         onClose()
@@ -489,5 +489,6 @@ private struct TranslationHUDView: View {
                 .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.12), lineWidth: 0.9)
         )
         .preferredColorScheme(appState.appearanceMode.colorScheme)
+        .environment(\.omniLanguage, appState.appLanguage)
     }
 }

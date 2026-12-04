@@ -4,12 +4,15 @@ import SwiftUI
 
 struct DiskLensView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniAskAI) private var omniAskAI
+    @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
 
     @State private var currentRootURL: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
     @State private var rootNode: DiskTreeNode?
     @State private var navigationStack: [DiskTreeNode] = []
     @State private var isScanning = false
+    @State private var scanGeneration = 0
     @State private var pendingTrashNode: DiskTreeNode?
 
     private let paletteHexes = ["#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#8B5CF6", "#06B6D4", "#64748B"]
@@ -44,7 +47,7 @@ struct DiskLensView: View {
                     role: .primary,
                     height: 26
                 ) {
-                    scan(url: currentRootURL)
+                    rescanCurrentFolder()
                 }
                 .disabled(isScanning)
             }
@@ -67,11 +70,28 @@ struct DiskLensView: View {
                             .buttonStyle(.bordered)
                         }
 
-                        Text(node.url.path)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.head)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 4) {
+                                ForEach(Array(navigationStack.enumerated()), id: \.offset) { idx, seg in
+                                    if idx > 0 {
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    Button {
+                                        navigationStack = Array(navigationStack.prefix(idx + 1))
+                                    } label: {
+                                        Text(seg.name.isEmpty ? seg.url.path : seg.name)
+                                            .font(.system(size: 11.5, weight: idx == navigationStack.count - 1 ? .semibold : .medium, design: .monospaced))
+                                            .foregroundStyle(idx == navigationStack.count - 1 ? Color.primary : Color.accentColor)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(RoundedRectangle(cornerRadius: 5).fill(OmniPalette.subtleSurface(colorScheme)))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
 
                         Spacer()
 
@@ -109,69 +129,126 @@ struct DiskLensView: View {
                         )
                     } else {
                         ScrollView {
-                        VStack(spacing: 6) {
-                            ForEach(Array(node.children.enumerated()), id: \.element.id) { idx, child in
-                                let pct = node.sizeBytes > 0 ? Double(child.sizeBytes) / Double(node.sizeBytes) : 0
-                                let barColor = Color(hex: paletteHexes[idx % paletteHexes.count])
-                                HStack(spacing: 10) {
-                                    Image(systemName: child.isDirectory ? "folder.fill" : "doc.fill")
-                                        .foregroundStyle(child.isDirectory ? barColor : .secondary)
-                                        .frame(width: 18)
+                            LazyVStack(spacing: 6) {
+                                ForEach(Array(node.children.enumerated()), id: \.element.id) { idx, child in
+                                    let pct = node.sizeBytes > 0 ? Double(child.sizeBytes) / Double(node.sizeBytes) : 0
+                                    let barColor = Color(hex: paletteHexes[idx % paletteHexes.count])
+                                    HStack(spacing: 10) {
+                                        Button {
+                                            if child.isDirectory {
+                                                drillInto(child)
+                                            } else {
+                                                NSWorkspace.shared.open(child.url)
+                                            }
+                                        } label: {
+                                            HStack(spacing: 10) {
+                                                Image(systemName: child.isDirectory ? "folder.fill" : "doc.fill")
+                                                    .foregroundStyle(child.isDirectory ? barColor : .secondary)
+                                                    .frame(width: 18)
 
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(child.name)
-                                            .font(.system(size: 12.5, weight: .medium))
-                                            .lineLimit(1)
-                                        GeometryReader { g in
-                                            ZStack(alignment: .leading) {
-                                                RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.08))
-                                                RoundedRectangle(cornerRadius: 2)
-                                                    .fill(barColor.opacity(0.85))
-                                                    .frame(width: max(3, g.size.width * pct))
+                                                VStack(alignment: .leading, spacing: 3) {
+                                                    Text(child.name)
+                                                        .font(.system(size: 12.5, weight: .medium))
+                                                        .foregroundStyle(.primary)
+                                                        .lineLimit(1)
+                                                    GeometryReader { g in
+                                                        ZStack(alignment: .leading) {
+                                                            RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.08))
+                                                            RoundedRectangle(cornerRadius: 2)
+                                                                .fill(barColor.opacity(0.85))
+                                                                .frame(width: max(3, g.size.width * pct))
+                                                        }
+                                                    }
+                                                    .frame(height: 4)
+                                                }
+                                            }
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Text(String(format: "%.1f%%", pct * 100))
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 48, alignment: .trailing)
+
+                                        Text(SystemMetricsFormatter.formatBytes(child.sizeBytes))
+                                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                            .frame(width: 82, alignment: .trailing)
+
+                                        if child.isDirectory {
+                                            OmniActionButton(title: OmniL10n.loc("下钻"), role: .secondary, height: 22) {
+                                                drillInto(child)
                                             }
                                         }
-                                        .frame(height: 4)
-                                    }
 
-                                    Text(String(format: "%.1f%%", pct * 100))
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 48, alignment: .trailing)
-
-                                    Text(SystemMetricsFormatter.formatBytes(child.sizeBytes))
-                                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                                        .frame(width: 82, alignment: .trailing)
-
-                                    if child.isDirectory {
-                                        OmniActionButton(title: OmniL10n.loc("下钻"), role: .secondary, height: 22) {
-                                            drillInto(child)
+                                        if child.name.lowercased().hasSuffix(".app") {
+                                            OmniActionButton(title: OmniL10n.loc("卸载"), role: .secondary, height: 22) {
+                                                omniOpenTool?(.appUninstaller, nil)
+                                            }
+                                        } else if isLikelyCleanablePath(child.url) {
+                                            OmniActionButton(title: OmniL10n.loc("清理"), role: .secondary, height: 22) {
+                                                omniOpenTool?(.systemCleaner, nil)
+                                            }
                                         }
-                                    }
 
-                                    Button {
-                                        NSWorkspace.shared.activateFileViewerSelecting([child.url])
-                                    } label: {
-                                        Image(systemName: "folder")
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help(OmniL10n.loc("在访达中显示"))
+                                        if appState.isAIReady {
+                                            Button {
+                                                omniAskAI?(
+                                                    .ask,
+                                                    OmniL10n.locf("请评估以下 macOS 路径是否可以安全删除（给出用途、删除后果和建议）：\n路径：%@\n占用空间：%@", child.url.path, SystemMetricsFormatter.formatBytes(child.sizeBytes))
+                                                )
+                                            } label: {
+                                                Image(systemName: "sparkles")
+                                                    .foregroundStyle(Color.accentColor)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .help(OmniL10n.loc("AI 安全评估"))
+                                        }
 
-                                    Button {
-                                        pendingTrashNode = child
-                                    } label: {
-                                        Image(systemName: "trash")
-                                            .foregroundStyle(.red)
+                                        Menu {
+                                            Button(OmniL10n.loc("打开 / 预览"), systemImage: "eye") {
+                                                NSWorkspace.shared.open(child.url)
+                                            }
+                                            Button(OmniL10n.loc("在访达中显示"), systemImage: "folder") {
+                                                NSWorkspace.shared.activateFileViewerSelecting([child.url])
+                                            }
+                                            Divider()
+                                            Button(OmniL10n.loc("加入文件中转站"), systemImage: "tray.and.arrow.down") {
+                                                appState.addDropShelfURLs([child.url])
+                                                ToastHUDController.shared.show(message: OmniL10n.loc("已加入文件中转站"), symbol: "tray.and.arrow.down.fill", accent: .cyan)
+                                            }
+                                            Button(OmniL10n.loc("发送到局域网快传"), systemImage: "wifi.router") {
+                                                appState.lanShareService.addSharedFiles([child.url])
+                                                omniOpenTool?(.lanShare, nil)
+                                            }
+                                            if !child.isDirectory {
+                                                Button(OmniL10n.loc("发送到批量重命名"), systemImage: "pencil.and.list.clipboard") {
+                                                    appState.pendingBatchRenameURLs.append(child.url)
+                                                    omniOpenTool?(.batchRename, nil)
+                                                }
+                                            }
+                                        } label: {
+                                            Image(systemName: "ellipsis.circle")
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .menuStyle(.borderlessButton)
+                                        .fixedSize()
+
+                                        Button {
+                                            pendingTrashNode = child
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .foregroundStyle(.red)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help(OmniL10n.loc("移至废纸篓"))
                                     }
-                                    .buttonStyle(.plain)
-                                    .help(OmniL10n.loc("移至废纸篓"))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
                             }
                         }
-                    }
                     }
                 }
                 .padding(16)
@@ -198,19 +275,48 @@ struct DiskLensView: View {
             Button(OmniL10n.loc("取消"), role: .cancel) { pendingTrashNode = nil }
             Button(OmniL10n.loc("移至废纸篓"), role: .destructive) {
                 if let target = pendingTrashNode {
-                    do {
-                        try FileManager.default.trashItem(at: target.url, resultingItemURL: nil)
-                        pendingTrashNode = nil
-                        scan(url: activeNode?.url ?? currentRootURL)
-                        ToastHUDController.shared.show(message: OmniL10n.locf("已移至废纸篓：%@", "\(target.name)"), symbol: "trash", accent: .orange)
-                    } catch {
-                        ToastHUDController.shared.show(message: OmniL10n.locf("删除失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle", accent: .red)
+                    pendingTrashNode = nil
+                    let currentFolderURL = activeNode?.url ?? currentRootURL
+                    isScanning = true
+                    scanGeneration &+= 1
+                    let gen = scanGeneration
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        do {
+                            try FileManager.default.trashItem(at: target.url, resultingItemURL: nil)
+                            let refreshed = DiskLensEngine.scanDirectory(currentFolderURL, maxDepth: 2, maxChildrenPerLevel: 80)
+                            Task { @MainActor in
+                                guard self.scanGeneration == gen else { return }
+                                if self.navigationStack.count > 1 {
+                                    self.navigationStack[self.navigationStack.count - 1] = refreshed
+                                } else {
+                                    self.rootNode = refreshed
+                                    self.navigationStack = [refreshed]
+                                }
+                                self.isScanning = false
+                                ToastHUDController.shared.show(message: OmniL10n.locf("已移至废纸篓：%@", "\(target.name)"), symbol: "trash", accent: .orange)
+                            }
+                        } catch {
+                            Task { @MainActor in
+                                guard self.scanGeneration == gen else { return }
+                                self.isScanning = false
+                                ToastHUDController.shared.show(message: OmniL10n.locf("删除失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle", accent: .red)
+                            }
+                        }
                     }
                 }
             }
         } message: {
             Text(OmniL10n.loc("文件将被安全移入系统废纸篓，可在废纸篓中还原。"))
         }
+    }
+
+    private func isLikelyCleanablePath(_ url: URL) -> Bool {
+        let lower = url.path.lowercased()
+        return lower.contains("/caches")
+            || lower.contains("deriveddata")
+            || lower.contains("node_modules")
+            || lower.contains(".trash")
+            || lower.contains("/logs")
     }
 
     private func presetButton(_ title: String, url: URL) -> some View {
@@ -226,11 +332,34 @@ struct DiskLensView: View {
     private func scan(url: URL) {
         currentRootURL = url
         isScanning = true
+        scanGeneration &+= 1
+        let gen = scanGeneration
         DispatchQueue.global(qos: .userInitiated).async {
             let tree = DiskLensEngine.scanDirectory(url, maxDepth: 2, maxChildrenPerLevel: 80)
             Task { @MainActor in
+                guard self.scanGeneration == gen else { return }
                 self.rootNode = tree
                 self.navigationStack = [tree]
+                self.isScanning = false
+            }
+        }
+    }
+
+    private func rescanCurrentFolder() {
+        let targetURL = activeNode?.url ?? currentRootURL
+        isScanning = true
+        scanGeneration &+= 1
+        let gen = scanGeneration
+        DispatchQueue.global(qos: .userInitiated).async {
+            let tree = DiskLensEngine.scanDirectory(targetURL, maxDepth: 2, maxChildrenPerLevel: 80)
+            Task { @MainActor in
+                guard self.scanGeneration == gen else { return }
+                if self.navigationStack.count > 1 {
+                    self.navigationStack[self.navigationStack.count - 1] = tree
+                } else {
+                    self.rootNode = tree
+                    self.navigationStack = [tree]
+                }
                 self.isScanning = false
             }
         }
@@ -241,9 +370,12 @@ struct DiskLensView: View {
             navigationStack.append(child)
         } else {
             isScanning = true
+            scanGeneration &+= 1
+            let gen = scanGeneration
             DispatchQueue.global(qos: .userInitiated).async {
                 let sub = DiskLensEngine.scanDirectory(child.url, maxDepth: 2, maxChildrenPerLevel: 80)
                 Task { @MainActor in
+                    guard self.scanGeneration == gen else { return }
                     self.navigationStack.append(sub)
                     self.isScanning = false
                 }

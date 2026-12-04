@@ -2,7 +2,7 @@ import AppKit
 import OmniKitCore
 import SwiftUI
 
-enum StandaloneToolID: Hashable {
+enum StandaloneToolID: Hashable, Sendable {
     case devJSON
     case devEncoder
     case devJWT
@@ -184,7 +184,7 @@ enum StandaloneToolID: Hashable {
         case .devHash: return "number.square"
         case .devRegex: return "asterisk.circle"
         case .devDiff: return "square.split.2x1"
-        case .devCron: return "calendar.badge.clock"
+        case .devCron: return "clock.badge.checkmark"
         case .devNumberBase: return "number"
         case .devFormatConvert: return "doc.text.magnifyingglass"
         case .devQRCode: return "qrcode"
@@ -200,7 +200,7 @@ enum StandaloneToolID: Hashable {
         case .trafficMonitor: return "waveform.path.ecg.rectangle"
         case .packetCapture: return "dot.radiowaves.left.and.right"
         case .portManager: return "network"
-        case .hostsManager: return "server.rack"
+        case .hostsManager: return "doc.text.fill"
         case .clipboard: return "clipboard"
         case .windowManager: return "macwindow.on.rectangle"
         case .colorPicker: return "eyedropper.halffull"
@@ -208,8 +208,8 @@ enum StandaloneToolID: Hashable {
         case .imageOptimizer: return "photo.stack.fill"
         case .snippets: return "text.badge.star"
         case .appUninstaller: return "trash.square.fill"
-        case .systemCleaner: return "sparkles.rectangle.stack.fill"
-        case .tunnelManager: return "arrow.triangle.branch"
+        case .systemCleaner: return "paintbrush.pointed.fill"
+        case .tunnelManager: return "point.3.filled.connected.trianglepath.dotted"
         case .translator: return "character.book.closed.fill"
         case .rightClickHelper: return "cursorarrow.click.2"
         case .screenshotHub: return "camera.viewfinder"
@@ -226,7 +226,7 @@ enum StandaloneToolID: Hashable {
         case .usbInspector: return "cable.connector"
         case .diskLens: return "chart.pie.fill"
         case .privacyGuard: return "eye.trianglebadge.exclamationmark"
-        case .miniCalendar: return "calendar.badge.clock"
+        case .miniCalendar: return "calendar"
         case .aiAssistant: return "sparkles"
         case .settings: return "gearshape.fill"
         }
@@ -234,9 +234,18 @@ enum StandaloneToolID: Hashable {
 
     var accentColor: Color {
         switch self {
-        case .devJSON, .devEncoder, .devJWT, .devTimestamp, .devGenerator, .devHash, .devRegex, .devDiff, .devCron,
-             .devNumberBase, .devFormatConvert, .devQRCode, .devColorLab, .devTextInspector, .devSubnet, .devChmod, .devSQL, .devMockData, .devJSONPath, .devCertInspector:
+        case .devJSON, .devFormatConvert, .devTextInspector, .devJSONPath:
             return Color(hex: "#00C7BE")
+        case .devJWT, .devHash, .devGenerator, .devChmod, .devCertInspector:
+            return Color(hex: "#6366F1")
+        case .devTimestamp, .devCron, .devNumberBase:
+            return Color(hex: "#F59E0B")
+        case .devSubnet, .devSQL, .devRegex, .devDiff:
+            return Color(hex: "#06B6D4")
+        case .devEncoder, .devQRCode, .devColorLab:
+            return Color(hex: "#EC4899")
+        case .devMockData:
+            return Color(hex: "#10B981")
         case .systemMonitor: return Color(hex: "#0A84FF")
         case .trafficMonitor: return Color(hex: "#34C759")
         case .packetCapture: return Color(hex: "#FF6B35")
@@ -284,17 +293,7 @@ enum StandaloneToolID: Hashable {
     }
 
     var preservesStateOnReopen: Bool {
-        switch self {
-        case .systemMonitor, .trafficMonitor, .packetCapture, .portManager, .hostsManager,
-             .clipboard, .windowManager, .colorPicker, .keepAwake, .imageOptimizer, .snippets,
-             .appUninstaller, .systemCleaner, .tunnelManager, .rightClickHelper, .screenshotHub,
-             .focusTimer, .scratchpad, .appUpdater, .pdfTools, .batchRename, .lanShare, .localServices, .screenRecorder, .inputPeripherals, .usbInspector, .diskLens, .privacyGuard, .miniCalendar, .aiAssistant, .settings:
-            return true
-        case .translator, .apiClient:
-            return true
-        default:
-            return false
-        }
+        true
     }
 
     @MainActor
@@ -323,7 +322,7 @@ enum StandaloneToolID: Hashable {
         }
     }
 
-    static func from(moduleID: ModuleID) -> StandaloneToolID {
+    static func from(moduleID: ModuleID) -> StandaloneToolID? {
         switch moduleID {
         case .systemMonitor: return .systemMonitor
         case .trafficMonitor: return .trafficMonitor
@@ -337,7 +336,7 @@ enum StandaloneToolID: Hashable {
         case .portManager: return .portManager
         case .hostsManager: return .hostsManager
         case .devTools: return .devJSON
-        case .dropShelf: return .snippets
+        case .dropShelf: return nil
         case .imageOptimizer: return .imageOptimizer
         case .snippets: return .snippets
         case .appUninstaller: return .appUninstaller
@@ -383,9 +382,14 @@ final class StandaloneToolManager {
         }
 
         let storageKey = normalizedStorageKey(for: tool)
+        if let initialInput {
+            appState.deliverToolInput(initialInput, to: storageKey)
+        } else {
+            appState.clearToolInput(for: storageKey)
+        }
 
         if let existing = activeControllers[storageKey] {
-            if tool.preservesStateOnReopen && initialInput == nil {
+            if tool.preservesStateOnReopen || initialInput == nil {
                 existing.bringToFront()
                 return
             }
@@ -489,13 +493,16 @@ private final class StandaloneToolPanelController: NSObject, NSWindowDelegate {
         w.delegate = self
         applyWindowLevelAndCollectionBehavior(to: w)
 
+        let capturedTool = tool
+        let capturedInitialInput = initialInput
+        let capturedAppState = appState
         let contentView = StandaloneToolChromeView(
-            tool: tool,
+            tool: capturedTool,
             chromeState: chromeState,
-            appState: appState,
+            appState: capturedAppState,
             onTogglePin: { [weak self] in self?.togglePin() }
         ) {
-            StandaloneToolBodyFactory.makeBody(tool: self.tool, initialInput: self.initialInput, appState: self.appState)
+            StandaloneToolBodyFactory.makeBody(tool: capturedTool, initialInput: capturedInitialInput, appState: capturedAppState)
         }
 
         w.contentViewController = NSHostingController(rootView: contentView)
@@ -566,6 +573,7 @@ private final class StandaloneToolPanelController: NSObject, NSWindowDelegate {
         window?.delegate = nil
         window?.orderOut(nil)
         window?.close()
+        window?.contentViewController = nil
         window = nil
         if !didNotifyClose {
             didNotifyClose = true
@@ -588,6 +596,9 @@ private final class StandaloneToolPanelController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         removeKeyMonitor()
+        window?.delegate = nil
+        window?.contentViewController = nil
+        window = nil
         if !didNotifyClose {
             didNotifyClose = true
             onClosed(tool)
@@ -606,6 +617,10 @@ private final class StandaloneToolPanelController: NSObject, NSWindowDelegate {
             }
 
             if event.keyCode == 53 {
+                if self.tool == .aiAssistant && self.appState.aiService.isRunning {
+                    self.appState.aiService.cancelCurrentRun()
+                    return nil
+                }
                 if let tv = window.firstResponder as? NSTextView,
                    (tv.delegate is NSSearchField) || (tv.superview?.className.contains("Find") == true) || (tv.superview?.superview?.className.contains("Find") == true) {
                     return event
@@ -637,45 +652,45 @@ enum StandaloneToolBodyFactory {
     static func makeBody(tool: StandaloneToolID, initialInput: String?, appState: AppState) -> some View {
         switch tool {
         case .devJSON:
-            JSONToolPane(initialInput: initialInput).padding(16)
+            JSONToolPane(initialInput: initialInput, appState: appState).padding(16)
         case .devEncoder:
-            EncoderToolPane(initialInput: initialInput).padding(16)
+            EncoderToolPane(initialInput: initialInput, appState: appState).padding(16)
         case .devJWT:
-            JWTToolPane(initialInput: initialInput).padding(16)
+            JWTToolPane(initialInput: initialInput, appState: appState).padding(16)
         case .devTimestamp:
-            ScrollView { TimestampToolPane(initialInput: initialInput).padding(16) }
+            ScrollView { TimestampToolPane(initialInput: initialInput, appState: appState).padding(16) }
         case .devGenerator:
             ScrollView { GeneratorToolPane().padding(16) }
         case .devHash:
-            ScrollView { HashToolPane(initialInput: initialInput).padding(16) }
+            ScrollView { HashToolPane(initialInput: initialInput, appState: appState).padding(16) }
         case .devRegex:
-            RegexToolPane(initialInput: initialInput).padding(16)
+            RegexToolPane(initialInput: initialInput, appState: appState).padding(16)
         case .devDiff:
-            DiffToolPane(initialInput: initialInput).padding(16)
+            DiffToolPane(initialInput: initialInput, appState: appState).padding(16)
         case .devCron:
-            ScrollView { CronToolPane(initialInput: initialInput).padding(16) }
+            ScrollView { CronToolPane(initialInput: initialInput, appState: appState).padding(16) }
         case .devNumberBase:
-            ScrollView { NumberBaseToolPane(initialInput: initialInput).padding(16) }
+            ScrollView { NumberBaseToolPane(initialInput: initialInput, appState: appState).padding(16) }
         case .devFormatConvert:
-            FormatConvertToolPane(initialInput: initialInput).padding(16)
+            FormatConvertToolPane(initialInput: initialInput, appState: appState).padding(16)
         case .devQRCode:
-            ScrollView { QRCodeToolPane(initialInput: initialInput).padding(16) }
+            ScrollView { QRCodeToolPane(initialInput: initialInput, appState: appState).padding(16) }
         case .devColorLab:
-            ScrollView { ColorLabToolPane(initialInput: initialInput).padding(16) }
+            ScrollView { ColorLabToolPane(initialInput: initialInput, appState: appState).padding(16) }
         case .devTextInspector:
-            TextInspectorToolPane(initialInput: initialInput).padding(16)
+            TextInspectorToolPane(initialInput: initialInput, appState: appState).padding(16)
         case .devSubnet:
-            ScrollView { SubnetToolPane(initialInput: initialInput).padding(16) }
+            ScrollView { SubnetToolPane(initialInput: initialInput, appState: appState).padding(16) }
         case .devChmod:
             ScrollView { ChmodToolPane().padding(16) }
         case .devSQL:
-            SQLToolPane(initialInput: initialInput).padding(16)
+            SQLToolPane(initialInput: initialInput, appState: appState).padding(16)
         case .devMockData:
             MockDataToolPane().padding(16)
         case .devJSONPath:
-            JSONPathToolPane().padding(16)
+            JSONPathToolPane(initialInput: initialInput, appState: appState).padding(16)
         case .devCertInspector:
-            CertInspectorToolPane(initialInput: initialInput).padding(16)
+            CertInspectorToolPane(initialInput: initialInput, appState: appState).padding(16)
         case .systemMonitor:
             SystemMonitorView(appState: appState)
         case .trafficMonitor:
@@ -819,6 +834,8 @@ struct StandaloneToolChromeView<BodyContent: View>: View {
         .preferredColorScheme(appState.appearanceMode.colorScheme)
         .environment(\.omniLanguage, appState.appLanguage)
         .environment(\.omniAskAI, appState.askAIEnvironmentHandler())
-        .id("lang-\(appState.appLanguage.rawValue)-\(appState.languageRevision)")
+        .environment(\.omniOpenTool, { tool, payload in
+            appState.openStandaloneTool(tool, initialInput: payload)
+        })
     }
 }

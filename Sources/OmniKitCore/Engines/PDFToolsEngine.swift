@@ -218,4 +218,40 @@ public enum PDFToolsEngine {
 
         return exported
     }
+
+    public static func extractText(
+        from sourceURL: URL,
+        pageRangeSpec: String? = nil,
+        maxCharacters: Int = 12_000
+    ) throws -> String {
+        guard let doc = PDFDocument(url: sourceURL) else {
+            throw PDFToolsError.unreadablePDF(sourceURL.lastPathComponent)
+        }
+        let pages: [Int]
+        let trimmedRange = pageRangeSpec?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmedRange.isEmpty {
+            pages = doc.pageCount > 0 ? Array(1...doc.pageCount) : []
+        } else {
+            pages = try parsePageRange(trimmedRange, pageCount: doc.pageCount)
+        }
+
+        var parts: [String] = []
+        var total = 0
+        for oneBased in pages {
+            guard let page = doc.page(at: oneBased - 1) else { continue }
+            let raw = (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !raw.isEmpty else { continue }
+            let section = "[Page \(oneBased)]\n\(raw)"
+            if total + section.count > maxCharacters {
+                let remaining = max(0, maxCharacters - total)
+                if remaining > 40 {
+                    parts.append(String(section.prefix(remaining)) + "\n…")
+                }
+                break
+            }
+            parts.append(section)
+            total += section.count
+        }
+        return parts.joined(separator: "\n\n")
+    }
 }

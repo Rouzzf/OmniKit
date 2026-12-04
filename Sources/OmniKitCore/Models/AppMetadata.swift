@@ -10,7 +10,7 @@ public enum OmniKitMetadata {
     public static var version: String {
         guard Bundle.main.bundleIdentifier == bundleIdentifier,
               let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String else {
-            return "1.3.0"
+            return "2.0.0"
         }
         return ver
     }

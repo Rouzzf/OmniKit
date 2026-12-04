@@ -1747,27 +1747,56 @@ public enum DevToolsExtrasEngine {
         proc.standardError = outPipe
 
         try proc.run()
-        inPipe.fileHandleForWriting.write(Data(pem.utf8))
-        inPipe.fileHandleForWriting.closeFile()
+        let payload = Data(pem.utf8)
+        let writeGroup = DispatchGroup()
+        writeGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            try? inPipe.fileHandleForWriting.write(contentsOf: payload)
+            try? inPipe.fileHandleForWriting.close()
+            writeGroup.leave()
+        }
 
         let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        writeGroup.wait()
         proc.waitUntilExit()
         let outText = String(data: outData, encoding: .utf8) ?? ""
         guard proc.terminationStatus == 0 else {
-            throw DevToolsEngine.ToolError.invalidJSON(OmniL10n.locf("无法解析 PEM 证书：%@", "\(outText.trimmingCharacters(in: .whitespacesAndNewlines))"))
+            throw DevToolsEngine.ToolError.certificateInspectionFailed(OmniL10n.locf("无法解析 PEM 证书：%@", "\(outText.trimmingCharacters(in: .whitespacesAndNewlines))"))
         }
         return parseCertificateOpenSSLOutput(outText)
     }
 
-    public static func inspectRemoteHostCertificate(host: String, port: Int = 443) throws -> CertificateSummary {
-        let cleanHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+    public static func parseCertificateTarget(_ raw: String, defaultPort: Int = 443) -> (host: String, port: Int)? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("-"),
+              trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
+        let candidate = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
+        if let comps = URLComponents(string: candidate), let host = comps.host, !host.isEmpty, !host.hasPrefix("-") {
+            let port = comps.port ?? defaultPort
+            return (host, port)
+        }
+        let stripped = trimmed
             .replacingOccurrences(of: "https://", with: "")
             .replacingOccurrences(of: "http://", with: "")
-            .split(separator: "/").first.map(String.init) ?? host
+            .split(separator: "/").first.map(String.init) ?? trimmed
+        guard !stripped.isEmpty, !stripped.hasPrefix("-") else { return nil }
+        let parts = stripped.split(separator: ":", maxSplits: 1).map(String.init)
+        if parts.count == 2, let p = Int(parts[1]), (1...65535).contains(p), !parts[0].isEmpty, !parts[0].hasPrefix("-") {
+            return (parts[0], p)
+        }
+        return (stripped, defaultPort)
+    }
+
+    public static func inspectRemoteHostCertificate(host: String, port: Int = 443) throws -> CertificateSummary {
+        guard let resolved = parseCertificateTarget(host, defaultPort: port) else {
+            throw DevToolsEngine.ToolError.certificateInspectionFailed(OmniL10n.loc("请输入有效域名或 https:// 地址"))
+        }
+        let cleanHost = resolved.host
+        let cleanPort = resolved.port
 
         let sClient = Process()
         sClient.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
-        sClient.arguments = ["s_client", "-servername", cleanHost, "-connect", "\(cleanHost):\(port)"]
+        sClient.arguments = ["s_client", "-servername", cleanHost, "-connect", "\(cleanHost):\(cleanPort)"]
 
         let x509 = Process()
         x509.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
@@ -1785,8 +1814,16 @@ public enum DevToolsExtrasEngine {
         x509.standardError = outPipe
 
         try x509.run()
-        try sClient.run()
-        inPipe.fileHandleForWriting.closeFile()
+        do {
+            try sClient.run()
+        } catch {
+            if x509.isRunning { x509.terminate() }
+            try? midPipe.fileHandleForWriting.close()
+            try? outPipe.fileHandleForReading.close()
+            x509.waitUntilExit()
+            throw error
+        }
+        try? inPipe.fileHandleForWriting.close()
 
         let deadline = Date().addingTimeInterval(6.0)
         while sClient.isRunning && Date() < deadline {
@@ -1794,13 +1831,13 @@ public enum DevToolsExtrasEngine {
         }
         if sClient.isRunning { sClient.terminate() }
         sClient.waitUntilExit()
-        midPipe.fileHandleForWriting.closeFile()
+        try? midPipe.fileHandleForWriting.close()
 
         let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
         x509.waitUntilExit()
         let outText = String(data: outData, encoding: .utf8) ?? ""
         guard x509.terminationStatus == 0 else {
-            throw DevToolsEngine.ToolError.invalidJSON(OmniL10n.locf("获取 %@:%@ 证书失败：%@", "\(cleanHost)", "\(port)", "\(outText.trimmingCharacters(in: .whitespacesAndNewlines))"))
+            throw DevToolsEngine.ToolError.certificateInspectionFailed(OmniL10n.locf("获取 %@:%@ 证书失败：%@", "\(cleanHost)", "\(cleanPort)", "\(outText.trimmingCharacters(in: .whitespacesAndNewlines))"))
         }
         return parseCertificateOpenSSLOutput(outText)
     }

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct DropShelfWorkspaceView: View {
     let appState: AppState
+    @State private var isDropTargeted = false
 
     var body: some View {
         ScrollView {
@@ -20,12 +21,12 @@ struct DropShelfWorkspaceView: View {
                     }
                 }
 
-                OmniCard {
+                OmniCard(highlightBorder: isDropTargeted ? Color.accentColor : nil) {
                     VStack(spacing: 12) {
                         Image(systemName: "tray.and.arrow.down.fill")
                             .font(.system(size: 32))
                             .foregroundStyle(.pink)
-                        Text(OmniL10n.locf("当前暂存文件：%@ 个", "\(appState.dropShelfURLs.count)"))
+                        Text(OmniL10n.locf("当前暂存文件：%@ 个（支持直接拖入此处）", "\(appState.dropShelfURLs.count)"))
                             .font(.headline)
 
                         HStack(spacing: 10) {
@@ -34,6 +35,10 @@ struct DropShelfWorkspaceView: View {
                             }
 
                             if !appState.dropShelfURLs.isEmpty {
+                                OmniActionButton(title: OmniL10n.loc("复制全部路径"), systemImage: "doc.on.doc", role: .secondary) {
+                                    let paths = appState.dropShelfURLs.map(\.path).joined(separator: "\n")
+                                    appState.clipboardService.copyPlainText(paths, toastMessage: OmniL10n.locf("已复制 %@ 个路径", "\(appState.dropShelfURLs.count)"))
+                                }
                                 OmniActionButton(title: appState.t("清空列表", "Clear All"), systemImage: "trash", role: .destructive) {
                                     appState.clearDropShelf()
                                 }
@@ -60,6 +65,19 @@ struct DropShelfWorkspaceView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
+                }
+                .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                    var accepted = false
+                    for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                        accepted = true
+                        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                            guard let url else { return }
+                            Task { @MainActor in
+                                appState.addDropShelfURLs([url])
+                            }
+                        }
+                    }
+                    return accepted
                 }
             }
             .padding(16)
@@ -102,13 +120,17 @@ struct ImageOptimizerView: View {
                                 selection: $format
                             )
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(OmniL10n.locf("压缩质量：%@%%", "\(Int((quality * 100).rounded()))"))
-                                    .font(OmniFont.secondary)
-                                    .monospacedDigit()
-                                Slider(value: $quality, in: 0.2...1.0, step: 0.02)
+                            if format != .png {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(OmniL10n.locf("压缩质量：%@%%", "\(Int((quality * 100).rounded()))"))
+                                        .font(OmniFont.secondary)
+                                        .monospacedDigit()
+                                    Slider(value: $quality, in: 0.2...1.0, step: 0.02)
+                                }
+                                .frame(width: 200)
+                            } else {
+                                OmniBadge(text: OmniL10n.loc("PNG 无损压缩"), color: .green)
                             }
-                            .frame(width: 200)
 
                             OmniPillToggle(title: OmniL10n.loc("限制最大边长"), isOn: $limitResolution)
                             if limitResolution {
@@ -135,7 +157,7 @@ struct ImageOptimizerView: View {
 
                                 OmniActionButton(
                                     title: isOptimizing ? OmniL10n.loc("处理中…") : OmniL10n.locf("开始批量优化 (%@)", "\(inputURLs.count)"),
-                                    systemImage: "sparkles",
+                                    systemImage: "photo.stack.fill",
                                     role: .primary
                                 ) { runOptimization() }
                                 .disabled(inputURLs.isEmpty || isOptimizing)
@@ -329,23 +351,33 @@ struct ImageOptimizerView: View {
 }
 
 struct SnippetsView: View {
+    @Environment(\.omniAskAI) private var omniAskAI
     let appState: AppState
     @State private var query = ""
+    @State private var selectedCategory: String? = nil
     @State private var showAddSheet = false
+    @State private var editingSnippet: SnippetItem? = nil
     @State private var newTitle = ""
     @State private var newKeyword = ""
     @State private var newCategory = "Shell"
     @State private var newContent = ""
     @State private var pendingDeleteSnippet: SnippetItem?
 
+    private var availableCategories: [String] {
+        Array(Set(appState.snippets.map(\.category))).sorted()
+    }
+
     private var filtered: [SnippetItem] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return appState.snippets }
-        return appState.snippets.filter {
-            $0.title.localizedCaseInsensitiveContains(q)
-                || $0.keyword.localizedCaseInsensitiveContains(q)
-                || $0.category.localizedCaseInsensitiveContains(q)
-                || $0.content.localizedCaseInsensitiveContains(q)
+        return appState.snippets.filter { item in
+            if let selectedCategory, item.category != selectedCategory {
+                return false
+            }
+            guard !q.isEmpty else { return true }
+            return item.title.localizedCaseInsensitiveContains(q)
+                || item.keyword.localizedCaseInsensitiveContains(q)
+                || item.category.localizedCaseInsensitiveContains(q)
+                || item.content.localizedCaseInsensitiveContains(q)
         }
     }
 
@@ -356,15 +388,51 @@ struct SnippetsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                OmniSearchField(placeholder: OmniL10n.loc("搜索标题、关键词或命令内容…"), text: $query)
-                OmniBadge(text: OmniL10n.locf("%@ 条片段", "\(filtered.count)"), color: .yellow)
-                OmniActionButton(title: OmniL10n.loc("新建片段"), systemImage: "plus", role: .primary) {
-                    newTitle = ""
-                    newKeyword = ""
-                    newCategory = "Shell"
-                    newContent = ""
-                    showAddSheet = true
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    OmniSearchField(placeholder: OmniL10n.loc("搜索标题、关键词或命令内容…"), text: $query)
+                    OmniBadge(text: OmniL10n.locf("%@ 条片段", "\(filtered.count)"), color: .yellow)
+                    if appState.isAIReady {
+                        OmniActionButton(title: OmniL10n.loc("AI 生成"), systemImage: "sparkles", role: .secondary) {
+                            let hint = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                            omniAskAI?(
+                                .generateCommand,
+                                hint.isEmpty
+                                    ? OmniL10n.loc("请帮我生成一条实用的 macOS / DevOps 命令行或脚本模板：")
+                                    : OmniL10n.locf("请为我生成一个可直接复用的 CLI 命令/代码片段：%@", hint)
+                            )
+                        }
+                    }
+                    OmniActionButton(title: OmniL10n.loc("新建片段"), systemImage: "plus", role: .primary) {
+                        editingSnippet = nil
+                        newTitle = ""
+                        newKeyword = ""
+                        newCategory = selectedCategory ?? "Shell"
+                        newContent = ""
+                        showAddSheet = true
+                    }
+                }
+
+                if availableCategories.count > 1 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            Button {
+                                selectedCategory = nil
+                            } label: {
+                                OmniBadge(text: OmniL10n.loc("全部"), color: selectedCategory == nil ? .accentColor : .secondary)
+                            }
+                            .buttonStyle(.plain)
+
+                            ForEach(availableCategories, id: \.self) { cat in
+                                Button {
+                                    selectedCategory = cat
+                                } label: {
+                                    OmniBadge(text: cat, color: selectedCategory == cat ? .accentColor : .secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
                 }
             }
             .padding(16)
@@ -389,6 +457,19 @@ struct SnippetsView: View {
                                         OmniBadge(text: item.category, color: .accentColor)
                                         ShortcutBadge(text: item.keyword)
                                         Spacer()
+                                        if appState.isAIReady {
+                                            OmniActionButton(title: OmniL10n.loc("AI 解释"), systemImage: "sparkles", role: .secondary, height: 26) {
+                                                omniAskAI?(.ask, OmniL10n.locf("请逐行解释以下命令行/脚本代码片段的作用、参数含义与潜在风险：\n%@", item.content))
+                                            }
+                                        }
+                                        OmniActionButton(title: OmniL10n.loc("编辑"), systemImage: "pencil", role: .secondary, height: 26) {
+                                            editingSnippet = item
+                                            newTitle = item.title
+                                            newKeyword = item.keyword
+                                            newCategory = item.category
+                                            newContent = item.content
+                                            showAddSheet = true
+                                        }
                                         CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: item.content)
                                         OmniActionButton(title: OmniL10n.loc("删除"), systemImage: "trash", role: .destructive, height: 26) {
                                             pendingDeleteSnippet = item
@@ -411,7 +492,7 @@ struct SnippetsView: View {
         }
         .sheet(isPresented: $showAddSheet) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(OmniL10n.loc("新建代码片段"))
+                Text(editingSnippet == nil ? OmniL10n.loc("新建代码片段") : OmniL10n.loc("编辑代码片段"))
                     .font(.system(size: 15, weight: .semibold))
                 OmniTextField(placeholder: OmniL10n.loc("标题（如：查看占用端口）"), text: $newTitle, monospaced: false)
                 HStack(spacing: 8) {
@@ -430,12 +511,21 @@ struct SnippetsView: View {
                         guard !trimmedTitle.isEmpty, !trimmedContent.isEmpty else { return }
                         let trimmedKeyword = newKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
                         let trimmedCat = newCategory.trimmingCharacters(in: .whitespacesAndNewlines)
-                        appState.addSnippet(
-                            title: trimmedTitle,
-                            keyword: trimmedKeyword.isEmpty ? "snippet" : trimmedKeyword,
-                            category: trimmedCat.isEmpty ? OmniL10n.loc("通用") : trimmedCat,
-                            content: trimmedContent
-                        )
+                        if var existing = editingSnippet {
+                            existing.title = trimmedTitle
+                            existing.keyword = trimmedKeyword.isEmpty ? "snippet" : trimmedKeyword
+                            existing.category = trimmedCat.isEmpty ? OmniL10n.loc("通用") : trimmedCat
+                            existing.content = trimmedContent
+                            appState.updateSnippet(existing)
+                        } else {
+                            appState.addSnippet(
+                                title: trimmedTitle,
+                                keyword: trimmedKeyword.isEmpty ? "snippet" : trimmedKeyword,
+                                category: trimmedCat.isEmpty ? OmniL10n.loc("通用") : trimmedCat,
+                                content: trimmedContent
+                            )
+                        }
+                        editingSnippet = nil
                         showAddSheet = false
                     }
                     .disabled(!canSaveNewSnippet)

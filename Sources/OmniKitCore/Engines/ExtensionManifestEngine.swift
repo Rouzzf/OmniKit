@@ -200,6 +200,20 @@ public enum ExtensionManifestError: LocalizedError, Equatable {
 public enum ExtensionManifestEngine {
     public static let manifestFileName = "omnikit-extension.json"
 
+    public static func isValidExtensionID(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != ".", trimmed != ".." else { return false }
+        guard !trimmed.contains("/"), !trimmed.contains("\\"), !trimmed.contains("\0"), !trimmed.contains("..") else {
+            return false
+        }
+        guard let first = trimmed.unicodeScalars.first,
+              CharacterSet.alphanumerics.contains(first) else {
+            return false
+        }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+        return trimmed.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
     public static func parseManifest(from data: Data) throws -> OmniExtensionManifest {
         let decoded: OmniExtensionManifest
         do {
@@ -212,9 +226,7 @@ public enum ExtensionManifestEngine {
         let cleanName = decoded.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanEntry = decoded.entryScript.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        guard !cleanID.isEmpty,
-              !cleanID.contains("/"),
-              !cleanID.contains("..") else {
+        guard isValidExtensionID(cleanID) else {
             throw ExtensionManifestError.invalidManifest(OmniL10n.loc("id 不能为空且不能包含路径分隔符"))
         }
         guard !cleanName.isEmpty else {
@@ -303,13 +315,27 @@ public enum ExtensionManifestEngine {
         }
 
         try fm.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
-        let destDir = rootDirectory.appendingPathComponent(manifest.id, isDirectory: true)
+        let cleanID = manifest.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isValidExtensionID(cleanID) else {
+            throw ExtensionManifestError.invalidManifest(OmniL10n.loc("id 不能为空且不能包含路径分隔符"))
+        }
+        let stdRoot = rootDirectory.standardizedFileURL
+        let destDir = stdRoot.appendingPathComponent(cleanID, isDirectory: true).standardizedFileURL
+        guard destDir.deletingLastPathComponent() == stdRoot else {
+            throw ExtensionManifestError.invalidManifest(OmniL10n.loc("id 不能为空且不能包含路径分隔符"))
+        }
         if fm.fileExists(atPath: destDir.path) {
             try fm.removeItem(at: destDir)
         }
         try fm.copyItem(at: sourceDirectory, to: destDir)
 
         let destScriptURL = destDir.appendingPathComponent(manifest.entryScript)
+        let resolvedRoot = destDir.resolvingSymlinksInPath().path
+        let resolvedScript = destScriptURL.resolvingSymlinksInPath().path
+        guard resolvedScript.hasPrefix(resolvedRoot + "/") else {
+            try? fm.removeItem(at: destDir)
+            throw ExtensionManifestError.unsafeEntryScript(manifest.entryScript)
+        }
         try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destScriptURL.path)
         let preview = (try? String(contentsOf: destScriptURL, encoding: .utf8)) ?? ""
 
@@ -324,18 +350,26 @@ public enum ExtensionManifestEngine {
 
     public static func uninstallExtension(id: String, in rootDirectory: URL) throws {
         let fm = FileManager.default
-        guard !id.isEmpty, !id.contains("/"), !id.contains("..") else {
+        let cleanID = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isValidExtensionID(cleanID) else {
             throw ExtensionManifestError.extensionNotFound(id)
         }
-        let directURL = rootDirectory.appendingPathComponent(id, isDirectory: true)
+        let stdRoot = rootDirectory.standardizedFileURL
+        let directURL = stdRoot.appendingPathComponent(cleanID, isDirectory: true).standardizedFileURL
+        guard directURL.deletingLastPathComponent() == stdRoot else {
+            throw ExtensionManifestError.extensionNotFound(id)
+        }
         if fm.fileExists(atPath: directURL.path) {
             try fm.removeItem(at: directURL)
             return
         }
         let discovered = discoverExtensions(in: rootDirectory, seedExamplesIfEmpty: false)
-        if let match = discovered.first(where: { $0.id == id }) {
-            try fm.removeItem(atPath: match.directoryPath)
-            return
+        if let match = discovered.first(where: { $0.id == cleanID }) {
+            let matchURL = URL(fileURLWithPath: match.directoryPath).standardizedFileURL
+            if matchURL.deletingLastPathComponent() == stdRoot {
+                try fm.removeItem(at: matchURL)
+                return
+            }
         }
         throw ExtensionManifestError.extensionNotFound(id)
     }
@@ -370,7 +404,7 @@ public enum ExtensionManifestEngine {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
             .replacingOccurrences(of: " ", with: "-")
-        guard !cleanID.isEmpty, !cleanID.contains("/"), !cleanID.contains("..") else {
+        guard isValidExtensionID(cleanID) else {
             throw ExtensionManifestError.invalidManifest(OmniL10n.loc("扩展 ID 不能为空且不能包含路径分隔符"))
         }
         let cleanName = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -394,6 +428,16 @@ public enum ExtensionManifestEngine {
             outputMode: outputMode,
             argument: ExtensionArgumentSpec(name: "query", placeholder: "Optional argument", required: false)
         )
+
+        let pySafeName: String = {
+            if let d = try? JSONSerialization.data(withJSONObject: [cleanName], options: []),
+               let arr = String(data: d, encoding: .utf8),
+               arr.count >= 2 {
+                return String(arr.dropFirst().dropLast())
+            }
+            return "\"Extension\""
+        }()
+        let bashSafeName = RightClickHelperEngine.shellSingleQuote(cleanName)
 
         let scriptBody: String
         if usePython {
@@ -426,8 +470,9 @@ public enum ExtensionManifestEngine {
                 #!/usr/bin/env python3
                 import os
 
+                ext_name = \(pySafeName)
                 arg = os.environ.get("OMNIKIT_ARG", "").strip() or "OmniKit"
-                print(f"Hello from \(cleanName): {arg}")
+                print(f"Hello from {ext_name}: {arg}")
                 """
             }
         } else {
@@ -463,8 +508,9 @@ public enum ExtensionManifestEngine {
                 scriptBody = """
                 #!/usr/bin/env bash
                 set -euo pipefail
+                EXT_NAME=\(bashSafeName)
                 ARG="${OMNIKIT_ARG:-OmniKit}"
-                echo "Hello from \(cleanName): $ARG"
+                printf 'Hello from %s: %s\\n' "$EXT_NAME" "$ARG"
                 """
             }
         }
@@ -514,14 +560,36 @@ public enum ExtensionManifestEngine {
         proc.standardOutput = outPipe
         proc.standardError = errPipe
 
+        let doneSem = DispatchSemaphore(value: 0)
+        proc.terminationHandler = { _ in
+            doneSem.signal()
+        }
+
         do {
             try proc.run()
-            let doneSem = DispatchSemaphore(value: 0)
-            proc.terminationHandler = { _ in
-                doneSem.signal()
+
+            var outData = Data()
+            var errData = Data()
+            let readGroup = DispatchGroup()
+            readGroup.enter()
+            DispatchQueue.global(qos: .utility).async {
+                outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+                readGroup.leave()
             }
+            readGroup.enter()
+            DispatchQueue.global(qos: .utility).async {
+                errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                readGroup.leave()
+            }
+
             if doneSem.wait(timeout: .now() + timeoutSeconds) == .timedOut {
                 proc.terminate()
+                if doneSem.wait(timeout: .now() + 0.5) == .timedOut {
+                    kill(proc.processIdentifier, SIGKILL)
+                }
+                _ = readGroup.wait(timeout: .now() + 0.5)
+                try? outPipe.fileHandleForReading.close()
+                try? errPipe.fileHandleForReading.close()
                 return ExtensionRunResult(
                     exitCode: -1,
                     stdout: "",
@@ -529,8 +597,7 @@ public enum ExtensionManifestEngine {
                     outputMode: ext.manifest.outputMode
                 )
             }
-            let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            _ = readGroup.wait(timeout: .now() + 1.0)
             let stdout = String(data: outData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let stderr = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return ExtensionRunResult(

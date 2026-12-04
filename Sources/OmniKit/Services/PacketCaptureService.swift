@@ -587,7 +587,7 @@ private final class ProxyRelaySession: @unchecked Sendable {
                         self?.readUpstreamHTTPResponse(initial: initialExchange, upstream: upstream)
                     }
                 })
-            case .failed(let err):
+            case .failed(let err), .waiting(let err):
                 let badGateway = Data("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
                 self.clientConnection.send(content: badGateway, completion: .contentProcessed { [weak self] _ in
                     self?.finishPlainHTTP(initial: initialExchange, errorMessage: err.localizedDescription)
@@ -695,7 +695,7 @@ private final class ProxyRelaySession: @unchecked Sendable {
                     self.onRecord(tunnelExchange)
                     self.relayBidirectional(exchange: tunnelExchange, upstream: upstream)
                 })
-            case .failed(let err):
+            case .failed(let err), .waiting(let err):
                 tunnelExchange.statusCode = 502
                 tunnelExchange.statusText = "Bad Gateway"
                 tunnelExchange.errorMessage = err.localizedDescription
@@ -804,10 +804,12 @@ private final class ProxyRelaySession: @unchecked Sendable {
     }
 
     func closeAll() {
-        guard !closed else { return }
-        closed = true
-        clientConnection.cancel()
-        upstreamConnection?.cancel()
-        onClose(exchangeID)
+        queue.async { [self] in
+            guard !self.closed else { return }
+            self.closed = true
+            self.clientConnection.cancel()
+            self.upstreamConnection?.cancel()
+            self.onClose(self.exchangeID)
+        }
     }
 }

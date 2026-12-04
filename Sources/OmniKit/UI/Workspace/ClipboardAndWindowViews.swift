@@ -137,11 +137,46 @@ struct ClipboardHistoryView: View {
                             Spacer()
 
                             if current.kind == .image, let cg = decodedCGImage {
+                                if appState.isAIReady {
+                                    OmniActionButton(title: OmniL10n.loc("AI 识图"), systemImage: "sparkles", role: .secondary) {
+                                        appState.aiService.cancelCurrentRun()
+                                        appState.aiService.archiveCurrentConversationIfNeeded()
+                                        appState.openAIAssistant(action: .ask, initialInput: "", autoRun: false)
+                                        appState.aiService.attachImage(cgImage: cg)
+                                    }
+                                }
                                 OmniActionButton(title: OmniL10n.loc("OCR 识字"), systemImage: "text.viewfinder", role: .secondary) {
                                     appState.screenshotService.performOCR(on: cg)
                                 }
                                 OmniActionButton(title: OmniL10n.loc("识字并翻译"), systemImage: "character.book.closed.fill", role: .secondary) {
                                     appState.screenshotService.performOCRTranslate(on: cg)
+                                }
+                            } else if let txt = current.text, !txt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                if current.kind == .url,
+                                   let rawURL = URL(string: txt.trimmingCharacters(in: .whitespacesAndNewlines)),
+                                   rawURL.scheme == "http" || rawURL.scheme == "https" {
+                                    OmniActionButton(title: OmniL10n.loc("打开链接"), systemImage: "safari", role: .secondary, height: 28) {
+                                        NSWorkspace.shared.open(rawURL)
+                                    }
+                                }
+                                if let instant = primaryDetectedMatch?.instantCopyValue, !instant.isEmpty {
+                                    CopyActionButton(title: "= \(instant)", valueToCopy: instant, toastMessage: OmniL10n.locf("已复制 %@", instant), compact: true)
+                                }
+                                if appState.isAIReady {
+                                    let isTrace = ClipboardIntentDetector.looksLikeErrorOrStackTrace(txt)
+                                    OmniActionButton(
+                                        title: isTrace ? OmniL10n.loc("AI 排错") : OmniL10n.loc("交给 AI"),
+                                        systemImage: "sparkles",
+                                        role: .secondary,
+                                        height: 28
+                                    ) {
+                                        appState.openAIAssistant(
+                                            action: isTrace ? .explainError : .ask,
+                                            initialInput: txt,
+                                            autoRun: isTrace
+                                        )
+                                    }
+                                    .keyboardShortcut("i", modifiers: .command)
                                 }
                             }
 
@@ -205,6 +240,7 @@ struct ClipboardHistoryView: View {
         case .cron: return .devCron
         case .hexColor: return .devColorLab
         case .urlEncoded, .base64: return .devEncoder
+        case .timezone: return .devTimestamp
         default: return nil
         }
     }

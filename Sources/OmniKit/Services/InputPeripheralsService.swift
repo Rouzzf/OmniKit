@@ -9,6 +9,16 @@ private final class ScrollTapBox: @unchecked Sendable {
     var config = MouseScrollConfig()
     var tap: CFMachPort?
     var runLoopSource: CFRunLoopSource?
+
+    deinit {
+        if let source = runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        if let tap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
+    }
 }
 
 @Observable
@@ -18,6 +28,7 @@ final class InputPeripheralsService {
     private let smokeTestMode: Bool
     private let inputRulesURL: URL
     private let textRulesURL: URL
+    weak var clipboardMonitor: ClipboardMonitorService?
 
     var autoSwitchInputEnabled: Bool {
         didSet {
@@ -48,6 +59,7 @@ final class InputPeripheralsService {
     }
     var textRules: [TextExpansionRule] = []
     private(set) var tapError: String?
+    private var isModuleEnabled: Bool = true
 
     @ObservationIgnored private var appActivateObserver: NSObjectProtocol?
     @ObservationIgnored private var keyDownGlobalMonitor: Any?
@@ -89,6 +101,17 @@ final class InputPeripheralsService {
             syncTextExpanderMonitor()
         } else {
             textRules = TextExpanderEngine.defaultRules
+        }
+    }
+
+    func setModuleEnabled(_ enabled: Bool) {
+        isModuleEnabled = enabled
+        if !enabled {
+            shutdown()
+        } else {
+            syncAppObserver()
+            syncScrollTap()
+            syncTextExpanderMonitor()
         }
     }
 
@@ -143,7 +166,7 @@ final class InputPeripheralsService {
             NSWorkspace.shared.notificationCenter.removeObserver(appActivateObserver)
             self.appActivateObserver = nil
         }
-        guard autoSwitchInputEnabled && !smokeTestMode else { return }
+        guard isModuleEnabled && autoSwitchInputEnabled && !smokeTestMode else { return }
 
         appActivateObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
@@ -183,7 +206,7 @@ final class InputPeripheralsService {
         scrollTapBox.config = mouseScrollConfig
         scrollTapBox.lock.unlock()
 
-        guard !smokeTestMode, mouseScrollConfig.enabled else {
+        guard isModuleEnabled, !smokeTestMode, mouseScrollConfig.enabled else {
             teardownScrollTap()
             tapError = nil
             return
@@ -269,9 +292,18 @@ final class InputPeripheralsService {
     // MARK: - Text Expander
 
     func addTextRule(_ rule: TextExpansionRule) {
-        textRules.removeAll { $0.trigger == rule.trigger }
+        textRules.removeAll { $0.id == rule.id || $0.trigger == rule.trigger }
         textRules.insert(rule, at: 0)
         saveTextRules()
+    }
+
+    func updateTextRule(_ rule: TextExpansionRule) {
+        if let idx = textRules.firstIndex(where: { $0.id == rule.id }) {
+            textRules[idx] = rule
+            saveTextRules()
+        } else {
+            addTextRule(rule)
+        }
     }
 
     func toggleTextRule(id: UUID) {
@@ -311,7 +343,7 @@ final class InputPeripheralsService {
             NSEvent.removeMonitor(keyDownGlobalMonitor)
             self.keyDownGlobalMonitor = nil
         }
-        guard !smokeTestMode, textExpanderEnabled, AXIsProcessTrusted() else { return }
+        guard isModuleEnabled, !smokeTestMode, textExpanderEnabled, AXIsProcessTrusted() else { return }
 
         keyDownGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let chars = event.characters
@@ -355,7 +387,11 @@ final class InputPeripheralsService {
 
     private func performTextReplacement(triggerLength: Int, replacement: String) {
         isApplyingExpansion = true
-        let priorString = NSPasteboard.general.string(forType: .string)
+        let pb = NSPasteboard.general
+        let hadExistingItems = !(pb.pasteboardItems ?? []).isEmpty
+        let savedItems = Self.snapshotPasteboardItems(pb)
+
+        clipboardMonitor?.isSuppressed = true
 
         // Delete typed trigger characters
         let src = CGEventSource(stateID: .hidSystemState)
@@ -367,7 +403,6 @@ final class InputPeripheralsService {
             }
         }
 
-        let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(replacement, forType: .string)
 
@@ -380,12 +415,40 @@ final class InputPeripheralsService {
             vUp?.post(tap: .cghidEventTap)
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
-                if let priorString {
-                    pb.clearContents()
-                    pb.setString(priorString, forType: .string)
+                guard let self else { return }
+                if !savedItems.isEmpty || !hadExistingItems {
+                    Self.restorePasteboardItems(savedItems, to: pb)
                 }
-                self?.isApplyingExpansion = false
+                self.clipboardMonitor?.syncChangeCount()
+                self.clipboardMonitor?.isSuppressed = false
+                self.isApplyingExpansion = false
             }
         }
+    }
+
+    private static func snapshotPasteboardItems(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
+        guard let items = pasteboard.pasteboardItems else { return [] }
+        return items.compactMap { item in
+            var dict: [NSPasteboard.PasteboardType: Data] = [:]
+            for type in item.types {
+                if let data = item.data(forType: type) {
+                    dict[type] = data
+                }
+            }
+            return dict.isEmpty ? nil : dict
+        }
+    }
+
+    private static func restorePasteboardItems(_ snapshot: [[NSPasteboard.PasteboardType: Data]], to pasteboard: NSPasteboard) {
+        pasteboard.clearContents()
+        guard !snapshot.isEmpty else { return }
+        let restored: [NSPasteboardItem] = snapshot.map { dict in
+            let item = NSPasteboardItem()
+            for (type, data) in dict {
+                item.setData(data, forType: type)
+            }
+            return item
+        }
+        pasteboard.writeObjects(restored)
     }
 }

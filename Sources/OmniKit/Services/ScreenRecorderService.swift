@@ -236,7 +236,9 @@ final class ScreenRecorderService {
     @ObservationIgnored private var countdownPanel: RecordingCountdownPanel?
     @ObservationIgnored private var resultOverlayPanel: RecordingResultOverlayPanel?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
+    @ObservationIgnored private var startupTask: Task<Void, Never>?
     @ObservationIgnored private var resultDismissTask: Task<Void, Never>?
+    @ObservationIgnored private var captureSessionToken: Int = 0
     @ObservationIgnored private var didEnableKeystrokeForSession = false
     @ObservationIgnored private var recordingStartedAt: Date?
     @ObservationIgnored private var activeOutputURL: URL?
@@ -285,6 +287,9 @@ final class ScreenRecorderService {
     func stopRecording() {
         guard isRecording else { return }
         isRecording = false
+        captureSessionToken &+= 1
+        startupTask?.cancel()
+        startupTask = nil
         durationTimer?.invalidate()
         durationTimer = nil
         controlHUDPanel?.orderOut(nil)
@@ -366,6 +371,17 @@ final class ScreenRecorderService {
                 ToastHUDController.shared.show(message: OmniL10n.locf("导出失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle", accent: .red)
             }
         }
+    }
+
+    func removeRecord(id: UUID, deleteFile: Bool = false) {
+        if deleteFile, let item = history.first(where: { $0.id == id }) {
+            try? FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+        }
+        history.removeAll { $0.id == id }
+    }
+
+    func clearHistory() {
+        history.removeAll()
     }
 
     func shutdown() {
@@ -459,11 +475,20 @@ final class ScreenRecorderService {
 
         let targetFPS = max(4, min(30, config.fps))
         let snapshotCfg = config
+        captureSessionToken &+= 1
+        let sessionToken = captureSessionToken
 
-        Task { [weak self] in
+        startupTask?.cancel()
+        startupTask = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if self.captureSessionToken == sessionToken {
+                    self.startupTask = nil
+                }
+            }
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard !Task.isCancelled, self.captureSessionToken == sessionToken, self.isRecording else { return }
                 let screenNumber = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
                 guard let display = content.displays.first(where: { $0.displayID == screenNumber }) ?? content.displays.first else {
                     self.lastError = OmniL10n.loc("未找到显示器")
@@ -535,6 +560,7 @@ final class ScreenRecorderService {
                     }
                 }
 
+                guard !Task.isCancelled, self.captureSessionToken == sessionToken, self.isRecording else { return }
                 let scStream = SCStream(filter: filter, configuration: streamCfg, delegate: coord)
                 try scStream.addStreamOutput(coord, type: .screen, sampleHandlerQueue: coord.sampleQueue)
                 if snapshotCfg.format == .mp4 && snapshotCfg.recordSystemAudio {
@@ -546,7 +572,13 @@ final class ScreenRecorderService {
                 self.coordinator = coord
                 self.stream = scStream
                 try await scStream.startCapture()
+                if Task.isCancelled || self.captureSessionToken != sessionToken || !self.isRecording {
+                    try? await scStream.stopCapture()
+                    self.stream = nil
+                    self.coordinator = nil
+                }
             } catch {
+                guard !Task.isCancelled, self.captureSessionToken == sessionToken else { return }
                 self.lastError = error.localizedDescription
                 self.isRecording = false
                 self.durationTimer?.invalidate()

@@ -154,6 +154,11 @@ final class TunnelManagerService {
             arguments = profile.buildSSHArguments()
         }
 
+        guard !arguments.isEmpty else {
+            statusByID[id] = .error(OmniL10n.loc("请填写公网 SSH 主机"))
+            return
+        }
+
         statusByID[id] = .connecting
         cloudflareURLByID.removeValue(forKey: id)
         startedAtByID[id] = Date()

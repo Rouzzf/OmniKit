@@ -135,12 +135,35 @@ private struct OCRResultView: View {
                         .keyboardShortcut(.cancelAction)
                     Spacer()
                     if let onSendToAI {
-                        OmniActionButton(title: OmniL10n.loc("AI 排错"), systemImage: "ladybug.fill", role: .secondary) {
-                            onSendToAI(editableText, .explainError)
+                        Menu {
+                            Button {
+                                onSendToAI(editableText, .ocrDigest)
+                            } label: {
+                                Label(OmniL10n.loc("AI 总结"), systemImage: "sparkles")
+                            }
+                            Button {
+                                onSendToAI(editableText, .explainError)
+                            } label: {
+                                Label(OmniL10n.loc("AI 报错排查"), systemImage: "ladybug.fill")
+                            }
+                            Button {
+                                onSendToAI(editableText, .polish)
+                            } label: {
+                                Label(OmniL10n.loc("AI 文本润色"), systemImage: "wand.and.stars")
+                            }
+                        } label: {
+                            Label(OmniL10n.loc("AI 处理"), systemImage: "sparkles")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .padding(.horizontal, 10)
+                                .frame(height: 30)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(Color.purple.opacity(0.14))
+                                )
+                                .foregroundStyle(.purple)
                         }
-                        OmniActionButton(title: OmniL10n.loc("AI 总结"), systemImage: "sparkles", role: .secondary) {
-                            onSendToAI(editableText, .ocrDigest)
-                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
                     }
                     if let onTranslate {
                         OmniActionButton(title: OmniL10n.loc("翻译文本"), systemImage: "character.book.closed.fill", role: .primary) {

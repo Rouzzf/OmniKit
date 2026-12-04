@@ -55,6 +55,15 @@ final class KeepAwakeService {
     private(set) var activePreset: DurationPreset = .indefinite
     private(set) var expiresAt: Date?
     private(set) var remainingSeconds: TimeInterval?
+    var autoDisableOnLowBattery: Bool = false {
+        didSet {
+            UserDefaults.standard.set(autoDisableOnLowBattery, forKey: "omnikit.keepAwake.autoDisableLowBattery")
+        }
+    }
+
+    init() {
+        self.autoDisableOnLowBattery = UserDefaults.standard.object(forKey: "omnikit.keepAwake.autoDisableLowBattery") as? Bool ?? false
+    }
 
     @ObservationIgnored private let resources = KeepAwakeResourceBag()
 

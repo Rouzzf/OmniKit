@@ -14,6 +14,7 @@ public enum DetectedIntentKind: String, Sendable, Equatable {
     case url
     case unitConversion
     case timezone
+    case stackTrace
 }
 
 public struct SmartMatchResult: Identifiable, Equatable, Sendable {
@@ -358,7 +359,50 @@ public enum ClipboardIntentDetector {
             ))
         }
 
+        // 14. Error / Stack trace detection (eligible for contextual AI diagnosis when ready)
+        if matches.isEmpty, looksLikeErrorOrStackTrace(trimmed) {
+            matches.append(SmartMatchResult(
+                id: "stackTrace",
+                kind: .stackTrace,
+                title: OmniL10n.loc("检测到报错堆栈 / 异常日志"),
+                subtitle: trimmed.components(separatedBy: .newlines).first ?? String(trimmed.prefix(80)),
+                badge: OmniL10n.loc("报错日志"),
+                sfSymbol: "ladybug.fill",
+                toolPayload: "module:aiAssistant",
+                initialInput: trimmed,
+                instantCopyValue: nil,
+                previewContent: trimmed,
+                previewLanguage: "text"
+            ))
+        }
+
         return matches
+    }
+
+    public static func looksLikeErrorOrStackTrace(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        let lineCount = text.components(separatedBy: .newlines).count
+        let indicators = [
+            "traceback (most recent call last)",
+            "fatal error:",
+            "unhandled exception",
+            "nullpointerexception",
+            "typeerror:",
+            "referenceerror:",
+            "syntaxerror:",
+            "segfault",
+            "segmentation fault",
+            "panic:",
+            "stack trace:",
+            "caused by:",
+            "error: command ",
+            "exit code ",
+            "errno "
+        ]
+        if indicators.contains(where: { lower.contains($0) }) {
+            return true
+        }
+        return lineCount >= 3 && (lower.contains("error:") || lower.contains("exception"))
     }
 
     private static func isTimestampCandidate(_ text: String) -> Bool {

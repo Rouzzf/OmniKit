@@ -11,6 +11,10 @@ private struct OmniAskAIEnvironmentKey: EnvironmentKey {
     static var defaultValue: (@MainActor @Sendable (AIQuickActionKind, String) -> Void)? { nil }
 }
 
+private struct OmniOpenToolEnvironmentKey: EnvironmentKey {
+    static var defaultValue: (@MainActor @Sendable (StandaloneToolID, String?) -> Void)? { nil }
+}
+
 extension EnvironmentValues {
     var omniLanguage: AppLanguage {
         get { self[OmniLanguageEnvironmentKey.self] }
@@ -20,6 +24,41 @@ extension EnvironmentValues {
     var omniAskAI: (@MainActor @Sendable (AIQuickActionKind, String) -> Void)? {
         get { self[OmniAskAIEnvironmentKey.self] }
         set { self[OmniAskAIEnvironmentKey.self] = newValue }
+    }
+
+    var omniOpenTool: (@MainActor @Sendable (StandaloneToolID, String?) -> Void)? {
+        get { self[OmniOpenToolEnvironmentKey.self] }
+        set { self[OmniOpenToolEnvironmentKey.self] = newValue }
+    }
+}
+
+enum OmniContrast {
+    static func relativeLuminance(hex: String) -> Double {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var value: UInt64 = 0
+        guard Scanner(string: cleaned).scanHexInt64(&value), cleaned.count >= 6 else { return 0.5 }
+        let r = Double((value >> 16) & 0xFF) / 255.0
+        let g = Double((value >> 8) & 0xFF) / 255.0
+        let b = Double(value & 0xFF) / 255.0
+        func linearize(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+    }
+
+    static func swatchForeground(forHex hex: String) -> Color {
+        relativeLuminance(hex: hex) > 0.52 ? Color.black.opacity(0.88) : Color.white
+    }
+
+    static func badgeForeground(_ color: Color, scheme: ColorScheme) -> Color {
+        guard scheme == .light else { return color }
+        let nsColor = NSColor(color).usingColorSpace(.sRGB) ?? NSColor.labelColor
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        nsColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        if lum > 0.52 {
+            // Darken bright accents (cyan/yellow/green) for WCAG AA legibility in Light Mode
+            return Color(nsColor: NSColor(srgbRed: r * 0.52, green: g * 0.52, blue: b * 0.52, alpha: a))
+        }
+        return color
     }
 }
 
@@ -343,6 +382,8 @@ struct OmniSegmentedControl<Option: Hashable>: View {
                     Text(option.label)
                         .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 10)
                         .frame(height: 24)
                         .background(
@@ -389,11 +430,13 @@ struct ShortcutBadge: View {
 }
 
 struct OmniBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
     let text: String
     var color: Color = .accentColor
     var showDot: Bool = false
 
     var body: some View {
+        let fg = OmniContrast.badgeForeground(color, scheme: colorScheme)
         HStack(spacing: 4.5) {
             if showDot {
                 Circle()
@@ -408,8 +451,26 @@ struct OmniBadge: View {
         .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule().fill(color.opacity(0.14)))
-        .foregroundStyle(color)
+        .background(Capsule().fill(color.opacity(colorScheme == .light ? 0.16 : 0.14)))
+        .foregroundStyle(fg)
+    }
+}
+
+struct OmniToolHeaderBar<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                content()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .background(OmniPalette.subtleSurface(colorScheme))
+
+            Divider().opacity(0.45)
+        }
     }
 }
 

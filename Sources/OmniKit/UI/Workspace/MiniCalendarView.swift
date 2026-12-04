@@ -4,7 +4,14 @@ import SwiftUI
 
 struct MiniCalendarView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniAskAI) private var omniAskAI
     let appState: AppState
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
 
     @State private var displayedYear: Int
     @State private var displayedMonth: Int
@@ -31,8 +38,32 @@ struct MiniCalendarView: View {
     }
 
     private var selectedDayEvents: [CalendarEventItem] {
+        eventsForDay(selectedDate)
+    }
+
+    private func eventsForDay(_ date: Date) -> [CalendarEventItem] {
         let cal = Calendar.current
-        return events.filter { cal.isDate($0.startDate, inSameDayAs: selectedDate) }
+        let dayStart = cal.startOfDay(for: date)
+        guard let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) else {
+            return events.filter { cal.isDate($0.startDate, inSameDayAs: date) }
+        }
+        return events.filter { ev in
+            if ev.endDate <= ev.startDate {
+                return cal.isDate(ev.startDate, inSameDayAs: date)
+            }
+            return ev.startDate < dayEnd && ev.endDate > dayStart
+        }
+    }
+
+    private var currentLocale: Locale {
+        switch OmniL10n.resolvedLanguage(for: appState.appLanguage) {
+        case .zhHans, .system: return Locale(identifier: "zh_Hans")
+        case .zhHant: return Locale(identifier: "zh_Hant")
+        case .en: return Locale(identifier: "en_US")
+        case .ja: return Locale(identifier: "ja_JP")
+        case .ko: return Locale(identifier: "ko_KR")
+        case .es: return Locale(identifier: "es_ES")
+        }
     }
 
     private var nextUpcomingMeeting: CalendarEventItem? {
@@ -75,9 +106,7 @@ struct MiniCalendarView: View {
                 }
 
                 // Weekday headers
-                let weekdayLabels = OmniL10n.resolvedLanguage(for: appState.appLanguage) == .en
-                    ? ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
-                    : [OmniL10n.loc("一"), OmniL10n.loc("二"), OmniL10n.loc("三"), OmniL10n.loc("四"), OmniL10n.loc("五"), OmniL10n.loc("六"), OmniL10n.loc("日")]
+                let weekdayLabels = localizedWeekdayHeaders
                 HStack(spacing: 4) {
                     Text(appState.t("周", "Wk"))
                         .font(.system(size: 10.5, weight: .semibold))
@@ -101,7 +130,7 @@ struct MiniCalendarView: View {
 
                             ForEach(row) { cell in
                                 let isSelected = Calendar.current.isDate(cell.date, inSameDayAs: selectedDate)
-                                let hasEvents = events.contains { Calendar.current.isDate($0.startDate, inSameDayAs: cell.date) }
+                                let hasEvents = !eventsForDay(cell.date).isEmpty
                                 Button {
                                     selectedDate = cell.date
                                 } label: {
@@ -158,6 +187,17 @@ struct MiniCalendarView: View {
                     Text(selectedDateTitle)
                         .font(.system(size: 15, weight: .bold))
                     Spacer()
+                    if appState.isAIReady && !selectedDayEvents.isEmpty {
+                        OmniActionButton(title: OmniL10n.loc("AI 今日简报"), systemImage: "sparkles", role: .secondary, height: 24) {
+                            let agenda = selectedDayEvents.map { ev in
+                                let locStr = (ev.location?.isEmpty == false) ? " @ \(ev.location!)" : ""
+                                let attStr = ev.attendees.isEmpty ? "" : " | Attendees: \(ev.attendees.prefix(6).joined(separator: ", "))"
+                                let noteStr = (ev.notes?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? "\n  Notes: \(ev.notes!.prefix(260))" : ""
+                                return "- [\(formatTimeSpan(ev))] \(ev.title)\(locStr)\(attStr)\(noteStr)"
+                            }.joined(separator: "\n")
+                            omniAskAI?(.summarize, OmniL10n.locf("请为以下「%@」日程生成一份简洁的今日时间安排与重点准备简报：\n%@", selectedDateTitle, agenda))
+                        }
+                    }
                     if authState == .authorized {
                         OmniActionButton(title: appState.t("刷新日程", "Refresh"), systemImage: "arrow.clockwise", role: .secondary, height: 24) {
                             reloadEvents()
@@ -204,28 +244,31 @@ struct MiniCalendarView: View {
                 }
 
                 if let next = nextUpcomingMeeting, let link = next.meetingLink {
-                    OmniCard(padding: 12, highlightBorder: .pink.opacity(0.5)) {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) {
-                                    OmniBadge(
-                                        text: CalendarMeetingEngine.relativeCountdownLabel(
-                                            to: next.startDate,
-                                            endDate: next.endDate,
-                                            lang: appState.appLanguage
-                                        ),
-                                        color: .pink,
-                                        showDot: true
-                                    )
-                                    OmniBadge(text: link.provider, color: .blue)
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        let _ = context.date
+                        OmniCard(padding: 12, highlightBorder: .pink.opacity(0.5)) {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        OmniBadge(
+                                            text: CalendarMeetingEngine.relativeCountdownLabel(
+                                                to: next.startDate,
+                                                endDate: next.endDate,
+                                                lang: appState.appLanguage
+                                            ),
+                                            color: .pink,
+                                            showDot: true
+                                        )
+                                        OmniBadge(text: link.provider, color: .blue)
+                                    }
+                                    Text(next.title)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .lineLimit(1)
                                 }
-                                Text(next.title)
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            OmniActionButton(title: appState.t("立即入会", "Join Now"), systemImage: "video.fill", role: .primary) {
-                                NSWorkspace.shared.open(link.url)
+                                Spacer()
+                                OmniActionButton(title: appState.t("立即入会", "Join Now"), systemImage: "video.fill", role: .primary) {
+                                    NSWorkspace.shared.open(link.url)
+                                }
                             }
                         }
                     }
@@ -259,10 +302,33 @@ struct MiniCalendarView: View {
                                                 Text(ev.calendarTitle)
                                                     .font(OmniFont.caption)
                                                     .foregroundStyle(.tertiary)
+                                                if let loc = ev.location?.trimmingCharacters(in: .whitespacesAndNewlines), !loc.isEmpty {
+                                                    Text("· \(loc)")
+                                                        .font(OmniFont.caption)
+                                                        .foregroundStyle(.secondary)
+                                                        .lineLimit(1)
+                                                }
                                             }
                                         }
 
                                         Spacer()
+
+                                        if appState.isAIReady {
+                                            Button {
+                                                let locStr = (ev.location?.isEmpty == false) ? "\nLocation: \(ev.location!)" : ""
+                                                let attStr = ev.attendees.isEmpty ? "" : "\nAttendees: \(ev.attendees.prefix(10).joined(separator: ", "))"
+                                                let noteStr = (ev.notes?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? "\nNotes:\n\(ev.notes!)" : ""
+                                                omniAskAI?(.summarize, OmniL10n.locf("请根据以下会议信息帮我生成简洁的会前准备要点、讨论问题与待确认事项：\n会议：%@\n时间：%@%@%@%@", ev.title, formatTimeSpan(ev), locStr, attStr, noteStr))
+                                            } label: {
+                                                Label(OmniL10n.loc("AI 备会"), systemImage: "sparkles")
+                                                    .font(.system(size: 11.5, weight: .medium))
+                                                    .padding(.horizontal, 8)
+                                                    .padding(.vertical, 4)
+                                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.12)))
+                                                    .foregroundStyle(Color.accentColor)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
 
                                         if let link = ev.meetingLink {
                                             OmniActionButton(title: appState.t("入会", "Join"), systemImage: "video.fill", role: .secondary, height: 26) {
@@ -286,32 +352,35 @@ struct MiniCalendarView: View {
         }
     }
 
+    private var localizedWeekdayHeaders: [String] {
+        let df = DateFormatter()
+        df.locale = currentLocale
+        let syms = df.shortWeekdaySymbols ?? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        guard syms.count == 7 else { return syms }
+        return Array(syms[1..<7]) + [syms[0]]
+    }
+
     private var monthHeaderTitle: String {
-        if OmniL10n.resolvedLanguage(for: appState.appLanguage) == .en {
-            let comps = DateComponents(year: displayedYear, month: displayedMonth, day: 1)
-            if let d = Calendar.current.date(from: comps) {
-                let df = DateFormatter()
-                df.locale = Locale(identifier: "en_US")
-                df.dateFormat = "MMM yyyy"
-                return df.string(from: d)
-            }
+        let comps = DateComponents(year: displayedYear, month: displayedMonth, day: 1)
+        if let d = Calendar.current.date(from: comps) {
+            let df = DateFormatter()
+            df.locale = currentLocale
+            df.setLocalizedDateFormatFromTemplate("yyyyMMM")
+            return df.string(from: d)
         }
-        return OmniL10n.locf("%@年 %@月", "\(String(displayedYear))", "\(displayedMonth)")
+        return "\(displayedYear)-\(displayedMonth)"
     }
 
     private var selectedDateTitle: String {
-        let isEn = OmniL10n.resolvedLanguage(for: appState.appLanguage) == .en
         let df = DateFormatter()
-        df.locale = Locale(identifier: isEn ? "en_US" : "zh_CN")
-        df.dateFormat = isEn ? "EEEE, MMM d" : OmniL10n.loc("M月d日 EEEE")
+        df.locale = currentLocale
+        df.setLocalizedDateFormatFromTemplate("MMMMdEEEE")
         return df.string(from: selectedDate)
     }
 
     private func formatTimeSpan(_ ev: CalendarEventItem) -> String {
         if ev.isAllDay { return appState.t("全天", "All Day") }
-        let df = DateFormatter()
-        df.dateFormat = "HH:mm"
-        return "\(df.string(from: ev.startDate)) – \(df.string(from: ev.endDate))"
+        return "\(Self.timeFormatter.string(from: ev.startDate)) – \(Self.timeFormatter.string(from: ev.endDate))"
     }
 
     private func shiftMonth(by delta: Int) {

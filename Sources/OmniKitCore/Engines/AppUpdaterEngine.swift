@@ -323,23 +323,36 @@ public enum AppUpdaterEngine {
                     return
                 }
 
+                let readLock = NSLock()
                 var data = Data()
                 let readGroup = DispatchGroup()
                 readGroup.enter()
                 DispatchQueue.global(qos: .utility).async {
-                    data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    let captured = pipe.fileHandleForReading.readDataToEndOfFile()
+                    readLock.lock()
+                    data = captured
+                    readLock.unlock()
                     readGroup.leave()
                 }
 
                 if sema.wait(timeout: .now() + 18) == .timedOut {
                     p.terminate()
                     _ = readGroup.wait(timeout: .now() + 0.3)
+                    try? pipe.fileHandleForReading.close()
                     continuation.resume(returning: ([], true, OmniL10n.loc("brew outdated 检查超时")))
                     return
                 }
-                _ = readGroup.wait(timeout: .now() + 0.5)
+                guard readGroup.wait(timeout: .now() + 1.5) == .success else {
+                    try? pipe.fileHandleForReading.close()
+                    continuation.resume(returning: ([], true, OmniL10n.loc("brew outdated 检查超时")))
+                    return
+                }
 
-                let candidates = parseBrewOutdatedJSON(data)
+                readLock.lock()
+                let snapshot = data
+                readLock.unlock()
+
+                let candidates = parseBrewOutdatedJSON(snapshot)
                 continuation.resume(returning: (candidates, true, nil))
             }
         }

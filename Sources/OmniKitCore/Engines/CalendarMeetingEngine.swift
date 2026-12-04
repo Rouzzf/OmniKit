@@ -22,6 +22,8 @@ public struct CalendarEventItem: Identifiable, Sendable, Equatable {
     public let calendarColorHex: String
     public let location: String?
     public let meetingLink: CalendarMeetingLink?
+    public let notes: String?
+    public let attendees: [String]
 
     public init(
         id: String,
@@ -32,7 +34,9 @@ public struct CalendarEventItem: Identifiable, Sendable, Equatable {
         calendarTitle: String,
         calendarColorHex: String,
         location: String?,
-        meetingLink: CalendarMeetingLink?
+        meetingLink: CalendarMeetingLink?,
+        notes: String? = nil,
+        attendees: [String] = []
     ) {
         self.id = id
         self.title = title
@@ -43,6 +47,8 @@ public struct CalendarEventItem: Identifiable, Sendable, Equatable {
         self.calendarColorHex = calendarColorHex
         self.location = location
         self.meetingLink = meetingLink
+        self.notes = notes
+        self.attendees = attendees
     }
 }
 
@@ -90,11 +96,11 @@ public enum CalendarMeetingEngine {
     public static func authorizationStatus() -> CalendarAuthState {
         let status = EKEventStore.authorizationStatus(for: .event)
         switch status {
-        case .fullAccess, .writeOnly, .authorized:
+        case .fullAccess, .authorized:
             return .authorized
         case .notDetermined:
             return .notDetermined
-        case .denied, .restricted:
+        case .writeOnly, .denied, .restricted:
             return .denied
         @unknown default:
             return .denied
@@ -123,6 +129,12 @@ public enum CalendarMeetingEngine {
                 .joined(separator: "\n")
             let link = extractMeetingLink(from: combinedText)
             let hex = colorHex(from: ev.calendar.cgColor)
+            let attendeeNames: [String] = (ev.attendees ?? []).compactMap { att in
+                let clean = att.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !clean.isEmpty { return clean }
+                let raw = att.url.absoluteString.replacingOccurrences(of: "mailto:", with: "")
+                return raw.isEmpty ? nil : raw
+            }
             return CalendarEventItem(
                 id: ev.eventIdentifier ?? UUID().uuidString,
                 title: ev.title ?? "无标题日程",
@@ -132,7 +144,9 @@ public enum CalendarMeetingEngine {
                 calendarTitle: ev.calendar.title,
                 calendarColorHex: hex,
                 location: ev.location,
-                meetingLink: link
+                meetingLink: link,
+                notes: ev.notes,
+                attendees: attendeeNames
             )
         }
         .sorted { $0.startDate < $1.startDate }
@@ -158,10 +172,12 @@ public enum CalendarMeetingEngine {
         ]
 
         for match in matches {
-            guard let url = match.url else { continue }
+            guard let url = match.url,
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https" else { continue }
             let host = (url.host ?? "").lowercased()
             for entry in providers {
-                if host.contains(entry.pattern) {
+                if host == entry.pattern || host.hasSuffix("." + entry.pattern) {
                     return CalendarMeetingLink(provider: entry.label, url: url)
                 }
             }

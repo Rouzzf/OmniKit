@@ -317,4 +317,59 @@ public enum BatchRenameEngine {
         if !cur.isEmpty { words.append(cur) }
         return words
     }
+
+    public struct AIRuleDraft: Codable, Sendable {
+        public var findText: String?
+        public var replaceText: String?
+        public var useRegex: Bool?
+        public var caseInsensitive: Bool?
+        public var prefix: String?
+        public var suffix: String?
+        public var extensionOverride: String?
+        public var enableNumbering: Bool?
+        public var startNumber: Int?
+        public var paddingDigits: Int?
+        public var numberSeparator: String?
+        public var caseTransform: String?
+    }
+
+    public static func decodeAIRuleJSON(from rawResponse: String) -> BatchRenameRule? {
+        var jsonCandidate = rawResponse.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let start = jsonCandidate.firstIndex(of: "{"),
+           let end = jsonCandidate.lastIndex(of: "}"),
+           start <= end {
+            jsonCandidate = String(jsonCandidate[start...end])
+        }
+        guard let data = jsonCandidate.data(using: .utf8),
+              let draft = try? JSONDecoder().decode(AIRuleDraft.self, from: data) else {
+            return nil
+        }
+
+        let resolvedCase: RenameCaseMode
+        switch draft.caseTransform?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "lowercase": resolvedCase = .lowercase
+        case "uppercase": resolvedCase = .uppercase
+        case "titlecase", "title": resolvedCase = .titleCase
+        case "snakecase", "snake_case", "snake": resolvedCase = .snakeCase
+        case "kebabcase", "kebab-case", "kebab": resolvedCase = .kebabCase
+        default: resolvedCase = .unchanged
+        }
+
+        return BatchRenameRule(
+            findText: draft.findText ?? "",
+            replaceText: draft.replaceText ?? "",
+            useRegex: draft.useRegex ?? false,
+            caseInsensitive: draft.caseInsensitive ?? true,
+            prefix: draft.prefix ?? "",
+            suffix: draft.suffix ?? "",
+            addNumbering: draft.enableNumbering ?? false,
+            numberStart: max(0, draft.startNumber ?? 1),
+            numberStep: 1,
+            numberPadding: max(1, min(8, draft.paddingDigits ?? 2)),
+            numberSeparator: draft.numberSeparator ?? "_",
+            numberPosition: .suffix,
+            caseMode: resolvedCase,
+            customExtension: draft.extensionOverride ?? ""
+        )
+    }
 }

@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 
 struct SystemMonitorView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniAskAI) private var omniAskAI
+    @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
 
     @State private var processQuery = ""
@@ -14,8 +16,9 @@ struct SystemMonitorView: View {
     @State private var filterNetworkOnly = false
     @State private var filterPortsOnly = false
     @State private var isListPaused = false
+    @State private var isHoveringProcessTable = false
     @State private var frozenRows: [UnifiedProcessRowData] = []
-    @State private var pendingKill: (pid: Int32, name: String)?
+    @State private var pendingKill: (pid: Int32, name: String, user: String)?
     @State private var inspectedPID: Int32?
     @State private var didBeginDetail = false
 
@@ -154,7 +157,7 @@ struct SystemMonitorView: View {
     }
 
     private var displayedProcesses: [UnifiedProcessRowData] {
-        let baseRows = isListPaused ? frozenRows : liveMergedProcesses
+        let baseRows = (isListPaused || isHoveringProcessTable) && !frozenRows.isEmpty ? frozenRows : liveMergedProcesses
         let q = processQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let filtered = baseRows.filter { item in
             if filterNetworkOnly && item.connections.isEmpty && (item.traffic?.downloadBps ?? 0) + (item.traffic?.uploadBps ?? 0) <= 0 {
@@ -246,6 +249,12 @@ struct SystemMonitorView: View {
 
                 Spacer()
 
+                if appState.isAIReady {
+                    OmniActionButton(title: OmniL10n.loc("AI 系统体检"), systemImage: "sparkles", role: .secondary, height: 28) {
+                        triggerAIHealthCheck()
+                    }
+                }
+
                 OmniActionButton(title: OmniL10n.loc("立即采样"), systemImage: "arrow.clockwise", role: .secondary, height: 28) {
                     appState.sampleOnce()
                     appState.refreshProcessTopLists()
@@ -306,9 +315,18 @@ struct SystemMonitorView: View {
                     appState.killAnyProcess(pid: target.pid, name: target.name, force: false)
                 }
             }
+            Button(OmniL10n.loc("强制结束 (SIGKILL)"), role: .destructive) {
+                if let target = pendingKill {
+                    pendingKill = nil
+                    appState.killAnyProcess(pid: target.pid, name: target.name, force: true)
+                }
+            }
         } message: {
             if let target = pendingKill {
-                Text(OmniL10n.locf("将终止进程「%@」(PID %@)。", "\(target.name)", "\(target.pid)"))
+                let isCritical = target.pid < 100 || target.user == "root"
+                Text(isCritical
+                    ? OmniL10n.locf("⚠️ 「%@」(PID %@ / %@) 为系统关键或 root 进程，强行终止可能导致系统或桌面异常！", "\(target.name)", "\(target.pid)", target.user)
+                    : OmniL10n.locf("将终止进程「%@」(PID %@)。若常规退出无效可选择 SIGKILL。", "\(target.name)", "\(target.pid)"))
             }
         }
     }
@@ -334,33 +352,36 @@ struct SystemMonitorView: View {
                                 VStack(alignment: .leading, spacing: 1.5) {
                                     Text("\(appState.metrics.cpuBrand) · \(appState.metrics.modelIdentifier)")
                                         .font(.system(size: 13.5, weight: .semibold))
+                                        .lineLimit(1)
                                     Text(OmniL10n.locf("%@P + %@E 核心 · 已运行 %@", lang: appState.appLanguage, "\(appState.metrics.performanceCores)", "\(appState.metrics.efficiencyCores)", SystemMetricsFormatter.formatUptime(appState.metrics.uptimeSeconds, lang: appState.appLanguage)))
                                         .font(.system(size: 11))
                                         .foregroundStyle(.secondary)
                                         .monospacedDigit()
+                                        .lineLimit(1)
                                 }
                             }
 
-                            Spacer()
+                            Spacer(minLength: 8)
 
-                            VStack(alignment: .trailing, spacing: 4) {
-                                HStack(spacing: 8) {
-                                    Text(String(format: "Load Avg: %.2f  %.2f  %.2f", appState.metrics.loadAverage1m, appState.metrics.loadAverage5m, appState.metrics.loadAverage15m))
-                                        .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                                        .foregroundStyle(.secondary)
-                                    OmniBadge(
-                                        text: appState.metrics.thermalStateLabel,
-                                        color: (appState.metrics.thermalStateLabel == OmniL10n.loc("温度正常") || appState.metrics.thermalStateLabel == "温度正常") ? .green : .orange,
-                                        showDot: true
-                                    )
-                                }
+                            HStack(spacing: 8) {
+                                Text(String(format: "Load Avg: %.2f  %.2f  %.2f", appState.metrics.loadAverage1m, appState.metrics.loadAverage5m, appState.metrics.loadAverage15m))
+                                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                                OmniBadge(
+                                    text: appState.metrics.thermalStateLabel,
+                                    color: ProcessInfo.processInfo.thermalState == .nominal ? .green : .orange,
+                                    showDot: true
+                                )
                             }
+                            .layoutPriority(1)
                         }
 
                         Divider().opacity(0.4)
 
                         // Intranet + Tunnel + Public GeoIP Strip
-                        ScrollView(.horizontal, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 8) {
                                 ipChip(
                                     badge: OmniL10n.loc("内网"),
@@ -387,22 +408,30 @@ struct SystemMonitorView: View {
                                     )
                                 }
 
-                                if let ip = traffic.publicIPInfo {
-                                    ipChip(
-                                        badge: OmniL10n.loc("出口"),
-                                        badgeColor: .green,
-                                        value: "\(ip.flagEmoji) \(ip.ip) · \(ip.compactGeoSummary)",
-                                        copyValue: ip.ip
-                                    )
-                                }
+                                Spacer(minLength: 0)
+                            }
 
-                                if let dom = traffic.domesticIPInfo, dom.ip != traffic.publicIPInfo?.ip {
-                                    ipChip(
-                                        badge: OmniL10n.loc("直连"),
-                                        badgeColor: .blue,
-                                        value: "\(dom.flagEmoji) \(dom.ip) · \(dom.compactGeoSummary)",
-                                        copyValue: dom.ip
-                                    )
+                            if traffic.publicIPInfo != nil || (traffic.domesticIPInfo != nil && traffic.domesticIPInfo?.ip != traffic.publicIPInfo?.ip) {
+                                HStack(spacing: 8) {
+                                    if let ip = traffic.publicIPInfo {
+                                        ipChip(
+                                            badge: OmniL10n.loc("出口"),
+                                            badgeColor: .green,
+                                            value: "\(ip.flagEmoji) \(ip.ip) · \(ip.compactGeoSummary)",
+                                            copyValue: ip.ip
+                                        )
+                                    }
+
+                                    if let dom = traffic.domesticIPInfo, dom.ip != traffic.publicIPInfo?.ip {
+                                        ipChip(
+                                            badge: OmniL10n.loc("直连"),
+                                            badgeColor: .blue,
+                                            value: "\(dom.flagEmoji) \(dom.ip) · \(dom.compactGeoSummary)",
+                                            copyValue: dom.ip
+                                        )
+                                    }
+
+                                    Spacer(minLength: 0)
                                 }
                             }
                         }
@@ -454,6 +483,11 @@ struct SystemMonitorView: View {
                         )
                         .frame(maxWidth: .infinity)
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        omniOpenTool?(.diskLens, nil)
+                    }
+                    .help(OmniL10n.loc("点击打开磁盘空间透视"))
 
                     OmniCard {
                         if appState.metrics.hasBattery {
@@ -669,7 +703,7 @@ struct SystemMonitorView: View {
                                     subDetail: OmniL10n.locf("%@ 线程", "\(proc.threadCount)"),
                                     accent: proc.cpuPercent > 50 ? .red : .blue,
                                     onInspect: { inspectedPID = proc.pid },
-                                    onKill: { pendingKill = (proc.pid, proc.name) }
+                                    onKill: { pendingKill = (proc.pid, proc.name, proc.user) }
                                 )
                             }
                         }
@@ -696,7 +730,7 @@ struct SystemMonitorView: View {
                                     subDetail: OmniL10n.locf("%@ 线程 · %@", "\(proc.threadCount)", "\(proc.user)"),
                                     accent: .purple,
                                     onInspect: { inspectedPID = proc.pid },
-                                    onKill: { pendingKill = (proc.pid, proc.name) }
+                                    onKill: { pendingKill = (proc.pid, proc.name, proc.user) }
                                 )
                             }
                         }
@@ -777,41 +811,6 @@ struct SystemMonitorView: View {
                     }
                     .buttonStyle(.plain)
                     .help(isListPaused ? OmniL10n.loc("恢复 1.5s 实时刷新列表") : OmniL10n.loc("冻结当前列表便于查找和排序"))
-                }
-
-                HStack(spacing: 8) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 5) {
-                            Text(OmniL10n.loc("排序:"))
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.secondary)
-                            ForEach(ProcessSortMode.allCases) { mode in
-                                let active = sortMode == mode
-                                Button {
-                                    toggleSort(mode)
-                                } label: {
-                                    HStack(spacing: 3) {
-                                        Text(mode.localizedTitle)
-                                        if active {
-                                            Image(systemName: sortAscending ? "chevron.up" : "chevron.down")
-                                                .font(.system(size: 8.5, weight: .bold))
-                                        }
-                                    }
-                                    .font(.system(size: 11, weight: active ? .semibold : .medium))
-                                    .padding(.horizontal, 8.5)
-                                    .frame(height: 24)
-                                    .background(
-                                        Capsule().fill(active ? Color.accentColor : OmniPalette.subtleSurface(colorScheme))
-                                    )
-                                    .foregroundStyle(active ? Color.white : Color.primary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-
-                    Spacer(minLength: 6)
-
                     Button {
                         sortAscending.toggle()
                     } label: {
@@ -822,16 +821,18 @@ struct SystemMonitorView: View {
                                 .font(.system(size: 11, weight: .medium))
                         }
                         .padding(.horizontal, 8)
-                        .frame(height: 24)
+                        .frame(height: 28)
                         .background(RoundedRectangle(cornerRadius: 6).fill(OmniPalette.subtleSurface(colorScheme)))
                         .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
 
-                    Text(OmniL10n.locf("共 %@ 个进程 · 点击表头亦可排序", "\(rows.count)"))
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
-                        .monospacedDigit()
+                    OmniBadge(
+                        text: isHoveringProcessTable && !isListPaused
+                            ? OmniL10n.locf("共 %@ 项 · 悬停稳态中", "\(rows.count)")
+                            : OmniL10n.locf("共 %@ 个进程", "\(rows.count)"),
+                        color: isHoveringProcessTable && !isListPaused ? .orange : .secondary
+                    )
                 }
             }
             .padding(.horizontal, 16)
@@ -875,17 +876,46 @@ struct SystemMonitorView: View {
                                     UnifiedProcessTableRow(
                                         item: item,
                                         onInspect: { inspectedPID = item.id },
-                                        onKill: { pendingKill = (item.id, item.resource.name) }
+                                        onKill: { pendingKill = (item.id, item.resource.name, item.resource.user) }
                                     )
                                 }
                             }
                             .padding(16)
+                        }
+                        .onHover { hovering in
+                            if hovering {
+                                if !isListPaused && frozenRows.isEmpty {
+                                    frozenRows = liveMergedProcesses
+                                }
+                                isHoveringProcessTable = true
+                            } else {
+                                isHoveringProcessTable = false
+                                if !isListPaused {
+                                    frozenRows.removeAll()
+                                }
+                            }
                         }
                     }
                     .frame(minWidth: 970)
                 }
             }
         }
+    }
+
+    private func triggerAIHealthCheck() {
+        let m = appState.metrics
+        let topCPU = appState.topCPUProcesses.prefix(5).map { "\($0.name)(\(String(format: "%.1f", $0.cpuPercent))%)" }.joined(separator: ", ")
+        let topMem = appState.topMemoryProcesses.prefix(5).map { "\($0.name)(\(SystemMetricsFormatter.formatBytes($0.memoryBytes)))" }.joined(separator: ", ")
+        let report = """
+        CPU: \(SystemMetricsFormatter.formatPercent(m.cpuTotal)) (Load Avg: \(String(format: "%.2f %.2f %.2f", m.loadAverage1m, m.loadAverage5m, m.loadAverage15m)))
+        GPU: \(String(format: "%.0f%%", m.gpuUtilizationPercent))
+        RAM: \(SystemMetricsFormatter.formatBytes(m.memoryUsedBytes)) / \(SystemMetricsFormatter.formatBytes(m.memoryTotalBytes)) (Swap: \(SystemMetricsFormatter.formatBytes(m.swapUsedBytes)))
+        Disk: \(SystemMetricsFormatter.formatBytes(m.diskUsedBytes)) / \(SystemMetricsFormatter.formatBytes(m.diskTotalBytes)) (\(SystemMetricsFormatter.formatPercent(m.diskUsageRatio)))
+        Thermal: \(m.thermalStateLabel)
+        Top CPU: \(topCPU)
+        Top Memory: \(topMem)
+        """
+        omniAskAI?(.summarize, OmniL10n.locf("请对以下当前 macOS 系统性能与负载快照做一次专业健康体检，指出瓶颈、异常占用与优化建议：\n%@", report))
     }
 
     private func sortableHeader(

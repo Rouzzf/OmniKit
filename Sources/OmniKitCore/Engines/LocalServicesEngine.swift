@@ -146,6 +146,58 @@ public enum LocalServicesEngine {
         }
     }
 
+    public static func fetchServiceLogs(_ service: LocalManagedService, tailLines: Int = 120) -> String {
+        let clampedLines = max(10, min(500, tailLines))
+        switch service.provider {
+        case .docker:
+            guard let docker = discoverDockerExecutable() else {
+                return OmniL10n.loc("未找到 docker 可执行文件")
+            }
+            let res = runCommand(executable: docker, arguments: ["logs", "--tail", "\(clampedLines)", service.name])
+            return res.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? OmniL10n.loc("暂无容器日志输出")
+                : res.output
+        case .homebrew:
+            let candidateDirs = ["/opt/homebrew/var/log", "/usr/local/var/log"]
+            var collected: [String] = []
+            for dir in candidateDirs {
+                let exact = "\(dir)/\(service.name).log"
+                if let text = tailFile(path: exact, maxLines: clampedLines) {
+                    collected.append("==> \(exact)\n\(text)")
+                }
+                let subDir = "\(dir)/\(service.name)"
+                if let entries = try? FileManager.default.contentsOfDirectory(atPath: subDir) {
+                    for file in entries.sorted() where file.hasSuffix(".log") {
+                        let p = "\(subDir)/\(file)"
+                        if let text = tailFile(path: p, maxLines: clampedLines) {
+                            collected.append("==> \(p)\n\(text)")
+                        }
+                    }
+                }
+            }
+            if !collected.isEmpty {
+                return collected.joined(separator: "\n\n")
+            }
+            if let brew = discoverBrewExecutable() {
+                let info = runCommand(executable: brew, arguments: ["services", "info", service.name])
+                if !info.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return info.output
+                }
+            }
+            return OmniL10n.loc("未找到 Homebrew 服务日志文件")
+        }
+    }
+
+    private static func tailFile(path: String, maxLines: Int) -> String? {
+        guard FileManager.default.fileExists(atPath: path),
+              let content = try? String(contentsOfFile: path, encoding: .utf8) else {
+            return nil
+        }
+        let lines = content.components(separatedBy: .newlines)
+        let tail = lines.suffix(maxLines).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return tail.isEmpty ? nil : tail
+    }
+
     private static func runCommand(executable: String, arguments: [String]) -> (exitCode: Int32, output: String) {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: executable)

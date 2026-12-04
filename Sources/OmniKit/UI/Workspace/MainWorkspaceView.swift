@@ -9,11 +9,20 @@ struct MainWorkspaceView: View {
     @State private var searchQuery = ""
     @State private var selectedCategory: ModuleCategory? = nil
     @State private var showEnabledOnly = false
+    @FocusState private var searchFocused: Bool
 
     private var lang: AppLanguage { appState.appLanguage }
 
+    private enum HubSection {
+        case coreModules
+        case quickOverlays
+        case devUtilities
+    }
+
     private struct HubToolTile: Identifiable {
         let id: String
+        let section: HubSection
+        let moduleID: ModuleID?
         let title: String
         let subtitle: String
         let icon: String
@@ -27,9 +36,21 @@ struct MainWorkspaceView: View {
     private var allTiles: [HubToolTile] {
         var tiles: [HubToolTile] = []
 
-        for desc in OmniModuleDescriptor.all where desc.id != .devTools {
+        // Put AI Assistant at the top of Core Modules so its primary Hub entry is immediately discoverable
+        let orderedDescriptors = OmniModuleDescriptor.all
+            .filter { $0.id != .devTools }
+            .sorted { lhs, rhs in
+                if lhs.id == .aiAssistant && rhs.id != .aiAssistant { return true }
+                if rhs.id == .aiAssistant && lhs.id != .aiAssistant { return false }
+                return false
+            }
+
+        for desc in orderedDescriptors {
+            let tileID = "hub_mod_\(desc.id.rawValue)"
             tiles.append(HubToolTile(
-                id: "hub_mod_\(desc.id.rawValue)",
+                id: tileID,
+                section: .coreModules,
+                moduleID: desc.id,
                 title: OmniL10n.moduleName(desc, lang: lang),
                 subtitle: OmniL10n.moduleSubtitle(desc, lang: lang),
                 icon: desc.sfSymbol,
@@ -38,13 +59,25 @@ struct MainWorkspaceView: View {
                 category: desc.category,
                 enabled: appState.isEnabled(desc.id),
                 action: {
-                    appState.recordRecentHubTool("hub_mod_\(desc.id.rawValue)")
+                    if !appState.isEnabled(desc.id) {
+                        appState.setModule(desc.id, enabled: true)
+                        ToastHUDController.shared.show(
+                            message: OmniL10n.locf("已启用「%@」", "\(OmniL10n.moduleName(desc, lang: lang))"),
+                            symbol: desc.sfSymbol,
+                            accent: Color(hex: desc.accentHex)
+                        )
+                    }
+                    appState.recordRecentHubTool(tileID)
                     onDismissHub?()
                     switch desc.id {
                     case .screenshot: appState.triggerScreenshot(mode: .interactive)
                     case .colorPicker: appState.triggerColorPicker()
                     case .dropShelf: appState.onToggleDropShelf?()
-                    default: appState.openStandaloneTool(StandaloneToolID.from(moduleID: desc.id))
+                    case .aiAssistant: appState.openAIAssistant(openSetup: !appState.isAIReady)
+                    default:
+                        if let tool = StandaloneToolID.from(moduleID: desc.id) {
+                            appState.openStandaloneTool(tool)
+                        }
                     }
                 }
             ))
@@ -76,8 +109,11 @@ struct MainWorkspaceView: View {
 
         let devEnabled = appState.isEnabled(.devTools)
         for item in devItems {
+            let tileID = "hub_dev_\(item.tool.autosaveKey)"
             tiles.append(HubToolTile(
-                id: "hub_\(item.title)",
+                id: tileID,
+                section: .devUtilities,
+                moduleID: .devTools,
                 title: item.title,
                 subtitle: item.sub,
                 icon: item.icon,
@@ -86,7 +122,10 @@ struct MainWorkspaceView: View {
                 category: .developer,
                 enabled: devEnabled,
                 action: {
-                    appState.recordRecentHubTool("hub_\(item.title)")
+                    if !appState.isEnabled(.devTools) {
+                        appState.setModule(.devTools, enabled: true)
+                    }
+                    appState.recordRecentHubTool(tileID)
                     onDismissHub?()
                     appState.openStandaloneTool(item.tool)
                 }
@@ -95,6 +134,8 @@ struct MainWorkspaceView: View {
 
         tiles.append(HubToolTile(
             id: "hub_screen_ruler",
+            section: .quickOverlays,
+            moduleID: nil,
             title: appState.t("屏幕像素标尺", "Pixel Screen Ruler"),
             subtitle: appState.t("全屏十字准线、W×H 像素尺寸与比例测量", "Full-screen crosshair & W×H pixel ruler"),
             icon: "ruler",
@@ -111,6 +152,8 @@ struct MainWorkspaceView: View {
 
         tiles.append(HubToolTile(
             id: "hub_window_switcher",
+            section: .quickOverlays,
+            moduleID: .windowManager,
             title: appState.t("窗口级切换器 (AltTab)", "Window Switcher (AltTab)"),
             subtitle: appState.t("模糊检索并秒切任意应用的多开独立窗口", "Fuzzy-search and focus any open app window"),
             icon: "rectangle.stack",
@@ -127,6 +170,8 @@ struct MainWorkspaceView: View {
 
         tiles.append(HubToolTile(
             id: "hub_shortcut_cheatsheet",
+            section: .quickOverlays,
+            moduleID: nil,
             title: appState.t("App 快捷键速查 (KeyClu)", "Shortcut Cheatsheet (KeyClu)"),
             subtitle: appState.t("实时扫描当前前台软件的全部菜单栏快捷键", "Inspect live menu-bar shortcuts of the active app"),
             icon: "command",
@@ -143,6 +188,8 @@ struct MainWorkspaceView: View {
 
         tiles.append(HubToolTile(
             id: "hub_keystroke_hud",
+            section: .quickOverlays,
+            moduleID: nil,
             title: appState.t("屏幕按键回显 (KeyCastr)", "Keystroke HUD (KeyCastr)"),
             subtitle: appState.t("录屏与投屏演示时在屏幕底部实时浮现按键", "Display live pressed keys while presenting or recording"),
             icon: "keyboard.badge.eye",
@@ -173,6 +220,9 @@ struct MainWorkspaceView: View {
         case .tunnelManager: return appState.hotkeyManager.displayLabel(for: .tunnelManager)
         case .scratchpad: return appState.hotkeyManager.displayLabel(for: .scratchpad)
         case .focusTimer: return appState.hotkeyManager.displayLabel(for: .focusTimer)
+        case .miniCalendar: return appState.hotkeyManager.displayLabel(for: .miniCalendar)
+        case .aiAssistant: return appState.hotkeyManager.displayLabel(for: .aiAssistant)
+        case .screenRecorder: return appState.hotkeyManager.displayLabel(for: .screenRecorder)
         case .windowManager: return appState.shortcutLabel(for: .leftHalf) ?? fallback ?? OmniL10n.loc("独立窗")
         default: return fallback ?? appState.t("独立窗", "Window")
         }
@@ -222,7 +272,13 @@ struct MainWorkspaceView: View {
                 Spacer()
 
                 OmniSearchField(placeholder: OmniL10n.tr("筛选工具或拼音…", "Filter tools…", lang: lang), text: $searchQuery)
+                    .focused($searchFocused)
                     .frame(width: 210)
+
+                Button("") { searchFocused = true }
+                    .keyboardShortcut("f", modifiers: .command)
+                    .hidden()
+                    .frame(width: 0, height: 0)
 
                 HStack(spacing: 2) {
                     ForEach(AppAppearanceMode.allCases) { mode in
@@ -245,7 +301,7 @@ struct MainWorkspaceView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.insetFill(colorScheme)))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(OmniPalette.borderColor(colorScheme), lineWidth: 0.75))
 
-                OmniActionButton(title: OmniL10n.tr("命令面板", "Palette", lang: lang), systemImage: "sparkles", role: .secondary) {
+                OmniActionButton(title: OmniL10n.tr("命令面板", "Palette", lang: lang), systemImage: "command.square", role: .secondary) {
                     onDismissHub?()
                     appState.onToggleCommandPalette?()
                 }
@@ -349,8 +405,9 @@ struct MainWorkspaceView: View {
                     }
 
                     if searchQuery.isEmpty && selectedCategory == nil {
-                        let moduleTiles = filteredTiles.filter { $0.id.hasPrefix("hub_mod_") }
-                        let devTiles = filteredTiles.filter { !$0.id.hasPrefix("hub_mod_") }
+                        let moduleTiles = filteredTiles.filter { $0.section == .coreModules }
+                        let overlayTiles = filteredTiles.filter { $0.section == .quickOverlays }
+                        let devTiles = filteredTiles.filter { $0.section == .devUtilities }
 
                         VStack(alignment: .leading, spacing: 8) {
                             Text(OmniL10n.locf("核心效率与系统模块 (%@)", lang: lang, "\(moduleTiles.count)"))
@@ -363,6 +420,23 @@ struct MainWorkspaceView: View {
                                         isPinned: appState.pinnedHubToolIDs.contains(tile.id),
                                         onTogglePin: { appState.togglePinnedHubTool(tile.id) }
                                     )
+                                }
+                            }
+                        }
+
+                        if !overlayTiles.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(OmniL10n.locf("快捷悬浮工具 (%@)", lang: lang, "\(overlayTiles.count)"))
+                                    .font(OmniFont.secondaryMedium)
+                                    .foregroundStyle(.secondary)
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 205, maximum: 260), spacing: 12)], spacing: 12) {
+                                    ForEach(overlayTiles) { tile in
+                                        HubModuleCard(
+                                            tile: tile,
+                                            isPinned: appState.pinnedHubToolIDs.contains(tile.id),
+                                            onTogglePin: { appState.togglePinnedHubTool(tile.id) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -401,7 +475,9 @@ struct MainWorkspaceView: View {
         .preferredColorScheme(appState.appearanceMode.colorScheme)
         .environment(\.omniLanguage, appState.appLanguage)
         .environment(\.omniAskAI, appState.askAIEnvironmentHandler())
-        .id("lang-\(appState.appLanguage.rawValue)-\(appState.languageRevision)")
+        .environment(\.omniOpenTool, { tool, payload in
+            appState.openStandaloneTool(tool, initialInput: payload)
+        })
     }
 
     private func categoryPill(_ title: String, category: ModuleCategory?) -> some View {
@@ -440,7 +516,9 @@ struct MainWorkspaceView: View {
                                     .foregroundStyle(tile.accent)
                             }
                             Spacer()
-                            if let shortcut = tile.shortcut {
+                            if !tile.enabled {
+                                OmniBadge(text: OmniL10n.loc("点击启用"), color: .secondary)
+                            } else if let shortcut = tile.shortcut {
                                 ShortcutBadge(text: shortcut)
                             }
                         }
@@ -458,11 +536,10 @@ struct MainWorkspaceView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .opacity(tile.enabled ? 1.0 : 0.45)
+                    .opacity(tile.enabled ? 1.0 : 0.56)
                 }
             }
             .buttonStyle(OmniInteractiveButtonStyle())
-            .disabled(!tile.enabled)
             .overlay(alignment: .bottomTrailing) {
                 if (isHovered || isPinned) && tile.enabled {
                     Button(action: onTogglePin) {

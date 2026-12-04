@@ -4,6 +4,8 @@ import SwiftUI
 
 struct TunnelManagerView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniOpenTool) private var omniOpenTool
+    @Environment(\.omniAskAI) private var omniAskAI
     let appState: AppState
 
     @State private var selectedProfileID: UUID?
@@ -16,6 +18,7 @@ struct TunnelManagerView: View {
     @State private var remotePortText = "8080"
     @State private var pendingDeleteProfile: TunnelProfile?
     @State private var hasCloudflared = true
+    @State private var lastConsumedInboxRev = 0
 
     private var service: TunnelManagerService {
         appState.tunnelService
@@ -172,7 +175,13 @@ struct TunnelManagerView: View {
                                                 .textSelection(.enabled)
                                             Spacer()
                                             CopyActionButton(title: OmniL10n.loc("复制链接"), valueToCopy: livePublicURL, toastMessage: OmniL10n.locf("已复制 %@", "\(livePublicURL)"))
+                                            OmniActionButton(title: OmniL10n.loc("二维码"), systemImage: "qrcode", role: .secondary, height: 26) {
+                                                omniOpenTool?(.devQRCode, livePublicURL)
+                                            }
                                             if livePublicURL.hasPrefix("http"), let url = URL(string: livePublicURL) {
+                                                OmniActionButton(title: OmniL10n.loc("API 测试"), systemImage: "paperplane", role: .secondary, height: 26) {
+                                                    omniOpenTool?(.apiClient, livePublicURL)
+                                                }
                                                 OmniActionButton(title: OmniL10n.loc("打开"), systemImage: "safari", role: .secondary, height: 26) {
                                                     NSWorkspace.shared.open(url)
                                                 }
@@ -373,6 +382,20 @@ struct TunnelManagerView: View {
                                 language: .plain
                             )
                             .frame(minHeight: 160)
+
+                            if appState.isAIReady,
+                               let rawLogs = service.logsByID[profile.id],
+                               !rawLogs.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                HStack {
+                                    Spacer()
+                                    OmniActionButton(title: OmniL10n.loc("AI 诊断隧道日志"), systemImage: "sparkles", role: .secondary, height: 26) {
+                                        omniAskAI?(
+                                            .explainError,
+                                            OmniL10n.locf("请分析以下内网穿透隧道配置与运行日志，排查无法连通、端口转发失败或认证问题：\n命令：%@\n日志：\n%@", draft.commandPreview, String(rawLogs.suffix(2400)))
+                                        )
+                                    }
+                                }
+                            }
                         }
                         .padding(16)
                     }
@@ -396,10 +419,14 @@ struct TunnelManagerView: View {
             if let first = service.profiles.first, selectedProfileID == nil {
                 selectProfile(first)
             }
+            consumeInbox()
             hasCloudflared = await Task.detached(priority: .userInitiated) {
                 TunnelEngine.detectCloudflaredPath() != nil
             }.value
             await appState.refreshPorts()
+        }
+        .onChange(of: appState.toolInboxRevision(for: .tunnelManager)) { _, _ in
+            consumeInbox()
         }
         .alert(OmniL10n.loc("确认删除隧道配置？"), isPresented: Binding(
             get: { pendingDeleteProfile != nil },
@@ -453,6 +480,29 @@ struct TunnelManagerView: View {
             return
         }
         service.updateProfile(draft)
+    }
+
+    private func consumeInbox() {
+        let rev = appState.toolInboxRevision(for: .tunnelManager)
+        guard rev != lastConsumedInboxRev else { return }
+        lastConsumedInboxRev = rev
+        guard let raw = appState.latestToolInput(for: .tunnelManager)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let portVal = Int(raw),
+              (1...65535).contains(portVal) else { return }
+        if activeProfile == nil {
+            let created = TunnelProfile(
+                name: OmniL10n.locf("穿透 :%@", "\(portVal)"),
+                mode: .remoteForward,
+                localPort: portVal,
+                remotePort: portVal
+            )
+            service.addProfile(created)
+            selectProfile(created)
+        } else {
+            draft.localPort = portVal
+            localPortText = "\(portVal)"
+            commitDraft()
+        }
     }
 
     private func pickIdentityFile() {

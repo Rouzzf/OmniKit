@@ -90,9 +90,6 @@ struct ClipboardPickerView: View {
                                     )
                                     .id(item.id)
                                     .contentShape(Rectangle())
-                                    .onTapGesture(count: 2) {
-                                        onPaste(item)
-                                    }
                                     .onTapGesture {
                                         state.selectedIndex = index
                                     }
@@ -118,7 +115,7 @@ struct ClipboardPickerView: View {
             Divider().opacity(0.6)
 
             HStack {
-                Text(OmniL10n.locf("⌘1~9 秒贴 · ↩ 粘贴 · ⇧↩ 纯文本粘贴 · 共 %@ 条", "\(filtered.count)"))
+                Text(OmniL10n.locf("⌘1~9 秒贴 · ↩ 粘贴 · ⌘P 置顶 · ⌘⌫ 删除 · ⇥ 切类 · 共 %@ 条", "\(filtered.count)"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -203,11 +200,24 @@ struct ClipboardPickerView: View {
                             .foregroundStyle(.tertiary)
                     }
                     Spacer()
-                    if let txt = item.text, !txt.isEmpty, appState.isEnabled(.aiAssistant) {
-                        OmniActionButton(title: OmniL10n.loc("交给 AI"), systemImage: "sparkles", role: .secondary, height: 26) {
-                            onClose()
-                            let looksLikeError = txt.contains("error:") || txt.contains("Exception") || txt.contains("Traceback") || txt.contains("fatalError")
-                            appState.openAIAssistant(action: looksLikeError ? .explainError : .ask, initialInput: txt, autoRun: false)
+                    if appState.isAIReady {
+                        if item.kind == .image, let url = appState.clipboardService.imageURL(for: item) {
+                            OmniActionButton(title: OmniL10n.loc("AI 识图"), systemImage: "sparkles", role: .secondary, height: 26) {
+                                sendImageToAI(url: url)
+                            }
+                            .keyboardShortcut("i", modifiers: .command)
+                        } else if let txt = item.text, !txt.isEmpty {
+                            let isTrace = ClipboardIntentDetector.looksLikeErrorOrStackTrace(txt)
+                            OmniActionButton(
+                                title: isTrace ? OmniL10n.loc("AI 排错") : OmniL10n.loc("交给 AI"),
+                                systemImage: "sparkles",
+                                role: .secondary,
+                                height: 26
+                            ) {
+                                onClose()
+                                appState.openAIAssistant(action: isTrace ? .explainError : .ask, initialInput: txt, autoRun: isTrace)
+                            }
+                            .keyboardShortcut("i", modifiers: .command)
                         }
                     }
                     OmniActionButton(title: OmniL10n.loc("粘贴"), systemImage: "doc.on.clipboard", role: .primary, height: 26) {
@@ -218,6 +228,21 @@ struct ClipboardPickerView: View {
             .padding(12)
         } else {
             Spacer()
+        }
+    }
+
+    private func sendImageToAI(url: URL) {
+        onClose()
+        Task.detached(priority: .userInitiated) {
+            guard let data = try? Data(contentsOf: url) else { return }
+            await MainActor.run {
+                guard let nsImg = NSImage(data: data),
+                      let cg = nsImg.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+                appState.aiService.cancelCurrentRun()
+                appState.aiService.archiveCurrentConversationIfNeeded()
+                appState.openAIAssistant(action: .ask, initialInput: "", autoRun: false)
+                appState.aiService.attachImage(cgImage: cg)
+            }
         }
     }
 }

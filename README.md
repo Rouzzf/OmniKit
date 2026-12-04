@@ -18,7 +18,7 @@
 
 ---
 
-**OmniKit** brings **57 native macOS tools** into a single lightweight menu bar companion—replacing fragmented single-purpose apps with one cohesive, battery-friendly Swift binary, **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), and a **built-in Ollama / BYOK AI Assistant**. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
+**OmniKit v2.0.0** brings **57 native macOS tools** into one interconnected productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
 
 ## Screenshots
 
@@ -74,10 +74,12 @@
 </table>
 
 <details>
-<summary>View Light Mode Settings & Presets Screenshot</summary>
+<summary>View 30s Guided AI Setup, AI Service Settings &amp; Light Mode Presets Screenshots</summary>
 <br />
 <p align="center">
-  <img src="docs/images/settings-light.png" width="760" alt="OmniKit Light Mode Settings & Role Presets" />
+  <img src="docs/images/ai-setup-dark.png" width="760" alt="OmniKit 30s Guided AI Setup" /><br /><br />
+  <img src="docs/images/settings-ai-dark.png" width="760" alt="OmniKit Unified AI Service Settings" /><br /><br />
+  <img src="docs/images/settings-light.png" width="760" alt="OmniKit Light Mode Settings &amp; Role Presets" />
 </p>
 </details>
 
@@ -117,7 +119,7 @@ On first launch (or anytime in **Settings -> Modules & Presets**), choose a pres
 - **Color Picker (`⇧⌘P`) & Pixel Screen Ruler (`⌥L`)**: Precision eyedropper + Tailwind shade/WCAG contrast lab and full-screen crosshair dimension ruler.
 
 ### Productivity, Calendar, AI & Workspace
-- **AI Workbench 2.0 (`⇧⌘I`, Inline `⌥Space` `ai `/`?`, OCR & Multimodal Vision)**: Zero-dependency SSE streaming client with macOS Keychain key storage supporting local **Ollama** / **LM Studio** or BYOK **OpenAI**, **DeepSeek**, **OpenRouter**, and custom endpoints. Features multi-turn threads, native Markdown & 1-click code-block copy, reusable `{{clipboard}}` Prompt Templates, live connection speed test, and contextual **Ask AI / Explain / Commit** triggers inside Screenshot OCR, Vision capture, Clipboard Picker, Translation HUD, Packet Capture, API Client, Process Inspector, and DevTools (Regex / Diff / Cron / SQL).
+- **AI Workbench & Unified AI Service (`⇧⌘I`, Settings → AI Service, Inline `⌥Space` `ai `/`?`, OCR & Multimodal Vision)**: Zero-dependency SSE streaming client (with reasoning-process support and macOS Keychain storage) for local **Ollama** / **LM Studio** or BYOK **DeepSeek**, **OpenAI**, **OpenRouter**, and custom endpoints. Includes a 30s Guided Setup wizard, bidirectional Translator AI unification with free-engine fallback, multi-turn Markdown threads + interactive checklist/code copy, and strictly AI-ready-gated contextual triggers across **Screenshot OCR/Vision, Clipboard, Translator HUD, Mini Calendar, Scratchpad, Batch Rename, PDF Tools, Disk Lens, Cleaner/Uninstaller, System Monitor, USB/Traffic/Tunnels/Services, API Client/Packet Capture, and DevTools (JSON/JWT/Cert/Regex/Diff/Cron/SQL)**.
 - **Smart Command Palette (`⌥Space`)**: Adaptive **Frecency** memory, smart clipboard parsing (JSON, timestamps, `0x` hex, JWT, Cron, colors, Base64, URLs, math), app launcher, Spotlight file search (`~ /` path & `f` file prefix), `:3000` port kill, inline streaming `ai ` / `?` answers, interactive `list` extensions, and split live preview.
 - **Mini Calendar & Meeting Join (`⌥⌘C`)**: 6×7 month grid with week numbers, built-in **Chinese Lunar calendar & festivals**, EventKit agenda sync, menu bar countdown badge, **3-minute pre-meeting floating join card**, and 1-click links for Zoom, Google Meet, Teams, Tencent Meeting, Feishu, DingTalk, and Webex.
 - **Quick Translator (`⌥D` / `⌥S`)**: Global selection translate, Option-hover word lookup, macOS offline dictionary, and snapshot OCR translate.
@@ -243,6 +245,10 @@ OmniKit/
   - [x] **AI Workbench 2.0**: macOS Keychain secret storage, multi-turn chat threads, native Markdown & code-block copy, multimodal Vision screenshot capture, custom Prompt templates & live connection diagnostics
   - [x] **AI Everywhere Context Bus**: Inline streaming answers inside `⌥Space` (`ai ` / `?`), plus contextual AI actions across OCR Window, Clipboard Picker, Translation HUD, Packet Capture, API Client, Process Inspector & DevTools (`Regex`/`Diff`/`Cron`/`SQL`)
   - [x] **Multi-Language Popover & Window Polish**: Compact elastic layout for Spanish/Japanese/English, live `NSWindow` & Command Palette app cache hot-switching, Bash `list` templates, and argument runner in Settings
+- [x] **v2.0.0**:
+  - [x] **Unified AI Configuration Center & 30s Guided Setup**: Dedicated **Settings → AI Service** hub with real readiness probing (`isAIReady`), local Ollama/LM Studio discovery, and Translator AI unification + free-engine fallback
+  - [x] **Deep Cross-Tool Synergy & `ToolHandoffBus`**: Click-through workflows bridging Disk Lens, Cleaner/Uninstaller, Drop Shelf, PDF Tools, Batch Rename, Calendar, Scratchpad, Process Inspector (`PPID`), Traffic/Services/Tunnels, API Client/Packet Capture, and DevTools
+  - [x] **Safety, Concurrency & Polish Audit**: Off-main-thread PDF/Rename/Telemetry operations, irreversible cleaner & running-app uninstall safeguards, WCAG Light/Dark contrast audit, `sparkles` reserved strictly for AI, `macos-14` CI runners, and 2,697 verified 6-locale keys
 
 ---
 
