@@ -124,6 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.menuBarController.syncAppearance(mode)
             self?.onboardingWindowController?.syncAppearance(mode)
         }
+        appState.onLanguageChanged = { [weak self] _ in
+            self?.standaloneToolManager?.syncLanguage()
+            self?.workspaceWindow?.title = "OmniKit — \(OmniL10n.loc("全部工具中心"))"
+        }
 
         reopenObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("com.omnikit.app.reopen"),

@@ -316,7 +316,9 @@ enum StandaloneToolID: Hashable {
             return NSSize(width: 900, height: 620)
         case .packetCapture, .trafficMonitor, .systemMonitor, .appUninstaller, .tunnelManager, .apiClient:
             return NSSize(width: 1020, height: 680)
-        case .systemCleaner, .hostsManager, .portManager, .clipboard, .snippets, .imageOptimizer, .colorPicker, .translator, .rightClickHelper, .appUpdater, .pdfTools, .batchRename, .lanShare, .localServices, .screenRecorder, .inputPeripherals, .usbInspector, .diskLens, .privacyGuard, .miniCalendar, .aiAssistant, .settings:
+        case .aiAssistant:
+            return NSSize(width: 980, height: 660)
+        case .systemCleaner, .hostsManager, .portManager, .clipboard, .snippets, .imageOptimizer, .colorPicker, .translator, .rightClickHelper, .appUpdater, .pdfTools, .batchRename, .lanShare, .localServices, .screenRecorder, .inputPeripherals, .usbInspector, .diskLens, .privacyGuard, .miniCalendar, .settings:
             return NSSize(width: 880, height: 600)
         }
     }
@@ -408,6 +410,12 @@ final class StandaloneToolManager {
         let appearance = mode.nsAppearance
         for controller in activeControllers.values {
             controller.updateAppearance(appearance)
+        }
+    }
+
+    func syncLanguage() {
+        for controller in activeControllers.values {
+            controller.updateTitleForLanguage()
         }
     }
 
@@ -515,6 +523,10 @@ private final class StandaloneToolPanelController: NSObject, NSWindowDelegate {
 
     func updateAppearance(_ appearance: NSAppearance?) {
         window?.appearance = appearance
+    }
+
+    func updateTitleForLanguage() {
+        window?.title = tool.title
     }
 
     private func applyWindowLevelAndCollectionBehavior(to targetWindow: NSWindow) {
@@ -806,6 +818,7 @@ struct StandaloneToolChromeView<BodyContent: View>: View {
         .ignoresSafeArea(.container, edges: .top)
         .preferredColorScheme(appState.appearanceMode.colorScheme)
         .environment(\.omniLanguage, appState.appLanguage)
+        .environment(\.omniAskAI, appState.askAIEnvironmentHandler())
         .id("lang-\(appState.appLanguage.rawValue)-\(appState.languageRevision)")
     }
 }

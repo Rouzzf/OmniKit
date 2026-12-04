@@ -400,6 +400,7 @@ struct MainWorkspaceView: View {
         .ignoresSafeArea(.container, edges: .top)
         .preferredColorScheme(appState.appearanceMode.colorScheme)
         .environment(\.omniLanguage, appState.appLanguage)
+        .environment(\.omniAskAI, appState.askAIEnvironmentHandler())
         .id("lang-\(appState.appLanguage.rawValue)-\(appState.languageRevision)")
     }
 

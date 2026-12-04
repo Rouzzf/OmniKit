@@ -3,6 +3,7 @@ import SwiftUI
 
 struct CommandPaletteView: View {
     @Bindable var state: CommandPaletteState
+    var aiService: AIAssistantService
     let onExecute: (CommandAction) -> Void
     let onCopyValue: (String) -> Void
     let onOpenTool: (CommandAction) -> Void
@@ -16,7 +17,7 @@ struct CommandPaletteView: View {
     var body: some View {
         let results = state.filteredActions
         let selected = state.selectedAction
-        let hasPreview = selected?.previewContent != nil
+        let hasPreview = selected?.previewContent != nil || selected?.previewLanguage == "ai_inline"
 
         VStack(spacing: 0) {
             // Search Bar
@@ -253,7 +254,26 @@ struct CommandPaletteView: View {
                 HStack(spacing: 8) {
                     OmniBadge(text: action.previewTitle ?? action.category, color: .orange, showDot: true)
                     Spacer()
-                    if let copyVal = action.instantCopyValue {
+                    if action.previewLanguage == "ai_inline" {
+                        let promptText = action.previewContent ?? ""
+                        let hasCurrentAnswer = (aiService.inlinePrompt == promptText) && !aiService.inlineOutput.isEmpty
+                        if hasCurrentAnswer && !aiService.inlineIsRunning {
+                            OmniActionButton(title: OmniL10n.loc("重问"), systemImage: "arrow.clockwise", role: .secondary, height: 22) {
+                                aiService.runInlinePaletteQuery(promptText, lang: state.appLanguage)
+                            }
+                            OmniActionButton(title: OmniL10n.loc("复制回答"), systemImage: "doc.on.doc", role: .primary, height: 22) {
+                                onCopyValue(aiService.inlineOutput)
+                            }
+                        } else if aiService.inlineIsRunning {
+                            OmniActionButton(title: OmniL10n.loc("停止"), systemImage: "stop.fill", role: .destructive, height: 22) {
+                                aiService.cancelInlinePaletteQuery()
+                            }
+                        } else {
+                            OmniActionButton(title: OmniL10n.loc("立即回答 ↩"), systemImage: "sparkles", role: .primary, height: 22) {
+                                onExecute(action)
+                            }
+                        }
+                    } else if let copyVal = action.instantCopyValue {
                         OmniActionButton(title: OmniL10n.loc("复制结果"), systemImage: "doc.on.doc", role: .primary, height: 22) {
                             onCopyValue(copyVal)
                         }
@@ -282,7 +302,63 @@ struct CommandPaletteView: View {
                     )
             }
 
-            if action.previewLanguage == "json" {
+            if action.previewLanguage == "ai_inline" {
+                let promptText = action.previewContent ?? ""
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 6) {
+                                OmniBadge(
+                                    text: aiService.config.isReadyToRun ? aiService.config.model : OmniL10n.loc("待配置 API Key"),
+                                    color: aiService.config.isReadyToRun ? .purple : .orange,
+                                    showDot: aiService.inlineIsRunning
+                                )
+                                Spacer()
+                                if aiService.inlineIsRunning {
+                                    Text(OmniL10n.loc("正在流式回答…"))
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+
+                            if let err = aiService.inlineError, !err.isEmpty {
+                                Text(err)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.red)
+                                    .textSelection(.enabled)
+                            } else if aiService.inlinePrompt == promptText && (!aiService.inlineOutput.isEmpty || aiService.inlineIsRunning) {
+                                OmniMarkdownView(markdown: aiService.inlineOutput.isEmpty ? "…" : aiService.inlineOutput, appLanguage: state.appLanguage)
+                            } else {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(promptText)
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(.primary)
+                                    Text(OmniL10n.loc("按 ↩ 直接在此面板内流式获取回答；按 ⌘O 可将本次对话带入 AI 助手独立窗口继续追问。"))
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+
+                            Color.clear
+                                .frame(height: 1)
+                                .id("ai-inline-bottom")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                    }
+                    .onChange(of: aiService.inlineOutput) { _, _ in
+                        proxy.scrollTo("ai-inline-bottom", anchor: .bottom)
+                    }
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.045))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.purple.opacity(0.20), lineWidth: 0.8)
+                )
+            } else if action.previewLanguage == "json" {
                 OmniCodeViewer(
                     title: OmniL10n.loc("格式化预览"),
                     text: action.previewContent ?? "",

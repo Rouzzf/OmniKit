@@ -40,6 +40,14 @@ public struct OmniKitConfigBackup: Codable, Sendable, Equatable {
     public let textExpanderEnabled: Bool?
     public let textExpanderRules: [TextExpansionRule]?
 
+    // v3 optional non-secret AI settings & templates
+    public let aiProvider: String?
+    public let aiBaseURL: String?
+    public let aiModel: String?
+    public let aiTemperature: Double?
+    public let aiCustomSystemPrompt: String?
+    public let aiPromptTemplates: [AIPromptTemplate]?
+
     public init(
         schemaVersion: Int = 2,
         exportedAt: Date = Date(),
@@ -64,7 +72,13 @@ public struct OmniKitConfigBackup: Codable, Sendable, Equatable {
         hotkeyOverrides: [HotkeyBackupEntry]? = nil,
         disabledHotkeys: [UInt32]? = nil,
         textExpanderEnabled: Bool? = nil,
-        textExpanderRules: [TextExpansionRule]? = nil
+        textExpanderRules: [TextExpansionRule]? = nil,
+        aiProvider: String? = nil,
+        aiBaseURL: String? = nil,
+        aiModel: String? = nil,
+        aiTemperature: Double? = nil,
+        aiCustomSystemPrompt: String? = nil,
+        aiPromptTemplates: [AIPromptTemplate]? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.exportedAt = exportedAt
@@ -90,6 +104,12 @@ public struct OmniKitConfigBackup: Codable, Sendable, Equatable {
         self.disabledHotkeys = disabledHotkeys
         self.textExpanderEnabled = textExpanderEnabled
         self.textExpanderRules = textExpanderRules
+        self.aiProvider = aiProvider
+        self.aiBaseURL = aiBaseURL
+        self.aiModel = aiModel
+        self.aiTemperature = aiTemperature
+        self.aiCustomSystemPrompt = aiCustomSystemPrompt
+        self.aiPromptTemplates = aiPromptTemplates
     }
 
     public init(from decoder: Decoder) throws {
@@ -118,6 +138,12 @@ public struct OmniKitConfigBackup: Codable, Sendable, Equatable {
         self.disabledHotkeys = try c.decodeIfPresent([UInt32].self, forKey: .disabledHotkeys)
         self.textExpanderEnabled = try c.decodeIfPresent(Bool.self, forKey: .textExpanderEnabled)
         self.textExpanderRules = try c.decodeIfPresent([TextExpansionRule].self, forKey: .textExpanderRules)
+        self.aiProvider = try c.decodeIfPresent(String.self, forKey: .aiProvider)
+        self.aiBaseURL = try c.decodeIfPresent(String.self, forKey: .aiBaseURL)
+        self.aiModel = try c.decodeIfPresent(String.self, forKey: .aiModel)
+        self.aiTemperature = try c.decodeIfPresent(Double.self, forKey: .aiTemperature)
+        self.aiCustomSystemPrompt = try c.decodeIfPresent(String.self, forKey: .aiCustomSystemPrompt)
+        self.aiPromptTemplates = try c.decodeIfPresent([AIPromptTemplate].self, forKey: .aiPromptTemplates)
     }
 }
 

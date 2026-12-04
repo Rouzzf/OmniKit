@@ -37,8 +37,8 @@
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/images/hub-dark.png" alt="全部 56 项工具中心" /><br />
-      <b>全部工具中心（56 项原生能力）</b><br />
+      <img src="docs/images/hub-dark.png" alt="全部 57 项工具中心" /><br />
+      <b>全部工具中心（57 项原生能力）</b><br />
       支持中文全拼/首字母拼音筛选、常用置顶与「仅已启用」降噪视图
     </td>
     <td align="center" width="50%">
@@ -57,6 +57,18 @@
       <img src="docs/images/recorder-dark.png" alt="流式屏幕录制" /><br />
       <b>流式区域录屏转 MP4 / GIF（<code>⇧⌘G</code>）</b><br />
       支持 H.264 内录系统声音 + macOS 15+ 麦克风人声、3 秒倒计时与按键回显
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/ai-assistant-dark.png" alt="AI 智能工作台 2.0" /><br />
+      <b>AI 智能工作台 2.0（<code>⇧⌘I</code> &amp; <code>⌥Space</code> 内联流式）</b><br />
+      多轮追问、Markdown 代码块一键复制、截图 OCR / 识图、Keychain 密钥保护与 Ollama 本地推理
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/multilang-ja-dark.png" alt="6 种主流语言实时热切换" /><br />
+      <b>6 大主流语言免重启热切换（简 / 繁 / 英 / 日 / 韩 / 西）</b><br />
+      原生 `.lproj` 资源包全覆盖 57 项工具界面，支持实时无感切换语种
     </td>
   </tr>
 </table>
@@ -102,8 +114,8 @@
 - **屏幕取色器（`⇧⌘P`） & 像素标尺（`⌥L`）**：HEX/RGB/HSL/SwiftUI 复制、WCAG 对比度检测与全屏十字标尺测量。
 
 ### 高效办公、AI 助手与日历议程
-- **原生 AI 智能助手（`⇧⌘I`、命令面板 `ai <提示>` / `? <问题>`、截图 OCR 直送 AI）**：零第三方包原生 SSE 流式客户端，支持本地零费用 **Ollama** / **LM Studio** 自动探测模型，以及自定义 **OpenAI** / **DeepSeek** / **OpenRouter** / 兼容接口 Key，内置自由问答、内容摘要、报错诊断、文本润色、命令/SQL/正则生成与代码审查 6 大场景。
-- **智能命令面板（`⌥Space`）**：Frecency 常用记忆加权、剪贴板意图自动识别（JSON/时间戳/`0x`/JWT/Cron/Base64/算式）并右侧实时高亮预览、支持应用启动、Spotlight 文件/路径搜索（`~/` 与 `f `）、`:3000` 查杀端口、`ai ` 直问与交互式 `list` 扩展。
+- **AI 智能工作台 2.0（`⇧⌘I`、面板内联 `ai `/`?`、OCR & 多模态截图识图）**：原生零三方包 SSE 流式客户端，API Key 加密存入 **macOS Keychain**，支持本地免费 **Ollama** / **LM Studio** 与自备 **OpenAI** / **DeepSeek** / **OpenRouter** 端点；支持多轮上下文追问、Markdown 代码高亮与代码块一键复制、可复用 `{{clipboard}}` Prompt 模板、连通性测速及双向同步翻译器配置；并在 **OCR 结果窗、剪贴板历史、翻译浮窗、抓包/API 调试、进程详情与 DevTools（正则/Diff 生成 Commit/Cron/SQL）** 内置上下文 AI 一键入口。
+- **智能命令面板（`⌥Space`）**：Frecency 常用记忆加权、剪贴板意图自动识别（JSON/时间戳/`0x`/JWT/Cron/Base64/算式）并右侧实时高亮预览、支持应用启动、Spotlight 文件/路径搜索（`~/` 与 `f `）、`:3000` 查杀端口、`ai `/`?` 右侧直接流式作答（`⌘O` 可转完整窗口续聊）与交互式 `list` 扩展。
 - **极简日历 & 一键入会（`⌥⌘C`）**：带周数与 **原生中国农历/传统节日** 的 6×7 月视图，同步 `EventKit` 日程并在会前 3 分钟弹出桌面入会卡片（支持 Zoom / Google Meet / Teams / 腾讯会议 / 飞书会议 / 钉钉 / Webex），可选状态栏会议倒计时胶囊。
 - **划词/悬停翻译（`⌥D` / `⌥S`）**：划词气泡、Option 悬停取词、系统词典离线释义与截图一步直译。
 - **剪贴板历史（`⇧⌘V`）、窗口管理（`⌃⌥方向键` / AltTab 切换器 `⌥W` / 当前 App 快捷键速查 `⌥/`）**：隐私应用黑名单过滤、图片缩略图、桌面工作区恢复与全局单条快捷键禁用保护。
@@ -202,7 +214,7 @@ OmniKit/
 │   └── OmniKit/                  # macOS SwiftUI + AppKit 交互应用层
 │       ├── App/                  # AppDelegate（单实例）、AppState（休眠管理）、快捷键、菜单栏
 │       ├── Services/             # 流式录屏、会前提醒、剪贴板、抓包、隧道、隐私守卫…
-│       └── UI/                   # 托盘弹窗、命令面板、引导向导、极简日历及 56 项工具视图
+│       └── UI/                   # 托盘弹窗、命令面板、引导向导、极简日历及 57 项工具视图
 ├── Tests/OmniKitTests/           # OmniKitCore 单元测试套件
 ├── examples/extensions/          # 社区 omnikit-extension.json 示例扩展
 ├── docs/EXTENSIONS.md            # 社区扩展开发与清单规范文档
@@ -223,6 +235,10 @@ OmniKit/
   - [x] 6 种主流语言完整本地化 + 跟随系统（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语），原生 `.lproj` 与 `InfoPlist.strings` 权限提示，搭配 `scripts/check_i18n.py --strict` CI 门禁
   - [x] 原生 AI 助手（`⇧⌘I`、`⌥Space` `ai ` / `?`、截图 OCR 直送 AI），支持本地 Ollama / LM Studio 与 BYOK OpenAI 兼容 SSE 流式响应
   - [x] 社区扩展 2.0：`outputMode: "list"` 面板内实时过滤交互列表、设置页向导新建扩展模板与一键试跑，以及内置第 4 个示例 `dev-cheatsheet`
+- [x] **v1.3.0**：
+  - [x] **AI 工作台 2.0**：macOS Keychain 密钥加密存储、多轮对话上下文、原生 Markdown 渲染与代码块复制、多模态 Vision 截图识图、自定义 Prompt 模板与连通性测速
+  - [x] **AI 上下文总线全域联动**：`⌥Space` 面板内联流式回答，打通 OCR 弹窗、剪贴板、翻译浮窗、抓包 / API 调试器、进程透视与开发微工具（Regex / Diff / Cron / SQL）
+  - [x] **多语言布局精雕与扩展 2.5**：适配西语/日语紧凑托盘底栏与按钮自适应、独立窗标题与命令面板缓存语言热更新、Bash `list` 模板与设置页带参测试运行器
 
 ---
 

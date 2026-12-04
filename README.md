@@ -37,8 +37,8 @@
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/images/hub-dark.png" alt="56-Tool Workspace Hub" /><br />
-      <b>All-in-One Tools Hub (56 Native Capabilities)</b><br />
+      <img src="docs/images/hub-dark.png" alt="57-Tool Workspace Hub" /><br />
+      <b>All-in-One Tools Hub (57 Native Capabilities)</b><br />
       Instant pinyin/English search, pinned favorites & enabled-module filter
     </td>
     <td align="center" width="50%">
@@ -57,6 +57,18 @@
       <img src="docs/images/recorder-dark.png" alt="Streaming Screen Recorder" /><br />
       <b>Streaming Screen Recorder (<code>⇧⌘G</code>)</b><br />
       H.264 MP4 with system audio + macOS 15+ mic, bounded GIF, countdown & KeyCastr HUD
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/ai-assistant-dark.png" alt="AI Workbench 2.0" /><br />
+      <b>AI Workbench 2.0 (<code>⇧⌘I</code> & Inline <code>⌥Space</code>)</b><br />
+      Multi-turn Markdown & code blocks, Vision capture, Keychain keys & Ollama/BYOK SSE
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/multilang-ja-dark.png" alt="6-Language Live Localization" /><br />
+      <b>6-Language Live Hot-Switching (<code>EN / 简 / 繁 / 日本語 / 한국어 / ES</code>)</b><br />
+      Instant restart-free switching across all 57 tools with native Apple `.lproj` catalogs
     </td>
   </tr>
 </table>
@@ -105,8 +117,8 @@ On first launch (or anytime in **Settings -> Modules & Presets**), choose a pres
 - **Color Picker (`⇧⌘P`) & Pixel Screen Ruler (`⌥L`)**: Precision eyedropper + Tailwind shade/WCAG contrast lab and full-screen crosshair dimension ruler.
 
 ### Productivity, Calendar, AI & Workspace
-- **Native AI Assistant (`⇧⌘I`, Command Palette `ai <prompt>` / `? <question>`, Screenshot OCR → AI)**: Zero-cost local inference via **Ollama** & **LM Studio** or bring-your-own API keys for **OpenAI**, **DeepSeek**, **OpenRouter**, and custom OpenAI-compatible SSE streaming endpoints—with 6 built-in scenes (Q&A, Summarize, Debug Error, Polish, CLI/SQL/Regex, Code Review) and conversation history.
-- **Smart Command Palette (`⌥Space`)**: Adaptive **Frecency** memory, smart clipboard parsing (JSON, timestamps, `0x` hex, JWT, Cron, colors, Base64, URLs, math), app launcher, Spotlight file search (`~ /` path & `f` file prefix), `:3000` port kill, inline `ai ` prompts, interactive `list` extensions, and split live preview.
+- **AI Workbench 2.0 (`⇧⌘I`, Inline `⌥Space` `ai `/`?`, OCR & Multimodal Vision)**: Zero-dependency SSE streaming client with macOS Keychain key storage supporting local **Ollama** / **LM Studio** or BYOK **OpenAI**, **DeepSeek**, **OpenRouter**, and custom endpoints. Features multi-turn threads, native Markdown & 1-click code-block copy, reusable `{{clipboard}}` Prompt Templates, live connection speed test, and contextual **Ask AI / Explain / Commit** triggers inside Screenshot OCR, Vision capture, Clipboard Picker, Translation HUD, Packet Capture, API Client, Process Inspector, and DevTools (Regex / Diff / Cron / SQL).
+- **Smart Command Palette (`⌥Space`)**: Adaptive **Frecency** memory, smart clipboard parsing (JSON, timestamps, `0x` hex, JWT, Cron, colors, Base64, URLs, math), app launcher, Spotlight file search (`~ /` path & `f` file prefix), `:3000` port kill, inline streaming `ai ` / `?` answers, interactive `list` extensions, and split live preview.
 - **Mini Calendar & Meeting Join (`⌥⌘C`)**: 6×7 month grid with week numbers, built-in **Chinese Lunar calendar & festivals**, EventKit agenda sync, menu bar countdown badge, **3-minute pre-meeting floating join card**, and 1-click links for Zoom, Google Meet, Teams, Tencent Meeting, Feishu, DingTalk, and Webex.
 - **Quick Translator (`⌥D` / `⌥S`)**: Global selection translate, Option-hover word lookup, macOS offline dictionary, and snapshot OCR translate.
 - **Clipboard History (`⇧⌘V`)**: Deduplication, privacy denylist (1Password, Bitwarden, Keychain, Apple Passwords), thumbnail previews, pinning, `⌘1~9` paste, and `⇧↩` plain-text paste.
@@ -211,7 +223,7 @@ OmniKit/
 │   └── OmniKit/                  # macOS SwiftUI + AppKit application layer
 │       ├── App/                  # AppDelegate (single-instance), AppState (sleep/wake), Hotkeys, MenuBar
 │       ├── Services/             # ScreenRecorder, MeetingReminder, Clipboard, Proxy, Tunnels, Privacy...
-│       └── UI/                   # Popover, Command Palette, Onboarding, Mini Calendar, 56 Tool Views
+│       └── UI/                   # Popover, Command Palette, Onboarding, Mini Calendar, 57 Tool Views
 ├── Tests/OmniKitTests/           # XCTest unit suite covering OmniKitCore engines
 ├── examples/extensions/          # Community omnikit-extension.json starter extensions
 ├── docs/EXTENSIONS.md            # Community extension manifest specification
@@ -227,6 +239,10 @@ OmniKit/
   - [x] Full 6-language runtime & native `.lproj` localization (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es` + System auto) with `scripts/check_i18n.py --strict` CI lint
   - [x] Native AI Assistant (`⇧⌘I`, `⌥Space` `ai `/`?`, Screenshot OCR → AI) supporting local Ollama / LM Studio & BYOK SSE endpoints
   - [x] Community Extensions 2.0 (`outputMode: "list"` interactive filtered Command Palette results, Settings template wizard + test runner, and `dev-cheatsheet` starter)
+- [x] **v1.3.0**:
+  - [x] **AI Workbench 2.0**: macOS Keychain secret storage, multi-turn chat threads, native Markdown & code-block copy, multimodal Vision screenshot capture, custom Prompt templates & live connection diagnostics
+  - [x] **AI Everywhere Context Bus**: Inline streaming answers inside `⌥Space` (`ai ` / `?`), plus contextual AI actions across OCR Window, Clipboard Picker, Translation HUD, Packet Capture, API Client, Process Inspector & DevTools (`Regex`/`Diff`/`Cron`/`SQL`)
+  - [x] **Multi-Language Popover & Window Polish**: Compact elastic layout for Spanish/Japanese/English, live `NSWindow` & Command Palette app cache hot-switching, Bash `list` templates, and argument runner in Settings
 
 ---
 

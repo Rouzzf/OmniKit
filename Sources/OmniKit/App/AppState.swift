@@ -206,6 +206,7 @@ final class AppState {
             UserDefaults.standard.set(appLanguage.rawValue, forKey: Keys.appLanguage)
             OmniL10n.setActiveLanguage(appLanguage)
             languageRevision &+= 1
+            onLanguageChanged?(appLanguage)
         }
     }
     var showNextMeetingInMenuBar: Bool {
@@ -243,6 +244,7 @@ final class AppState {
     var onMenuBarCollapseChanged: (() -> Void)?
     var onShowOnboarding: (() -> Void)?
     var onAppearanceChanged: ((AppAppearanceMode) -> Void)?
+    var onLanguageChanged: ((AppLanguage) -> Void)?
 
     var popoverTileIDs: [PopoverTileID] {
         didSet {
@@ -512,8 +514,20 @@ final class AppState {
         screenshotService.onTranslateText = { [weak self] text, sourceLabel in
             self?.presentTranslation(text: text, sourceLabel: sourceLabel)
         }
-        screenshotService.onOCRTextToAI = { [weak self] recognized in
-            self?.openAIAssistant(action: .ocrDigest, initialInput: recognized, autoRun: true)
+        screenshotService.isAIEnabled = { [weak self] in
+            self?.isEnabled(.aiAssistant) ?? false
+        }
+        screenshotService.onOCRTextToAI = { [weak self] recognized, action in
+            self?.openAIAssistant(action: action, initialInput: recognized, autoRun: true)
+        }
+        screenshotService.onImageToAI = { [weak self] cgImage in
+            guard let self else { return }
+            self.aiService.attachImage(cgImage: cgImage)
+            self.openAIAssistant(
+                action: .ask,
+                initialInput: OmniL10n.loc("请分析这张截图的内容并给出关键结论或解决方案", lang: self.appLanguage),
+                autoRun: true
+            )
         }
 
         hotkeyManager.syncRegistrations { [weak self] module in
@@ -768,20 +782,36 @@ final class AppState {
     }
 
     func openAIAssistant(action: AIQuickActionKind? = nil, initialInput: String? = nil, autoRun: Bool = false) {
+        let hasSeedInput = initialInput.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+        if hasSeedInput {
+            aiService.activeMessages.removeAll()
+            aiService.activeHistoryRecordID = nil
+        }
         if let action {
             aiService.selectedAction = action
         }
         if let initialInput {
             aiService.draftInput = initialInput
         }
-        openStandaloneTool(.aiAssistant, initialInput: initialInput)
+        openStandaloneTool(.aiAssistant, initialInput: nil)
         if autoRun {
-            aiService.startRun(action: aiService.selectedAction, input: aiService.draftInput, lang: appLanguage)
+            aiService.startRun(action: aiService.selectedAction, input: aiService.draftInput, lang: appLanguage, resetThread: hasSeedInput)
         }
     }
 
     func triggerOCRToAI() {
         triggerScreenshot(mode: .ocrToAI)
+    }
+
+    func triggerVisionToAI() {
+        triggerScreenshot(mode: .visionToAI)
+    }
+
+    func askAIEnvironmentHandler() -> (@MainActor @Sendable (AIQuickActionKind, String) -> Void)? {
+        guard isEnabled(.aiAssistant) else { return nil }
+        return { [weak self] action, input in
+            self?.openAIAssistant(action: action, initialInput: input, autoRun: true)
+        }
     }
 
     func shortcutLabel(for tile: PopoverTileID) -> String? {
@@ -1285,26 +1315,50 @@ final class AppState {
             }
         }
 
-        actions.append(CommandAction(
-            id: "cmd.aiAssistant",
-            title: OmniL10n.loc("打开 AI 智能助手", lang: appLanguage),
-            subtitle: OmniL10n.loc("接入 Ollama 本地模型或自带 API Key 问答、排错与总结", lang: appLanguage),
-            category: OmniL10n.loc("AI 助手", lang: appLanguage),
-            sfSymbol: "sparkles",
-            shortcutLabel: hotkeyManager.displayLabel(for: .aiAssistant),
-            keywords: ["ai", "ollama", "gpt", "deepseek", "llm", "chat", "ask"],
-            payload: "module:aiAssistant"
-        ))
+        if isEnabled(.aiAssistant) {
+            actions.append(CommandAction(
+                id: "cmd.aiAssistant",
+                title: OmniL10n.loc("打开 AI 智能助手", lang: appLanguage),
+                subtitle: OmniL10n.loc("接入 Ollama 本地模型或自带 API Key 问答、排错与总结", lang: appLanguage),
+                category: OmniL10n.loc("AI 助手", lang: appLanguage),
+                sfSymbol: "sparkles",
+                shortcutLabel: hotkeyManager.displayLabel(for: .aiAssistant),
+                keywords: ["ai", "ollama", "gpt", "deepseek", "llm", "chat", "ask"],
+                payload: "module:aiAssistant"
+            ))
 
-        actions.append(CommandAction(
-            id: "cmd.aiOCR",
-            title: OmniL10n.loc("截图 OCR 并发送给 AI 总结", lang: appLanguage),
-            subtitle: OmniL10n.loc("框选屏幕文本，离线 OCR 后自动由 AI 梳理重点", lang: appLanguage),
-            category: OmniL10n.loc("AI 助手", lang: appLanguage),
-            sfSymbol: "text.viewfinder",
-            keywords: ["ai", "ocr", "screenshot", "digest", "summarize"],
-            payload: "action:ocrToAI"
-        ))
+            actions.append(CommandAction(
+                id: "cmd.aiOCR",
+                title: OmniL10n.loc("截图 OCR 并发送给 AI 总结", lang: appLanguage),
+                subtitle: OmniL10n.loc("框选屏幕文本，离线 OCR 后自动由 AI 梳理重点", lang: appLanguage),
+                category: OmniL10n.loc("AI 助手", lang: appLanguage),
+                sfSymbol: "text.viewfinder",
+                keywords: ["ai", "ocr", "screenshot", "digest", "summarize"],
+                payload: "action:ocrToAI"
+            ))
+
+            actions.append(CommandAction(
+                id: "cmd.aiVision",
+                title: OmniL10n.loc("截图直接发图给多模态 AI 识图", lang: appLanguage),
+                subtitle: OmniL10n.loc("将屏幕选区截图直接传给支持视觉的模型分析架构图/报错", lang: appLanguage),
+                category: OmniL10n.loc("AI 助手", lang: appLanguage),
+                sfSymbol: "photo.badge.sparkles",
+                keywords: ["ai", "vision", "image", "screenshot", "multimodal"],
+                payload: "action:visionToAI"
+            ))
+
+            for tpl in aiService.customTemplates {
+                actions.append(CommandAction(
+                    id: "cmd.aitpl.\(tpl.id)",
+                    title: "AI: \(tpl.name)",
+                    subtitle: tpl.prompt.replacingOccurrences(of: "\n", with: " "),
+                    category: OmniL10n.loc("AI 模板", lang: appLanguage),
+                    sfSymbol: tpl.sfSymbol,
+                    keywords: ["ai", "template", "prompt", tpl.name],
+                    payload: "aitpl:\(tpl.id)"
+                ))
+            }
+        }
 
         actions.append(CommandAction(
             id: "cmd.sys.dark",
@@ -1611,6 +1665,15 @@ final class AppState {
             openAIAssistant(action: actionKind, initialInput: promptText, autoRun: !promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } else if payload == "action:ocrToAI" {
             triggerOCRToAI()
+        } else if payload == "action:visionToAI" {
+            triggerVisionToAI()
+        } else if payload.hasPrefix("aitpl:") {
+            let tplID = String(payload.dropFirst("aitpl:".count))
+            if let tpl = aiService.customTemplates.first(where: { $0.id == tplID }) {
+                let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let rendered = tpl.render(input: clip, clipboard: clip)
+                openAIAssistant(action: tpl.action, initialInput: rendered, autoRun: !rendered.isEmpty)
+            }
         } else if payload == "action:settings" {
             openSettings(tab: 0)
         } else if payload.hasPrefix("module:") {
@@ -1708,7 +1771,15 @@ final class AppState {
     }
 
     func runExtension(id: String, argument: String = "") {
-        guard let ext = installedExtensions.first(where: { $0.id == id && $0.isEnabled }) else { return }
+        guard let ext = installedExtensions.first(where: { $0.id == id }) else { return }
+        guard ext.isEnabled else {
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("请先启用此扩展再运行", lang: appLanguage),
+                symbol: "pause.circle",
+                accent: .orange
+            )
+            return
+        }
         let extSnapshot = ext
         let argCopy = argument
         Task { @MainActor [weak self] in
@@ -1818,7 +1889,13 @@ final class AppState {
             hotkeyOverrides: hotkeyEntries,
             disabledHotkeys: disabledKeys,
             textExpanderEnabled: inputPeripheralsService.textExpanderEnabled,
-            textExpanderRules: inputPeripheralsService.textRules
+            textExpanderRules: inputPeripheralsService.textRules,
+            aiProvider: aiService.config.provider.rawValue,
+            aiBaseURL: aiService.config.baseURL,
+            aiModel: aiService.config.model,
+            aiTemperature: aiService.config.temperature,
+            aiCustomSystemPrompt: aiService.config.customSystemPrompt,
+            aiPromptTemplates: aiService.customTemplates
         )
     }
 
@@ -1871,6 +1948,18 @@ final class AppState {
         }
         if let textEnabled = backup.textExpanderEnabled {
             inputPeripheralsService.textExpanderEnabled = textEnabled
+        }
+        if let aiProvRaw = backup.aiProvider, let prov = AIProviderPreset(rawValue: aiProvRaw) {
+            var nextAI = aiService.config
+            nextAI.provider = prov
+            if let base = backup.aiBaseURL, !base.isEmpty { nextAI.baseURL = base }
+            if let model = backup.aiModel, !model.isEmpty { nextAI.model = model }
+            if let temp = backup.aiTemperature { nextAI.temperature = temp }
+            if let sysPrompt = backup.aiCustomSystemPrompt { nextAI.customSystemPrompt = sysPrompt }
+            aiService.config = nextAI
+        }
+        if let aiTpls = backup.aiPromptTemplates, !aiTpls.isEmpty {
+            aiService.replaceTemplates(aiTpls)
         }
     }
 

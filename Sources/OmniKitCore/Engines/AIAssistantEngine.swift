@@ -155,6 +155,215 @@ public enum AIQuickActionKind: String, CaseIterable, Codable, Sendable, Identifi
     }
 }
 
+public struct AIConversationMessage: Identifiable, Codable, Sendable, Equatable {
+    public let id: UUID
+    public let role: String // "user" or "assistant"
+    public let content: String
+    public let hasImageAttachment: Bool
+    public let createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        role: String,
+        content: String,
+        hasImageAttachment: Bool = false,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.role = role
+        self.content = content
+        self.hasImageAttachment = hasImageAttachment
+        self.createdAt = createdAt
+    }
+}
+
+public struct AIPromptTemplate: Identifiable, Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var prompt: String
+    public var action: AIQuickActionKind
+    public var sfSymbol: String
+
+    public init(
+        id: String = UUID().uuidString,
+        name: String,
+        prompt: String,
+        action: AIQuickActionKind = .ask,
+        sfSymbol: String = "sparkles"
+    ) {
+        self.id = id
+        self.name = name
+        self.prompt = prompt
+        self.action = action
+        self.sfSymbol = sfSymbol
+    }
+
+    public func render(input: String, clipboard: String) -> String {
+        var rendered = prompt
+            .replacingOccurrences(of: "{{input}}", with: input)
+            .replacingOccurrences(of: "{{clipboard}}", with: clipboard)
+        if !prompt.contains("{{input}}") && !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            rendered += "\n\n\(input)"
+        }
+        return rendered.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static let defaults: [AIPromptTemplate] = [
+        AIPromptTemplate(
+            id: "preset.commit",
+            name: "Conventional Commit",
+            prompt: "Generate a concise Conventional Commit title and 3 bullet points summarizing these changes:\n{{input}}",
+            action: .reviewCode,
+            sfSymbol: "arrow.triangle.branch"
+        ),
+        AIPromptTemplate(
+            id: "preset.clip.summary",
+            name: "Summarize Clipboard",
+            prompt: "Extract key facts, action items, and dates from my clipboard:\n{{clipboard}}",
+            action: .summarize,
+            sfSymbol: "doc.on.clipboard"
+        ),
+        AIPromptTemplate(
+            id: "preset.bash.oneliner",
+            name: "macOS Terminal One-Liner",
+            prompt: "Write a safe macOS zsh/bash one-liner for this goal and explain each flag:\n{{input}}",
+            action: .generateCommand,
+            sfSymbol: "terminal.fill"
+        )
+    ]
+}
+
+public enum OmniMarkdownBlock: Identifiable, Sendable, Equatable {
+    case heading(id: String, level: Int, text: String)
+    case code(id: String, language: String, code: String)
+    case bulletList(id: String, items: [String])
+    case paragraph(id: String, text: String)
+
+    public var id: String {
+        switch self {
+        case .heading(let id, _, _),
+             .code(let id, _, _),
+             .bulletList(let id, _),
+             .paragraph(let id, _):
+            return id
+        }
+    }
+}
+
+/// Pure lightweight Markdown parser for AI streaming outputs with fenced code blocks, headings, and lists.
+public enum OmniMarkdownParser {
+    public static func parse(_ markdown: String) -> [OmniMarkdownBlock] {
+        let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        var blocks: [OmniMarkdownBlock] = []
+        var paragraphBuffer: [String] = []
+        var listBuffer: [String] = []
+        var inCode = false
+        var codeLang = ""
+        var codeBuffer: [String] = []
+        var blockIndex = 0
+
+        func nextID(_ kind: String) -> String {
+            defer { blockIndex += 1 }
+            return "\(kind)-\(blockIndex)"
+        }
+
+        func flushParagraph() {
+            let joined = paragraphBuffer.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !joined.isEmpty {
+                blocks.append(.paragraph(id: nextID("p"), text: joined))
+            }
+            paragraphBuffer.removeAll()
+        }
+
+        func flushList() {
+            if !listBuffer.isEmpty {
+                blocks.append(.bulletList(id: nextID("ul"), items: listBuffer))
+                listBuffer.removeAll()
+            }
+        }
+
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
+                if inCode {
+                    let body = codeBuffer.joined(separator: "\n")
+                    blocks.append(.code(id: nextID("code"), language: codeLang, code: body))
+                    codeBuffer.removeAll()
+                    codeLang = ""
+                    inCode = false
+                } else {
+                    flushParagraph()
+                    flushList()
+                    inCode = true
+                    codeLang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                }
+                continue
+            }
+
+            if inCode {
+                codeBuffer.append(line)
+                continue
+            }
+
+            if trimmed.isEmpty {
+                flushParagraph()
+                flushList()
+                continue
+            }
+
+            if let heading = parseHeading(trimmed) {
+                flushParagraph()
+                flushList()
+                blocks.append(.heading(id: nextID("h"), level: heading.level, text: heading.text))
+                continue
+            }
+
+            if let item = parseBulletOrNumbered(trimmed) {
+                flushParagraph()
+                listBuffer.append(item)
+                continue
+            }
+
+            flushList()
+            paragraphBuffer.append(line)
+        }
+
+        if inCode {
+            let body = codeBuffer.joined(separator: "\n")
+            blocks.append(.code(id: nextID("code"), language: codeLang, code: body))
+        }
+        flushParagraph()
+        flushList()
+        return blocks
+    }
+
+    private static func parseHeading(_ trimmed: String) -> (level: Int, text: String)? {
+        var level = 0
+        for ch in trimmed {
+            if ch == "#" { level += 1 } else { break }
+        }
+        guard (1...4).contains(level), trimmed.dropFirst(level).first == " " else {
+            return nil
+        }
+        let text = String(trimmed.dropFirst(level + 1)).trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : (level, text)
+    }
+
+    private static func parseBulletOrNumbered(_ trimmed: String) -> String? {
+        if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("• ") {
+            return String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+        }
+        if let dotIdx = trimmed.firstIndex(of: "."), dotIdx > trimmed.startIndex {
+            let prefix = trimmed[..<dotIdx]
+            let restIdx = trimmed.index(after: dotIdx)
+            if prefix.allSatisfy(\.isNumber), restIdx < trimmed.endIndex, trimmed[restIdx] == " " {
+                return String(trimmed[trimmed.index(after: restIdx)...]).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return nil
+    }
+}
+
 public struct AISessionRecord: Identifiable, Codable, Sendable, Equatable {
     public let id: UUID
     public let createdAt: Date
@@ -163,6 +372,7 @@ public struct AISessionRecord: Identifiable, Codable, Sendable, Equatable {
     public let output: String
     public let model: String
     public let providerName: String
+    public let messages: [AIConversationMessage]?
 
     public init(
         id: UUID = UUID(),
@@ -171,7 +381,8 @@ public struct AISessionRecord: Identifiable, Codable, Sendable, Equatable {
         input: String,
         output: String,
         model: String,
-        providerName: String
+        providerName: String,
+        messages: [AIConversationMessage]? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -180,6 +391,7 @@ public struct AISessionRecord: Identifiable, Codable, Sendable, Equatable {
         self.output = output
         self.model = model
         self.providerName = providerName
+        self.messages = messages
     }
 }
 
@@ -236,8 +448,26 @@ public enum AIAssistantEngine {
         lang: AppLanguage,
         stream: Bool
     ) throws -> URLRequest {
-        let cleanInput = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanInput.isEmpty else {
+        try buildMultiTurnChatRequest(
+            config: config,
+            action: action,
+            messages: [AIConversationMessage(role: "user", content: input)],
+            imageBase64JPEG: nil,
+            lang: lang,
+            stream: stream
+        )
+    }
+
+    public static func buildMultiTurnChatRequest(
+        config: AIAssistantConfig,
+        action: AIQuickActionKind,
+        messages: [AIConversationMessage],
+        imageBase64JPEG: String? = nil,
+        lang: AppLanguage,
+        stream: Bool
+    ) throws -> URLRequest {
+        let cleanMessages = messages.filter { !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard !cleanMessages.isEmpty || (imageBase64JPEG != nil) else {
             throw AIAssistantError.emptyInput
         }
         guard let url = chatCompletionsURL(from: config.baseURL) else {
@@ -249,14 +479,29 @@ public enum AIAssistantEngine {
         }
 
         let cleanModel = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        var apiMessages: [[String: Any]] = [
+            ["role": "system", "content": action.systemPrompt(for: lang, customOverride: config.customSystemPrompt)]
+        ]
+
+        let lastIdx = cleanMessages.count - 1
+        for (idx, msg) in cleanMessages.enumerated() {
+            let trimmed = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            if idx == lastIdx, msg.role == "user", let b64 = imageBase64JPEG, !b64.isEmpty {
+                let parts: [[String: Any]] = [
+                    ["type": "text", "text": trimmed.isEmpty ? "Analyze this image." : trimmed],
+                    ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(b64)"]]
+                ]
+                apiMessages.append(["role": "user", "content": parts])
+            } else {
+                apiMessages.append(["role": msg.role, "content": trimmed])
+            }
+        }
+
         let payload: [String: Any] = [
             "model": cleanModel.isEmpty ? config.provider.defaultModel : cleanModel,
-            "temperature": config.temperature,
+            "temperature": min(1.5, max(0.0, config.temperature)),
             "stream": stream,
-            "messages": [
-                ["role": "system", "content": action.systemPrompt(for: lang, customOverride: config.customSystemPrompt)],
-                ["role": "user", "content": cleanInput]
-            ]
+            "messages": apiMessages
         ]
 
         var request = URLRequest(url: url, timeoutInterval: 60)
@@ -267,6 +512,26 @@ public enum AIAssistantEngine {
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         return request
+    }
+
+    public static func extractErrorMessage(from data: Data, statusCode: Int) -> String {
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let errDict = obj["error"] as? [String: Any],
+               let msg = errDict["message"] as? String, !msg.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "HTTP \(statusCode): \(msg)"
+            }
+            if let errStr = obj["error"] as? String, !errStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "HTTP \(statusCode): \(errStr)"
+            }
+            if let msg = obj["message"] as? String, !msg.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "HTTP \(statusCode): \(msg)"
+            }
+        }
+        let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if text.isEmpty {
+            return "HTTP \(statusCode)"
+        }
+        return "HTTP \(statusCode): \(text.prefix(240))"
     }
 
     public static func parseChatCompletionResponse(from data: Data) throws -> String {

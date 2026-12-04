@@ -340,6 +340,16 @@ struct PacketCaptureView: View {
                     }
                 }
 
+                if appState.isEnabled(.aiAssistant) {
+                    OmniActionButton(title: OmniL10n.loc("AI 解读"), systemImage: "sparkles", role: .secondary, height: 26) {
+                        let statusStr = ex.statusCode.map { "\($0) \(ex.statusText ?? "")" } ?? "pending"
+                        let bodySnippet = String(ex.prettyResponseBody.prefix(2400))
+                        let prompt = "\(ex.method) \(ex.fullURL)\nStatus: \(statusStr)\n\n\(bodySnippet)"
+                        let isErr = (ex.statusCode ?? 200) >= 400
+                        appState.openAIAssistant(action: isErr ? .explainError : .ask, initialInput: prompt, autoRun: true)
+                    }
+                }
+
                 CopyActionButton(title: OmniL10n.loc("复制 cURL"), valueToCopy: ex.cURLCommand, toastMessage: OmniL10n.loc("已复制 cURL 命令"), compact: false)
             }
             .padding(14)

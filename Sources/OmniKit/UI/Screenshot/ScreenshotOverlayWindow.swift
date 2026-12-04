@@ -443,9 +443,19 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func drawPromptBanner() {
-        let text = mode == .ocrOnly
-            ? OmniL10n.loc("拖拽框选或单击窗口识别文字 · 按 ESC 取消")
-            : OmniL10n.loc("拖拽框选区域或单击高亮窗口 · 按 C 取色 · ESC 取消")
+        let text: String
+        switch mode {
+        case .ocrOnly:
+            text = OmniL10n.loc("拖拽框选或单击窗口识别文字 · 按 ESC 取消")
+        case .ocrTranslate:
+            text = OmniL10n.loc("拖拽框选区域或单击窗口截图直译 · 按 ESC 取消")
+        case .ocrToAI:
+            text = OmniL10n.loc("拖拽框选区域识别文字并发送给 AI · 按 ESC 取消")
+        case .visionToAI:
+            text = OmniL10n.loc("拖拽框选区域直接发图给多模态 AI 分析 · 按 ESC 取消")
+        case .interactive:
+            text = OmniL10n.loc("拖拽框选区域或单击高亮窗口 · 按 C 取色 · ESC 取消")
+        }
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 13.5, weight: .medium),
             .foregroundColor: NSColor.white
@@ -724,7 +734,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                     selectionRect = nil
                 }
             }
-            if (mode == .ocrOnly || mode == .ocrToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
+            if (mode == .ocrOnly || mode == .ocrToAI || mode == .visionToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
                 dragMode = .none
                 commitOCR()
                 return
@@ -734,7 +744,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                 return
             }
         case .movingSelection, .resizing:
-            if (mode == .ocrOnly || mode == .ocrToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
+            if (mode == .ocrOnly || mode == .ocrToAI || mode == .visionToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
                 dragMode = .none
                 commitOCR()
                 return

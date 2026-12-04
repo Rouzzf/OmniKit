@@ -568,7 +568,9 @@ struct MenuBarPopoverView: View {
         } label: {
             Text(title)
                 .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-                .padding(.horizontal, 8.5)
+                .lineLimit(1)
+                .minimumScaleFactor(0.80)
+                .padding(.horizontal, 7)
                 .frame(height: 24)
                 .background(
                     Capsule()
@@ -738,13 +740,15 @@ struct MenuBarPopoverView: View {
     }
 
     private var footerBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button {
                 appState.onToggleDropShelf?()
             } label: {
                 Label(appState.t("文件中转", "Drop Shelf"), systemImage: "tray.and.arrow.down")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .padding(.horizontal, 10)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .padding(.horizontal, 8)
                     .frame(height: 28)
                     .background(
                         RoundedRectangle(cornerRadius: 7.5, style: .continuous)
@@ -756,6 +760,7 @@ struct MenuBarPopoverView: View {
                     )
             }
             .buttonStyle(.plain)
+            .layoutPriority(1)
 
             Menu {
                 Button {
@@ -809,7 +814,9 @@ struct MenuBarPopoverView: View {
             } label: {
                 Label(appState.t("工具 / 清理", "Tools / Clean"), systemImage: "sparkles")
                     .font(.system(size: 11.5, weight: .medium))
-                    .padding(.horizontal, 10)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                    .padding(.horizontal, 8)
                     .frame(height: 28)
                     .background(
                         RoundedRectangle(cornerRadius: 7.5, style: .continuous)
@@ -823,11 +830,12 @@ struct MenuBarPopoverView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
 
-            Spacer()
+            Spacer(minLength: 4)
 
             OmniActionButton(title: OmniL10n.tr("全部工具", "All Tools", lang: appState.appLanguage), systemImage: "square.grid.2x2", role: .primary, height: 28) {
                 appState.openWorkspace(destination: .dashboard)
             }
+            .layoutPriority(1)
         }
     }
 }
@@ -1005,14 +1013,17 @@ private struct PopoverBentoTile: View {
                 }
 
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.76)
+                    .padding(.horizontal, 4)
 
                 Text(shortcut ?? OmniL10n.loc("打开"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(Color.primary.opacity(0.52))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)

@@ -431,12 +431,42 @@ public enum ExtensionManifestEngine {
                 """
             }
         } else {
-            scriptBody = """
-            #!/usr/bin/env bash
-            set -euo pipefail
-            ARG="${OMNIKIT_ARG:-OmniKit}"
-            echo "Hello from \(cleanName): $ARG"
-            """
+            if outputMode == .list {
+                scriptBody = #"""
+                #!/usr/bin/env bash
+                set -euo pipefail
+                ARG="${OMNIKIT_ARG:-hello}"
+                SAFE_ARG="${ARG//\\/\\\\}"
+                SAFE_ARG="${SAFE_ARG//\"/\\\"}"
+                UPPER_ARG="$(printf '%s' "$SAFE_ARG" | tr '[:lower:]' '[:upper:]')"
+                LOWER_ARG="$(printf '%s' "$SAFE_ARG" | tr '[:upper:]' '[:lower:]')"
+                cat <<JSON
+                [
+                  {
+                    "title": "Upper: ${UPPER_ARG}",
+                    "subtitle": "Press Enter to copy",
+                    "value": "${UPPER_ARG}",
+                    "sfSymbol": "textformat",
+                    "badge": "sample"
+                  },
+                  {
+                    "title": "Lower: ${LOWER_ARG}",
+                    "subtitle": "Press Enter to copy",
+                    "value": "${LOWER_ARG}",
+                    "sfSymbol": "textformat.abc",
+                    "badge": "sample"
+                  }
+                ]
+                JSON
+                """#
+            } else {
+                scriptBody = """
+                #!/usr/bin/env bash
+                set -euo pipefail
+                ARG="${OMNIKIT_ARG:-OmniKit}"
+                echo "Hello from \(cleanName): $ARG"
+                """
+            }
         }
 
         let fm = FileManager.default

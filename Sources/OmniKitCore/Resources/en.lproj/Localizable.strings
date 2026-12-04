@@ -1,4 +1,4 @@
-/* OmniKit v1.2.0 (en) — 2388 keys */
+/* OmniKit v1.3.0 (en) — 2446 keys */
 " (共%@条)" = " (%@ total)";
 " · %@连接" = " · %@ connections";
 " · 单击截取窗口 / 拖拽框选" = " · Click to capture window / Drag to select";
@@ -91,10 +91,20 @@
 "<二进制数据 · %@ 字节>" = "<Binary data · %@ bytes>";
 "A → Z 排序" = "Sort A → Z";
 "A 类" = "Class A";
+"AI 优化/解释" = "AI Optimize";
 "AI 助手" = "AI Assistant";
+"AI 即时问答" = "Instant AI Q&A";
+"AI 总结" = "AI Summary";
+"AI 排错" = "AI Debug";
 "AI 接口地址无效" = "Invalid AI endpoint URL";
 "AI 智能助手" = "AI Smart Assistant";
 "AI 未返回有效文本" = "AI returned no valid text";
+"AI 模板" = "AI Template";
+"AI 润色" = "AI Polish";
+"AI 生成 Commit" = "AI Commit";
+"AI 解读" = "Explain w/ AI";
+"AI 解释" = "Explain w/ AI";
+"AI 解释/生成" = "AI Regex";
 "AI 输出" = "AI Output";
 "API Base URL（如 https://api.openai.com/v1）" = "API Base URL (e.g. https://api.openai.com/v1)";
 "API Key（sk-... 留空即停用）" = "API Key (sk-... leave blank to disable)";
@@ -212,6 +222,7 @@
 "PID %@ · 用户 %@ · %@" = "PID %@ · User %@ · %@";
 "PNG 分辨率" = "PNG Resolution";
 "PNG 编码失败" = "PNG encoding failed";
+"Prompt 快捷模板（点击填入，支持 {{clipboard}}）" = "Quick Prompt Templates (click to insert, supports {{clipboard}})";
 "Query 参数" = "Query Params";
 "Query 参数:" = "Query Params:";
 "Request Headers (每行 Key: Value)" = "Request Headers (Key: Value per line)";
@@ -331,6 +342,7 @@
 "↩ 结束" = "↩ Terminate";
 "↩ 结束进程" = "↩ Kill Process";
 "↩ 结束进程 · ⌥↩ 复制 URL · ⌘O 打开端口管理" = "↩ Kill Process · ⌥↩ Copy URL · ⌘O Open Port Manager";
+"↩ 面板内直接流式回答 · ⌘O 打开完整 AI 对话窗" = "↩ Stream inline here · ⌘O Open full AI conversation window";
 "⌘1~9 直达" = "⌘1~9 Quick Jump";
 "⌘1~9 秒贴 · ↩ 粘贴 · ⇧↩ 纯文本粘贴 · 共 %@ 条" = "⌘1~9 Quick Paste · ↩ Paste · ⇧↩ Plain Text · %@ items";
 "⌘O 打开工具窗" = "⌘O Open Tool Window";
@@ -410,6 +422,7 @@
 "交互与外观" = "Interaction & Appearance";
 "交换空间 (Swap)" = "Swap Memory";
 "交流供电" = "AC Power";
+"交给 AI" = "Ask AI";
 "仅反转外接鼠标垂直滚轮方向 (Scroll-Reverser 经典手感)" = "Invert vertical scroll for external mice only (classic Scroll-Reverser feel)";
 "仅在使用截图/窗口分屏/日历等能力时才需对应系统权限：" = "Permissions are only requested when using matching features:";
 "仅展示前 60 条活跃连接（共 %@ 条）" = "Showing top 60 active connections (%@ total)";
@@ -427,6 +440,7 @@
 "从同步目录恢复" = "Restore from Sync Folder";
 "从左侧列表选择任意软件即可自动深度扫描全部残留" = "Select any app on the left to deep-scan all leftover files";
 "从本机应用添加" = "Add from Installed Apps";
+"从翻译器导入配置" = "Import from Translator";
 "仓库" = "repo";
 "代理" = "Proxy";
 "代码审查" = "Code Review";
@@ -443,6 +457,7 @@
 "伦敦时间" = "London Time";
 "位数" = "Digits";
 "位置：%@" = "Location: %@";
+"你" = "You";
 "使用 iCloud" = "Use iCloud";
 "使用电池" = "On Battery";
 "例如 192.168.1.10/24 或 10.0.0.1 255.255.252.0" = "e.g. 192.168.1.10/24 or 10.0.0.1 255.255.252.0";
@@ -590,6 +605,7 @@
 "删除失败：%@" = "Delete failed: %@";
 "删除当前便签" = "Delete Current Note";
 "删除方案" = "Delete Preset";
+"删除此记录" = "Delete Entry";
 "删除此配置" = "Delete Configuration";
 "刷新" = "Refresh";
 "刷新公网与内网地址" = "Refresh Public & LAN IPs";
@@ -701,10 +717,12 @@
 "合成 PDF 文档" = "Merge PDF Document";
 "同时反转水平侧滚轮方向" = "Also reverse horizontal scroll wheel direction";
 "同时叠加麦克风解说人声（MP4 / macOS 15+）" = "Mix microphone narration track (MP4 / macOS 15+)";
+"同步当前 AI 配置给翻译器" = "Sync AI Config to Translator";
 "名称: %@\n位置: %@\n完整路径: %@\n大小: %@\n修改时间: %@" = "Name: %@\nLocation: %@\nFull Path: %@\nSize: %@\nModified: %@";
 "后" = "later";
 "后缀" = "Suffix";
 "向 AI 提问" = "Ask AI";
+"含截图" = "Image";
 "含未启用" = "Show Disabled";
 "启动" = "Start";
 "启动 HTTP/HTTPS 代理抓包 (:%@)" = "Start HTTP/HTTPS Proxy Capture (:%@)";
@@ -778,11 +796,13 @@
 "复制 IP" = "Copy IP";
 "复制 brew 安装命令" = "Copy brew Install Command";
 "复制 cURL" = "Copy cURL";
+"复制代码" = "Copy Code";
 "复制任意内容后将自动出现在这里" = "Items you copy anywhere will appear here automatically";
 "复制全文" = "Copy All";
 "复制全部" = "Copy All";
 "复制全部 (%@条)" = "Copy All (%@)";
 "复制命令" = "Copy Command";
+"复制回答" = "Copy Answer";
 "复制图片" = "Copy Image";
 "复制完整路径" = "Copy Full Path";
 "复制密码" = "Copy Password";
@@ -875,6 +895,7 @@
 "将删除所选缓存条目（正在被占用或受保护文件自动跳过），预计释放 %@。" = "Will delete selected cache items (in-use or protected files will be skipped), freeing about %@.";
 "将删除方案「%@」（需再次点击「应用到系统 Hosts」才会更新 /etc/hosts）。" = "Will delete profile \"%@\" (click \"Apply to System Hosts\" again to update /etc/hosts).";
 "将在 %@ 秒后冻结屏幕截图…" = "Freezing screen for capture in %@s…";
+"将屏幕选区截图直接传给支持视觉的模型分析架构图/报错" = "Send a screen capture directly to a vision-capable model to analyze diagrams or errors";
 "将强制终止监听 :%@ 的进程「%@」(PID %@)。" = "Will force kill process \"%2$@\" (PID %3$@) listening on :%1$@.";
 "将把勾选的 %@ 个 node_modules / target / .build 等构建目录移至废纸篓（释放 %@），后续可随时重新 install/build。" = "Will move %@ selected build folders (node_modules, target, .build, etc.) to Trash (freeing %@). You can always re-install/build later.";
 "将把勾选的 %@ 个大文件移至废纸篓，预计释放 %@。" = "Will move %@ selected large files to Trash, freeing about %@.";
@@ -954,10 +975,12 @@
 "已卸载网络存储" = "Leftover HTTP Storage";
 "已卸载网页缓存" = "Leftover WebKit Data";
 "已压缩" = "Compressed";
+"已发现 %@ 个本机 Ollama 模型" = "Found %@ local Ollama model(s)";
 "已取消置顶" = "Unpinned";
 "已取色 %@" = "Color picked: %@";
 "已同步 %@/%@ 项右键" = "Synced %@/%@ context menu actions";
 "已同步安装 %@ 项、清理 %@ 项旧操作" = "Synced %@ actions and cleaned up %@ legacy actions";
+"已同步端点与模型至划词翻译器" = "Synced endpoint and model to Quick Translator";
 "已同步配置到云盘/本地目录" = "Saved sync snapshot to folder";
 "已启用 AI 翻译" = "AI Translation Enabled";
 "已启用开机自动启动" = "Launch at Login Enabled";
@@ -967,6 +990,7 @@
 "已复制 %@" = "Copied %@";
 "已复制 %@ 个路径" = "Copied %@ path(s)";
 "已复制 %@: %@" = "Copied %@: %@";
+"已复制 AI 回答" = "Copied AI Answer";
 "已复制 IP %@" = "Copied IP %@";
 "已复制 Markdown 系统诊断报告" = "Copied Markdown diagnostic report";
 "已复制 OCR 文本" = "Copied OCR text";
@@ -1069,6 +1093,7 @@
 "已释放：%@" = "Freed: %@";
 "已重放 %@ %@" = "Replayed %@ %@";
 "已重置 %@ 数据（清理 %@ 项，释放 %@）" = "Reset %@ data (cleaned %@ item(s), freed %@)";
+"已附带截图" = "Screenshot Attached";
 "已隐藏系统隐藏文件" = "Hidden system files hidden";
 "巴黎时间" = "Paris Time";
 "帧率 (FPS)" = "FPS";
@@ -1200,11 +1225,13 @@
 "我的穿透配置" = "My Tunnel Profile";
 "截图 OCR" = "Screenshot OCR";
 "截图 OCR 并发送给 AI 总结" = "Screenshot OCR & AI Summary";
-"截图 OCR 总结" = "Screenshot OCR Summary";
+"截图 OCR 总结" = "OCR Summary";
 "截图 · 录屏内录 · 悬停翻译" = "Screenshot, MP4 Recorder & Translate";
 "截图已复制到剪贴板" = "Screenshot copied to clipboard";
 "截图文字总结" = "Summarize Screenshot Text";
+"截图直接发图给多模态 AI 识图" = "Capture Image for Vision AI";
 "截图直译" = "OCR Translate";
+"截图识图" = "Vision Capture";
 "截图贴图 & OCR" = "Pin Screenshot & OCR";
 "截屏失败：%@" = "Screenshot failed: %@";
 "截屏文字识别 (OCR)" = "Screenshot Text Recognition (OCR)";
@@ -1278,7 +1305,10 @@
 "拖拽图片到此处，或点击选择图片文件" = "Drop images here, or click to select image files";
 "拖拽文件左右晃动鼠标也可自动呼出 · 可直接拖出" = "Shake mouse while dragging files to summon · Drag items out anytime";
 "拖拽文件左右晃动鼠标时自动呼出文件中转站" = "Shake mouse while dragging files to reveal Drop Shelf";
+"拖拽框选区域或单击窗口截图直译 · 按 ESC 取消" = "Drag region or click window to capture & translate · Esc to cancel";
 "拖拽框选区域或单击高亮窗口 · 按 C 取色 · ESC 取消" = "Drag to select region or click highlighted window · C to pick color · ESC to cancel";
+"拖拽框选区域直接发图给多模态 AI 分析 · 按 ESC 取消" = "Drag region or click window to analyze image with Vision AI · Esc to cancel";
+"拖拽框选区域识别文字并发送给 AI · 按 ESC 取消" = "Drag region or click window to OCR and send to AI · Esc to cancel";
 "拖拽框选录屏区域（Esc / 右键取消）" = "Drag to select recording area (Esc / Right-click to cancel)";
 "拖拽框选或单击窗口识别文字 · 按 ESC 取消" = "Drag region or click window for OCR · ESC to cancel";
 "拖拽测量像素宽高 · C 复制尺寸 · Space 冻结准线 · R 清除选区 · Esc / 右键退出" = "Drag to measure px · C Copy size · Space Freeze guides · R Clear · Esc / Right-click to exit";
@@ -1288,6 +1318,7 @@
 "按 %@ 排序" = "Sort by %@";
 "按 Esc 关闭切换器" = "Press Esc to close switcher";
 "按 IEC 1024 进制换算" = "Convert using IEC 1024 base";
+"按 ↩ 直接在此面板内流式获取回答；按 ⌘O 可将本次对话带入 AI 助手独立窗口继续追问。" = "Press ↩ to stream an answer inline here, or press ⌘O to continue this thread in the full AI Assistant window.";
 "按住 Option 悬停取词即时翻译" = "Option-hover instant translation";
 "按体积" = "By Size";
 "按你的使用习惯一键配置模块开关、托盘 8 宫格快捷入口与菜单栏遥测指标" = "Configure modules, popover bento grid, and menu bar sensors in one click";
@@ -1298,7 +1329,7 @@
 "按终端添加" = "Add as Terminal";
 "按需精细微调模块开关（停用模块的后台采样与快捷键立即释放；息屏睡眠时自动暂停轮询省电）" = "Fine-tune individual modules (disabled modules release pollers & hotkeys immediately; display sleep pauses polling)";
 "按页码范围拆分成新 PDF，或渲染导出为高清 PNG 图片" = "Split by page range into a new PDF, or render as high-res PNG images";
-"挑选最贴合你工作流的角色预设（随时可在「设置」自由开关全部 56 项能力）" = "Pick a role preset tailored to your workflow (toggle all 56 tools anytime in Settings).";
+"挑选最贴合你工作流的角色预设（随时可在「设置」自由开关全部 57 项能力）" = "Pick a role preset tailored to your workflow (toggle all 57 tools anytime in Settings).";
 "捕获组: %@" = "Capture Group: %@";
 "换 PIN" = "New PIN";
 "换一批" = "Regenerate";
@@ -1325,6 +1356,7 @@
 "提供商" = "Provider";
 "提前完成并记录" = "Complete Early & Log";
 "提取生成新 PDF" = "Extract to New PDF";
+"提示：支持 {{clipboard}} 与 {{input}} 变量占位符" = "Tip: Supports {{clipboard}} and {{input}} placeholders";
 "插入今日日期 (yyyy-MM-dd)" = "Insert today's date (yyyy-MM-dd)";
 "插入当前 Unix 秒时间戳" = "Insert current Unix timestamp (sec)";
 "插入当前精确日期时间" = "Insert current date & time";
@@ -1358,6 +1390,7 @@
 "支持任意深层子文件夹下钻排行，快速定位隐藏的大体积文件与目录" = "Drill down into any subfolder depth to locate hidden large files and folders";
 "支持农历节日与一键入会、CPU/GPU/网速遥测，点击右下「重新打开引导」可随时调整" = "Lunar calendar & 1-click meeting join alongside CPU/GPU/Network sensors.";
 "支持动态变量宏：{{date}}（今日日期）、{{datetime}}、{{timestamp}}、{{uuid}}、{{clipboard}}" = "Supports dynamic macros: {{date}} (today), {{datetime}}, {{timestamp}}, {{uuid}}, {{clipboard}}";
+"支持多轮追问、Markdown 代码高亮复制、截图 OCR/识图，以及本机 Ollama 或 OpenAI/DeepSeek 接口" = "Supports multi-turn chat, Markdown with one-click code copy, Screenshot OCR/Vision, plus local Ollama or OpenAI/DeepSeek endpoints";
 "支持导入 cURL、编辑 Headers/Body 重放与多语言请求代码生成" = "Import cURL, edit Headers/Body, replay requests, and generate client code";
 "支持导入 cURL、编辑参数重放、自动格式化 JSON 响应并生成 Swift / Python / JS / Go 代码" = "Import cURL, edit & replay requests, format JSON responses, and generate Swift / Python / JS / Go code";
 "支持本机 Ollama 零费用运行，或接入 OpenAI / DeepSeek / OpenRouter 端点处理文本、代码、报错与截图 OCR" = "Run free locally with Ollama, or connect OpenAI / DeepSeek / OpenRouter endpoints for text, code, errors, and OCR";
@@ -1404,6 +1437,7 @@
 "新加坡时间" = "Singapore Time";
 "新增应用输入法规则" = "Add Per-App Input Rule";
 "新增新建文件模板" = "Add New File Template";
+"新增模板" = "New Template";
 "新增缩写展开规则" = "Add Text Expansion Rule";
 "新增访达新建文件模板" = "Add Finder New File Template";
 "新建 .%@" = "New .%@";
@@ -1413,6 +1447,7 @@
 "新建代码片段" = "New Code Snippet";
 "新建可执行 Shell 脚本" = "New Executable Shell Script";
 "新建后自动赋予可执行权限 (chmod +x)" = "Automatically grant execute permission after creation (chmod +x)";
+"新建对话" = "New Chat";
 "新建扩展模板…" = "New Extension Template…";
 "新建文件" = "New File";
 "新建文件模板 (%@)" = "New File Templates (%@)";
@@ -1423,6 +1458,7 @@
 "新建社区扩展模板" = "New Community Extension Template";
 "新建穿透" = "New Tunnel";
 "新建纯文本文件" = "New Plain Text File";
+"新建自定义 Prompt 模板" = "New Custom Prompt Template";
 "新建隧道" = "New Tunnel";
 "新穿透方案 %@" = "New Tunnel Profile %@";
 "新识别并添加了 %@ 个本机应用" = "Detected and added %@ local apps";
@@ -1546,6 +1582,7 @@
 "未检测到上传文件" = "No uploaded file detected";
 "未检测到冗余多版本环境" = "No redundant multi-version environments detected";
 "未检测到可保存的外部应用窗口（需辅助功能权限）" = "No external app windows detected to save (requires Accessibility permission)";
+"未检测到运行中的本机 Ollama (127.0.0.1:11434)" = "No running local Ollama detected (127.0.0.1:11434)";
 "未知归属地" = "Unknown Location";
 "未知速率" = "Unknown Speed";
 "未绑定 iCloud / 本地同步目录" = "No iCloud / local sync folder bound";
@@ -1582,6 +1619,7 @@
 "本地服务管理" = "Local Service Manager";
 "本地服务管理 (Brew / Docker)" = "Local Services (Brew / Docker)";
 "本地目标地址" = "Local Target Address";
+"本机 Ollama 已连接，但尚未下载模型" = "Connected to local Ollama, but no models are pulled yet";
 "本机与公网 IP → %@" = "Local & Public IP → %@";
 "本机与公网地址" = "Local & Public Addresses";
 "本机尚未安装 `cloudflared`，可复制右侧命令安装后免服务器一键获取 HTTPS 公网域名：" = "`cloudflared` is not installed. Copy the command on the right to install it and get an instant HTTPS public domain without a server:";
@@ -1644,6 +1682,7 @@
 "模型与端点" = "Model & Endpoint";
 "模型名 (如 qwen2.5:7b / gpt-4o-mini)" = "Model name (e.g. qwen2.5:7b / gpt-4o-mini)";
 "模式：一直开启，直到手动关闭或退出 OmniKit" = "Mode: Always active until turned off manually or OmniKit quits";
+"模板名称（如 周报润色）" = "Template name (e.g. Weekly Summary)";
 "模糊检索并秒切任意应用的多开独立窗口" = "Fuzzy-search and focus any open app window";
 "欢迎使用 OmniKit" = "Welcome to OmniKit";
 "欢迎引导 / 角色切换…" = "Welcome & Presets…";
@@ -1667,6 +1706,7 @@
 "正在扫描目录…" = "Scanning directories…";
 "正在扫描目录占用…" = "Scanning directory disk usage…";
 "正在检测 Homebrew 包与 Sparkle 应用 Appcast 更新源…" = "Checking Homebrew packages and Sparkle Appcast feeds…";
+"正在流式回答…" = "Streaming…";
 "正在流式生成…" = "Streaming response…";
 "正在深度检索 ~/Library、~/.config 与 /Library 关联残留…" = "Deep-scanning ~/Library, ~/.config, and /Library for associated leftovers…";
 "正在清空废纸篓…" = "Emptying Trash…";
@@ -1723,6 +1763,9 @@
 "测试假数据生成" = "Mock Data Generator";
 "测试假数据生成器" = "Mock Data Generator";
 "测试文本" = "Test Text";
+"测试运行此扩展" = "Test-run this extension";
+"测试连通性" = "Test Connection";
+"测速中…" = "Testing…";
 "浏览器打开" = "Open in Browser";
 "浏览器插件" = "Browser Extensions";
 "浏览器缓存" = "Browser Caches";
@@ -1934,12 +1977,14 @@
 "立即入会" = "Join Now";
 "立即切换 macOS 全局外观深浅色主题" = "Toggle macOS system-wide Light/Dark appearance now";
 "立即启动抓包" = "Start Capture";
+"立即回答 ↩" = "Ask ↩";
 "立即开始 %@ 分钟专注倒计时" = "Start %@-minute focus countdown now";
 "立即截图" = "Capture";
 "立即扫描" = "Scan Now";
 "立即检测" = "Check Now";
 "立即翻译" = "Translate";
 "立即转换" = "Convert Now";
+"立即运行" = "Run Now";
 "立即采样" = "Sample Now";
 "立即重启" = "Restart Now";
 "立即锁定屏幕或休眠显示器 (pmset displaysleepnow)" = "Lock screen or put display to sleep now (pmset displaysleepnow)";
@@ -2043,6 +2088,7 @@
 "翻译" = "Translate";
 "翻译中" = "Translating";
 "翻译中…" = "Translating…";
+"翻译器同步" = "Sync Translator";
 "翻译文本" = "Translate Text";
 "翻译记录 (%@)" = "Translation History (%@)";
 "翻译过的词汇与段落将自动归档到这里" = "Translated words and paragraphs will be archived here automatically";
@@ -2069,12 +2115,14 @@
 "自定义 AI" = "Custom AI";
 "自定义 AI (%@)" = "Custom AI (%@)";
 "自定义 AI 请求失败：%@" = "Custom AI request failed: %@";
+"自定义 System Prompt（留空则按场景默认）" = "Custom System Prompt (optional)";
 "自定义兼容端点" = "Custom Compatible Endpoint";
 "自定义单文件脚本 (%@)" = "Custom Single-File Script (%@)";
 "自定义发包调试（通过代理捕获）" = "Custom Request Debugger (Captured via Proxy)";
 "自定义大模型翻译 API（OpenAI 兼容格式，留空则使用免费多引擎）" = "Custom LLM Translation API (OpenAI-compatible; leave blank to use free multi-engine)";
 "自定义常用文件扩展名与初始内容，支持在当前访达目录一键新建" = "Customize common file extensions and initial contents to create files in the current Finder folder in one click";
 "自定义时长：%@ 分钟" = "Custom Duration: %@ min";
+"自定义模板" = "Templates";
 "自定义脚本" = "Custom Scripts";
 "自由问答" = "Free Q&A";
 "色阶实验室" = "Color Lab & WCAG";
@@ -2147,7 +2195,11 @@
 "该进程当前未监听任何本地 TCP/UDP 端口" = "This process is not currently listening on any local TCP/UDP ports";
 "详情" = "Details";
 "说明：通过识别 CGEvent 的 Continuous 属性精确区分「触控板」与「离散刻度鼠标滚轮」，需「辅助功能」权限。" = "Note: Distinguishes Trackpad from discrete mouse wheel by inspecting the CGEvent Continuous attribute. Requires Accessibility permission.";
+"请先启用此扩展" = "Enable this extension first";
+"请先启用此扩展再运行" = "Enable this extension before running";
 "请先选择至少一个输入文件" = "Please select at least one input file first";
+"请分析图片内容" = "Please analyze this image.";
+"请分析这张截图的内容并给出关键结论或解决方案" = "Analyze this screenshot and provide key takeaways or a concrete fix.";
 "请填写公网 SSH 主机" = "Please enter the public SSH host";
 "请按下新快捷键…" = "Press new shortcut…";
 "请求 (%@)" = "Request (%@)";
@@ -2200,6 +2252,7 @@
 "输入域名探测或粘贴 PEM 证书" = "Enter domain to probe or paste PEM certificate";
 "输入增强" = "Input Enhancement";
 "输入密钥实时计算 HMAC-SHA256…" = "Enter secret key to compute HMAC-SHA256…";
+"输入扩展参数（可选）" = "Extension argument (optional)";
 "输入数值与所选进制不匹配" = "Input value does not match selected base";
 "输入数值（如 255、0xFF、11111111）…" = "Enter number (e.g. 255, 0xFF, 11111111)…";
 "输入文字，按 ↩ 完成" = "Enter text and press ↩ to finish";
@@ -2246,6 +2299,7 @@
 "远端出口目标汇总 (%@)" = "Remote Endpoint Summary (%@)";
 "远端目标端口" = "Remote Target Port";
 "连接中…" = "Connecting…";
+"连接成功 · %@ ms" = "Connected · %@ ms";
 "连接数" = "Connections";
 "连接系统日历以启用会议提醒" = "Connect macOS Calendar for Meeting Alerts";
 "连续 4 次 TCP Ping" = "4 Consecutive TCP Pings";
@@ -2300,10 +2354,12 @@
 "重新扫描" = "Rescan";
 "重新扫描应用" = "Rescan Apps";
 "重新扫描硬件链路" = "Rescan Devices";
+"重新生成" = "Regenerate";
 "重新生成密码" = "Regenerate Password";
 "重置" = "Reset";
 "重置为 100% 大小" = "Reset to 100% Size";
 "重置统计" = "Reset Stats";
+"重问" = "Retry";
 "银行卡号" = "Bank Card Number";
 "链接" = "Link";
 "锁屏 / 关闭显示器" = "Lock Screen / Sleep Display";
@@ -2324,6 +2380,7 @@
 "随时按 %@ 呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径" = "Press %@ anytime for the floating shelf to drag files across apps or batch-export paths";
 "随机 NanoID (21位)" = "Random NanoID (21 chars)";
 "随机 UUID v4" = "Random UUID v4";
+"随机性 (Temperature): %@" = "Temperature: %@";
 "隐私卫士 (硬件调用中!)" = "Privacy Guard (Mic/Cam Active!)";
 "隐私提醒：摄像头已开启（%@）" = "Privacy Alert: Camera active (%@)";
 "隐私提醒：麦克风正在被调用（%@）" = "Privacy Alert: Microphone in use (%@)";
@@ -2375,6 +2432,7 @@
 "麦克风状态" = "Microphone Status";
 "黑底对比度 %.2f:1 (%@)" = "Contrast on Black %.2f:1 (%@)";
 "黑底对比度: %.2f:1" = "Contrast on Black: %.2f:1";
+"默认场景" = "Default Scene";
 "默认文件名" = "Default Filename";
 "默认文件名：%@.%@" = "Default Filename: %@.%@";
 "默认麦克风" = "Default Microphone";

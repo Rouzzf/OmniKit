@@ -697,6 +697,7 @@ struct ChmodToolPane: View {
 // MARK: - 17. SQL Formatter & Minifier
 
 struct SQLToolPane: View {
+    @Environment(\.omniAskAI) private var omniAskAI
     @State private var input: String
     @State private var output = ""
     @State private var uppercaseKeywords = true
@@ -721,6 +722,11 @@ struct SQLToolPane: View {
                 }
                 OmniActionButton(title: OmniL10n.loc("单行压缩"), systemImage: "arrow.down.right.and.arrow.up.left", role: .secondary) {
                     output = DevToolsExtrasEngine.minifySQL(input)
+                }
+                if let omniAskAI, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    OmniActionButton(title: OmniL10n.loc("AI 优化/解释"), systemImage: "sparkles", role: .secondary) {
+                        omniAskAI(.reviewCode, "SQL query:\n\(String(input.prefix(1800)))\nExplain this query and suggest index/performance optimizations.")
+                    }
                 }
                 Spacer()
                 CopyActionButton(title: OmniL10n.loc("复制结果"), valueToCopy: output)

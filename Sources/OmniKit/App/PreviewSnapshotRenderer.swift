@@ -114,6 +114,7 @@ enum PreviewSnapshotRenderer {
         renderHostingView(
             CommandPaletteView(
                 state: paletteState,
+                aiService: appState.aiService,
                 onExecute: { _ in },
                 onCopyValue: { _ in },
                 onOpenTool: { _ in },
@@ -455,16 +456,39 @@ enum PreviewSnapshotRenderer {
         captureWindowFrame(hubWindowEN, to: outDir.appendingPathComponent("31_hub_window_en_dark.png"))
         hubWindowEN.close()
 
-        // 6. v1.2.0 AI Assistant & 6-Language Localization Previews
+        // 6. v1.3.0 AI Assistant 2.0 (Markdown + Code Blocks + Multi-turn) & 6-Language Previews
+        appState.aiService.activeMessages = [
+            AIConversationMessage(
+                role: "user",
+                content: "Explain Swift 6 strict concurrency and how to pass image data across tasks safely."
+            ),
+            AIConversationMessage(
+                role: "assistant",
+                content: """
+                ### Swift 6 Sendable Rules for AppKit / CoreGraphics
+
+                - Do not return non-`Sendable` `NSImage` instances from `Task.detached`.
+                - Encode `CGImage` or load `Data` inside the background task, then construct `NSImage` on `@MainActor`.
+
+                ```swift
+                let imageData = try await Task.detached(priority: .userInitiated) {
+                    try Data(contentsOf: url)
+                }.value
+                let image = NSImage(data: imageData)
+                ```
+                """
+            )
+        ]
         renderStandaloneWindow(
             tool: .aiAssistant,
-            initialInput: "Explain Swift 6 strict concurrency and @Sendable captures concisely.",
+            initialInput: "Give me a quick regex to match semantic version tags.",
             appState: appState,
-            size: NSSize(width: 920, height: 640),
+            size: NSSize(width: 980, height: 660),
             appearance: .dark,
             pinned: false,
             to: outDir.appendingPathComponent("34_ai_assistant_dark.png")
         )
+        appState.aiService.activeMessages = []
 
         appState.appLanguage = .ja
         renderHubWindow(appState: appState, identifier: "OmniKit.Preview.HubJA", to: outDir.appendingPathComponent("35_hub_ja_dark.png"))

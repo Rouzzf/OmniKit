@@ -5,6 +5,22 @@ All notable changes to **OmniKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-04
+
+### Added
+- **AI Workbench 2.0 (Keychain, Multi-Turn, Markdown, Vision & Templates)**:
+  - **macOS Keychain Secret Storage (`OmniKeychainStore`)**: User API keys are stored encrypted in the login Keychain (`com.omnikit.app.secrets`) with automatic migration from legacy preferences and zero key exposure in Schema v2 backups.
+  - **Multi-Turn Chat & Native Markdown View (`OmniMarkdownParser` / `OmniMarkdownView`)**: Follow-up conversation threads with auto-scrolling streaming output, regenerate & per-record delete, styled headings/lists, and fenced code blocks with one-click **Copy Code**.
+  - **Multimodal Vision Screenshot Analysis (`visionToAI`)**: Drag to capture any region directly as JPEG base64 to Vision-capable Ollama (`qwen2.5vl`, `llava`) or OpenAI-compatible models.
+  - **Custom Prompt Templates & Provider Diagnostics**: Reusable templates supporting `{{clipboard}}` and `{{input}}` variables (also indexed in `⌥ Space`), temperature & custom system prompt controls, live HTTP latency connection testing, and 2-way Translator config sync.
+- **AI Everywhere Context Integrations**:
+  - **Inline Command Palette Streaming (`⌥ Space` `ai <prompt>` / `? <question>`)**: Streams AI answers directly in the Command Palette right preview pane with one-key copy or `⌘O` handoff into a multi-turn AI window thread.
+  - **One-Click Contextual AI Triggers** across **OCR Result Window** (`AI Summary` / `AI Debug`), **Clipboard Picker** (`Ask AI`), **Translation HUD** (`AI Polish`), **Packet Capture & API Client** (`Explain w/ AI`), **Process Inspector** (`Explain Process`), and **DevTools** (`Regex`, `Diff -> Commit Message`, `Cron`, `SQL`).
+- **Extensions 2.5**: Settings **Run** now prompts cleanly for extension arguments when `argument` is declared, disables runs on inactive extensions with helpful guidance, and emits valid escaped JSON from Bash `list` templates.
+
+### Fixed
+- Bound `⌘↩` to send inside AI Assistant, parsed structured HTTP JSON errors instead of swallowing them in `try?`, redirected Ollama probing cleanly to localhost, gated Command Palette AI triggers cleanly on module enablement, recalculated `list` extension panel height, suppressed redundant Spotlight searches during inline AI queries, updated open standalone `NSWindow` titles + Command Palette app cache on hot language switches, fixed `.ocrToAI` / `.visionToAI` overlay banner prompts, and refined compact multi-language Popover layout spacing.
+
 ## [1.2.0] - 2026-12-04
 
 ### Added

@@ -51,6 +51,7 @@ final class CommandPaletteState {
     var appearanceMode: AppAppearanceMode = .system
     var appLanguage: AppLanguage = .system
     var installedExtensions: [InstalledOmniExtension] = []
+    var isAIEnabled: Bool = true
     var extensionListTitle: String? = nil
     var extensionListItems: [ExtensionListItem] = []
     var topRecentIDs: [String] = []
@@ -325,13 +326,11 @@ final class CommandPaletteState {
             ))
         }
 
-        // Inline AI Assistant ("ai <prompt>" or "? <question>")
-        if lower.hasPrefix("ai ") || lower.hasPrefix("？") || lower.hasPrefix("? ") {
+        // Inline AI Assistant ("ai <prompt>" or "?<question>" / "? <question>")
+        if isAIEnabled && (lower.hasPrefix("ai ") || trimmed.hasPrefix("?") || trimmed.hasPrefix("？")) {
             let promptText: String
             if lower.hasPrefix("ai ") {
                 promptText = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines)
-            } else if trimmed.hasPrefix("? ") || trimmed.hasPrefix("？ ") {
-                promptText = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
             } else {
                 promptText = String(trimmed.dropFirst(1)).trimmingCharacters(in: .whitespacesAndNewlines)
             }
@@ -339,12 +338,16 @@ final class CommandPaletteState {
                 result.append(CommandAction(
                     id: "live.ai.ask",
                     title: "\(OmniL10n.loc("向 AI 提问", lang: appLanguage)) → \(promptText)",
-                    subtitle: OmniL10n.loc("↩ 打开 AI 智能助手并立即流式回答", lang: appLanguage),
+                    subtitle: OmniL10n.loc("↩ 面板内直接流式回答 · ⌘O 打开完整 AI 对话窗", lang: appLanguage),
                     category: OmniL10n.loc("AI 助手", lang: appLanguage),
                     sfSymbol: "sparkles",
                     shortcutLabel: "AI",
                     keywords: ["ai", "ask", "llm", "ollama"],
-                    payload: "ai:ask::\(promptText)"
+                    payload: "ai_inline::\(promptText)",
+                    previewTitle: OmniL10n.loc("AI 即时问答", lang: appLanguage),
+                    previewContent: promptText,
+                    previewLanguage: "ai_inline",
+                    secondaryToolPayload: "module:aiAssistant"
                 ))
             }
         }
@@ -401,6 +404,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     private var anchorTopY: CGFloat = 0
     private var anchorMidX: CGFloat = 0
     private var lastAppScanAt: Date?
+    private var lastAppScanLanguage: AppLanguage?
     private var fileSearchTask: Task<Void, Never>?
 
     init(appState: AppState) {
@@ -412,17 +416,14 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     }
 
     func showExtensionListResults(title: String, items: [ExtensionListItem]) {
+        if panel?.isVisible != true {
+            show()
+        }
         paletteState.extensionListTitle = title
         paletteState.extensionListItems = items
         paletteState.query = ""
         paletteState.selectedIndex = 0
-        if panel?.isVisible != true {
-            show()
-            paletteState.extensionListTitle = title
-            paletteState.extensionListItems = items
-        } else {
-            updatePanelHeightIfNeeded()
-        }
+        updatePanelHeightIfNeeded(forceReposition: true)
     }
 
     func toggle() {
@@ -444,6 +445,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         paletteState.selectedIndex = 0
         paletteState.appearanceMode = appState.appearanceMode
         paletteState.appLanguage = appState.appLanguage
+        paletteState.isAIEnabled = appState.isEnabled(.aiAssistant)
         paletteState.installedExtensions = appState.installedExtensions
         paletteState.topRecentIDs = appState.commandFrecencyStore.topIDs(limit: 5)
         paletteState.frecencyBoostProvider = { [weak store = appState.commandFrecencyStore] id in
@@ -455,9 +457,11 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         paletteState.localIP = appState.metrics.localIPAddress
 
         let shouldScanApps = paletteState.installedApps.isEmpty
-            || lastAppScanAt.map { Date().timeIntervalSince($0) > 60 } ?? true
+            || lastAppScanLanguage != appState.appLanguage
+            || (lastAppScanAt.map { Date().timeIntervalSince($0) > 60 } ?? true)
         if shouldScanApps {
             lastAppScanAt = Date()
+            lastAppScanLanguage = appState.appLanguage
             let state = paletteState
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let apps = Self.scanLaunchableAppActions()
@@ -519,6 +523,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
 
     func hide() {
         fileSearchTask?.cancel()
+        appState.aiService.cancelInlinePaletteQuery()
         removeKeyMonitor()
         panel?.orderOut(nil)
     }
@@ -527,9 +532,14 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         fileSearchTask?.cancel()
         let rawQuery = paletteState.query
         let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowerTrimmed = trimmed.lowercased()
         let currentScope = paletteState.scope
 
-        if currentScope == .apps || currentScope == .tools || trimmed.isEmpty {
+        if paletteState.extensionListTitle != nil
+            || currentScope == .apps
+            || currentScope == .tools
+            || trimmed.isEmpty
+            || (paletteState.isAIEnabled && (lowerTrimmed.hasPrefix("ai ") || trimmed.hasPrefix("?") || trimmed.hasPrefix("？"))) {
             paletteState.isSearchingFiles = false
             if !paletteState.fileResults.isEmpty {
                 paletteState.fileResults = []
@@ -578,7 +588,8 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
 
     private func targetHeight() -> CGFloat {
         let list = paletteState.filteredActions
-        let hasPreview = paletteState.selectedAction?.previewContent != nil
+        let selected = paletteState.selectedAction
+        let hasPreview = selected?.previewContent != nil || selected?.previewLanguage == "ai_inline"
         if hasPreview {
             return 468
         }
@@ -609,6 +620,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
 
         let view = CommandPaletteView(
             state: paletteState,
+            aiService: appState.aiService,
             onExecute: { [weak self] action in
                 self?.performPrimaryExecute(action)
             },
@@ -655,6 +667,21 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     }
 
     private func performPrimaryExecute(_ action: CommandAction) {
+        if action.payload.hasPrefix("ai_inline::") {
+            let promptText = String(action.payload.dropFirst("ai_inline::".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !promptText.isEmpty else { return }
+            appState.commandFrecencyStore.recordUse(id: action.id)
+            if appState.aiService.inlinePrompt == promptText,
+               !appState.aiService.inlineOutput.isEmpty,
+               !appState.aiService.inlineIsRunning {
+                let answer = appState.aiService.inlineOutput
+                hide()
+                appState.clipboardService.copyPlainText(answer, toastMessage: OmniL10n.loc("已复制 AI 回答"))
+                return
+            }
+            appState.aiService.runInlinePaletteQuery(promptText, lang: appState.appLanguage)
+            return
+        }
         if action.payload.hasPrefix("ext:") {
             let rest = String(action.payload.dropFirst("ext:".count))
             let extID = rest.components(separatedBy: "::").first ?? rest
@@ -685,6 +712,18 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     }
 
     private func openInStandaloneWindow(_ action: CommandAction) {
+        if action.payload.hasPrefix("ai_inline::") {
+            let promptText = String(action.payload.dropFirst("ai_inline::".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if appState.aiService.inlinePrompt != promptText {
+                appState.aiService.inlinePrompt = promptText
+                appState.aiService.inlineOutput = ""
+                appState.aiService.inlineError = nil
+            }
+            hide()
+            appState.aiService.promoteInlineToMainThread()
+            appState.openAIAssistant(action: .ask, initialInput: nil, autoRun: false)
+            return
+        }
         let targetPayload = action.secondaryToolPayload
             ?? (action.payload.hasPrefix("tool:") || action.payload.hasPrefix("module:") ? action.payload : nil)
         guard let targetPayload else {

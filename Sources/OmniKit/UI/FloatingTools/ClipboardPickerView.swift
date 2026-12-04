@@ -196,13 +196,20 @@ struct ClipboardPickerView: View {
                     }
                 }
 
-                HStack {
+                HStack(spacing: 8) {
                     if let app = item.sourceApp {
                         Text(app)
                             .font(.system(size: 10.5))
                             .foregroundStyle(.tertiary)
                     }
                     Spacer()
+                    if let txt = item.text, !txt.isEmpty, appState.isEnabled(.aiAssistant) {
+                        OmniActionButton(title: OmniL10n.loc("交给 AI"), systemImage: "sparkles", role: .secondary, height: 26) {
+                            onClose()
+                            let looksLikeError = txt.contains("error:") || txt.contains("Exception") || txt.contains("Traceback") || txt.contains("fatalError")
+                            appState.openAIAssistant(action: looksLikeError ? .explainError : .ask, initialInput: txt, autoRun: false)
+                        }
+                    }
                     OmniActionButton(title: OmniL10n.loc("粘贴"), systemImage: "doc.on.clipboard", role: .primary, height: 26) {
                         onPaste(item)
                     }

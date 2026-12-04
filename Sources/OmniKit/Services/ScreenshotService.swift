@@ -11,6 +11,7 @@ enum ScreenshotCaptureMode {
     case ocrOnly
     case ocrTranslate
     case ocrToAI
+    case visionToAI
 }
 
 @MainActor
@@ -20,7 +21,9 @@ final class ScreenshotService {
     private var ocrWindowController: OCRResultWindowController?
     private var isCapturing = false
     var onTranslateText: ((String, String) -> Void)?
-    var onOCRTextToAI: ((String) -> Void)?
+    var onOCRTextToAI: ((String, AIQuickActionKind) -> Void)?
+    var onImageToAI: ((CGImage) -> Void)?
+    var isAIEnabled: (() -> Bool)?
 
     func startCapture(mode: ScreenshotCaptureMode, permissionManager: PermissionManager) {
         guard !isCapturing else { return }
@@ -136,9 +139,12 @@ final class ScreenshotService {
             },
             onOCR: { [weak self] finalImage in
                 self?.overlayWindow = nil
-                if mode == .ocrToAI {
+                switch mode {
+                case .ocrToAI:
                     self?.performOCRToAI(on: finalImage)
-                } else {
+                case .visionToAI:
+                    self?.onImageToAI?(finalImage)
+                default:
                     self?.performOCR(on: finalImage)
                 }
             },
@@ -239,7 +245,7 @@ final class ScreenshotService {
                 ToastHUDController.shared.show(message: OmniL10n.loc("未识别到文字"), symbol: "text.magnifyingglass", accent: .secondary)
                 return
             }
-            onOCRTextToAI?(recognized)
+            onOCRTextToAI?(recognized, .ocrDigest)
         }
     }
 
@@ -266,11 +272,17 @@ final class ScreenshotService {
 
     private func showOCRWindow(text: String) {
         ocrWindowController?.close()
+        let sendToAIHandler: ((String, AIQuickActionKind) -> Void)? = (isAIEnabled?() ?? true)
+            ? { [weak self] editedText, action in
+                self?.onOCRTextToAI?(editedText, action)
+            }
+            : nil
         let ctrl = OCRResultWindowController(
             text: text,
             onTranslate: { [weak self] editedText in
                 self?.onTranslateText?(editedText, OmniL10n.loc("OCR 识别"))
             },
+            onSendToAI: sendToAIHandler,
             onClosed: { [weak self] in
                 self?.ocrWindowController = nil
             }

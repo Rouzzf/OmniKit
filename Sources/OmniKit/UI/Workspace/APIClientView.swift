@@ -160,6 +160,15 @@ struct APIClientView: View {
                         Spacer()
 
                         if let resp = response {
+                            if appState.isEnabled(.aiAssistant) {
+                                OmniActionButton(title: OmniL10n.loc("AI 解读"), systemImage: "sparkles", role: .secondary, height: 24) {
+                                    let status = resp.statusCode.map { "\($0) \(resp.statusText)" } ?? resp.statusText
+                                    let content = resp.errorMessage ?? String(resp.body.prefix(2500))
+                                    let prompt = "\(draft.method) \(draft.url)\nStatus: \(status)\n\n\(content)"
+                                    let isErr = resp.errorMessage != nil || (resp.statusCode ?? 200) >= 400
+                                    appState.openAIAssistant(action: isErr ? .explainError : .ask, initialInput: prompt, autoRun: true)
+                                }
+                            }
                             OmniSegmentedControl(
                                 options: [(0, OmniL10n.loc("响应体")), (1, OmniL10n.locf("响应头 (%@)", "\(resp.headers.count)"))],
                                 selection: $responseTab

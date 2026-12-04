@@ -466,6 +466,13 @@ private struct TranslationHUDView: View {
 
             HStack(spacing: 8) {
                 OmniActionButton(title: OmniL10n.loc("完整窗口"), systemImage: "macwindow", role: .secondary, height: 24, action: onOpenFullWindow)
+                if appState.isEnabled(.aiAssistant), !state.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    OmniActionButton(title: OmniL10n.loc("AI 润色"), systemImage: "sparkles", role: .secondary, height: 24) {
+                        let source = state.sourceText
+                        onClose()
+                        appState.openAIAssistant(action: .polish, initialInput: source, autoRun: true)
+                    }
+                }
                 Spacer()
                 if let translated = state.result?.translatedText, !translated.isEmpty {
                     CopyActionButton(title: OmniL10n.loc("复制译文"), valueToCopy: translated, toastMessage: OmniL10n.loc("已复制译文"), compact: true)

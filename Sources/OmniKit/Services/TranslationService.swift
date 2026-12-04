@@ -40,7 +40,12 @@ final class TranslationService {
     }
     var customAPI: CustomTranslateAPIConfig {
         didSet {
-            if let data = try? JSONEncoder().encode(customAPI) {
+            if customAPI.apiKey != oldValue.apiKey {
+                OmniKeychainStore.save(secret: customAPI.apiKey, forAccount: Keys.customAPIKeychain)
+            }
+            var sanitized = customAPI
+            sanitized.apiKey = ""
+            if let data = try? JSONEncoder().encode(sanitized) {
                 UserDefaults.standard.set(data, forKey: Keys.customAPI)
             }
         }
@@ -81,6 +86,7 @@ final class TranslationService {
         static let sourceLang = "omnikit.translator.source"
         static let targetLang = "omnikit.translator.target"
         static let customAPI = "omnikit.translator.customAPI"
+        static let customAPIKeychain = "omnikit.translator.apiKey"
         static let selectionBadge = "omnikit.translator.selectionBadge"
         static let hoverTranslate = "omnikit.translator.hoverTranslate"
         static let visualOCRHover = "omnikit.translator.visualOCRHover"
@@ -95,12 +101,25 @@ final class TranslationService {
         self.targetLanguage = defaults.string(forKey: Keys.targetLang)
             .flatMap(TranslationLanguage.init(rawValue:)) ?? .zhHans
 
+        var loadedCustom = CustomTranslateAPIConfig()
         if let data = defaults.data(forKey: Keys.customAPI),
            let decoded = try? JSONDecoder().decode(CustomTranslateAPIConfig.self, from: data) {
-            self.customAPI = decoded
-        } else {
-            self.customAPI = CustomTranslateAPIConfig()
+            loadedCustom = decoded
         }
+        let keychainAPIKey = OmniKeychainStore.load(forAccount: Keys.customAPIKeychain) ?? ""
+        let legacyKey = loadedCustom.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !legacyKey.isEmpty {
+            OmniKeychainStore.save(secret: legacyKey, forAccount: Keys.customAPIKeychain)
+            loadedCustom.apiKey = legacyKey
+            var scrubbed = loadedCustom
+            scrubbed.apiKey = ""
+            if let cleaned = try? JSONEncoder().encode(scrubbed) {
+                defaults.set(cleaned, forKey: Keys.customAPI)
+            }
+        } else if !keychainAPIKey.isEmpty {
+            loadedCustom.apiKey = keychainAPIKey
+        }
+        self.customAPI = loadedCustom
 
         self.enableSelectionBadge = defaults.object(forKey: Keys.selectionBadge) as? Bool ?? false
         self.enableHoverTranslate = defaults.object(forKey: Keys.hoverTranslate) as? Bool ?? false

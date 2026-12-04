@@ -7,10 +7,19 @@ private struct OmniLanguageEnvironmentKey: EnvironmentKey {
     static let defaultValue: AppLanguage = .system
 }
 
+private struct OmniAskAIEnvironmentKey: EnvironmentKey {
+    static var defaultValue: (@MainActor @Sendable (AIQuickActionKind, String) -> Void)? { nil }
+}
+
 extension EnvironmentValues {
     var omniLanguage: AppLanguage {
         get { self[OmniLanguageEnvironmentKey.self] }
         set { self[OmniLanguageEnvironmentKey.self] = newValue }
+    }
+
+    var omniAskAI: (@MainActor @Sendable (AIQuickActionKind, String) -> Void)? {
+        get { self[OmniAskAIEnvironmentKey.self] }
+        set { self[OmniAskAIEnvironmentKey.self] = newValue }
     }
 }
 
@@ -259,6 +268,8 @@ struct OmniActionButton: View {
                 }
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             .foregroundStyle(foreground)
             .padding(.horizontal, 11)
@@ -298,6 +309,8 @@ struct OmniPillToggle: View {
                 }
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
             .padding(.horizontal, 10)

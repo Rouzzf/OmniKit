@@ -88,8 +88,8 @@ struct OnboardingView: View {
                         .font(.system(size: 21, weight: .bold))
 
                     Text(step == 0
-                         ? OmniL10n.tr("挑选最贴合你工作流的角色预设（随时可在「设置」自由开关全部 56 项能力）",
-                                       "Pick a role preset tailored to your workflow (toggle all 56 tools anytime in Settings).",
+                         ? OmniL10n.tr("挑选最贴合你工作流的角色预设（随时可在「设置」自由开关全部 57 项能力）",
+                                       "Pick a role preset tailored to your workflow (toggle all 57 tools anytime in Settings).",
                                        lang: lang)
                          : OmniL10n.locf("已配置「%@」托盘面板，点击下方授权即可开箱即用", lang: lang, "\(OmniL10n.presetTitle(selectedPreset, lang: lang))"))
                         .font(.system(size: 12.5))

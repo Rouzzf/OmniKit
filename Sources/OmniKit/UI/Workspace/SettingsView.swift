@@ -12,6 +12,8 @@ struct SettingsView: View {
     @State private var recorderMonitor: Any?
     @State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
     @State private var inspectedExtension: InstalledOmniExtension?
+    @State private var runExtensionTarget: InstalledOmniExtension?
+    @State private var runExtensionArgInput = ""
     @State private var showCreateExtensionSheet = false
     @State private var newExtID = ""
     @State private var newExtName = ""
@@ -231,6 +233,39 @@ struct SettingsView: View {
             }
             .padding(16)
             .frame(width: 480, height: 300)
+        }
+        .sheet(item: $runExtensionTarget) { ext in
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: ext.manifest.sfSymbol ?? "puzzlepiece.extension.fill")
+                        .font(.title3)
+                        .foregroundStyle(.cyan)
+                    Text(ext.manifest.name)
+                        .font(.system(size: 15, weight: .bold))
+                    Spacer()
+                    OmniActionButton(title: appState.t("关闭", "Close"), role: .secondary, height: 24) {
+                        runExtensionTarget = nil
+                    }
+                }
+                Text(ext.manifest.description)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                OmniTextField(
+                    placeholder: ext.manifest.argument?.placeholder ?? OmniL10n.loc("输入扩展参数（可选）", lang: appState.appLanguage),
+                    text: $runExtensionArgInput
+                )
+                HStack {
+                    Spacer()
+                    OmniActionButton(title: OmniL10n.loc("立即运行", lang: appState.appLanguage), systemImage: "play.fill", role: .primary, height: 28) {
+                        let targetID = ext.id
+                        let arg = runExtensionArgInput
+                        runExtensionTarget = nil
+                        appState.runExtension(id: targetID, argument: arg)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(width: 440, height: 200)
         }
     }
 
@@ -656,8 +691,16 @@ struct SettingsView: View {
                                 inspectedExtension = ext
                             }
                             OmniActionButton(title: appState.t("运行", "Run"), role: .secondary, height: 22) {
-                                appState.runExtension(id: ext.id)
+                                if ext.manifest.argument != nil {
+                                    runExtensionArgInput = ""
+                                    runExtensionTarget = ext
+                                } else {
+                                    appState.runExtension(id: ext.id)
+                                }
                             }
+                            .disabled(!ext.isEnabled)
+                            .opacity(ext.isEnabled ? 1.0 : 0.45)
+                            .help(ext.isEnabled ? OmniL10n.loc("测试运行此扩展", lang: appState.appLanguage) : OmniL10n.loc("请先启用此扩展", lang: appState.appLanguage))
                             Toggle("", isOn: Binding(
                                 get: { ext.isEnabled },
                                 set: { _ in appState.toggleExtension(id: ext.id) }

@@ -6,13 +6,20 @@ import OmniKitCore
 final class OCRResultWindowController: NSObject, NSWindowDelegate {
     private let text: String
     private let onTranslate: ((String) -> Void)?
+    private let onSendToAI: ((String, AIQuickActionKind) -> Void)?
     private let onClosed: () -> Void
     private var window: StandaloneToolWindow?
     private var didClose = false
 
-    init(text: String, onTranslate: ((String) -> Void)? = nil, onClosed: @escaping () -> Void) {
+    init(
+        text: String,
+        onTranslate: ((String) -> Void)? = nil,
+        onSendToAI: ((String, AIQuickActionKind) -> Void)? = nil,
+        onClosed: @escaping () -> Void
+    ) {
         self.text = text
         self.onTranslate = onTranslate
+        self.onSendToAI = onSendToAI
         self.onClosed = onClosed
         super.init()
     }
@@ -24,6 +31,12 @@ final class OCRResultWindowController: NSObject, NSWindowDelegate {
                 { [weak self] currentText in
                     self?.close()
                     handler(currentText)
+                }
+            },
+            onSendToAI: onSendToAI.map { handler in
+                { [weak self] currentText, action in
+                    self?.close()
+                    handler(currentText, action)
                 }
             },
             onClose: { [weak self] in
@@ -79,11 +92,18 @@ private struct OCRResultView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var editableText: String
     let onTranslate: ((String) -> Void)?
+    let onSendToAI: ((String, AIQuickActionKind) -> Void)?
     let onClose: () -> Void
 
-    init(initialText: String, onTranslate: ((String) -> Void)?, onClose: @escaping () -> Void) {
+    init(
+        initialText: String,
+        onTranslate: ((String) -> Void)?,
+        onSendToAI: ((String, AIQuickActionKind) -> Void)?,
+        onClose: @escaping () -> Void
+    ) {
         _editableText = State(initialValue: initialText)
         self.onTranslate = onTranslate
+        self.onSendToAI = onSendToAI
         self.onClose = onClose
     }
 
@@ -114,6 +134,14 @@ private struct OCRResultView: View {
                     OmniActionButton(title: OmniL10n.loc("关闭"), role: .secondary, action: onClose)
                         .keyboardShortcut(.cancelAction)
                     Spacer()
+                    if let onSendToAI {
+                        OmniActionButton(title: OmniL10n.loc("AI 排错"), systemImage: "ladybug.fill", role: .secondary) {
+                            onSendToAI(editableText, .explainError)
+                        }
+                        OmniActionButton(title: OmniL10n.loc("AI 总结"), systemImage: "sparkles", role: .secondary) {
+                            onSendToAI(editableText, .ocrDigest)
+                        }
+                    }
                     if let onTranslate {
                         OmniActionButton(title: OmniL10n.loc("翻译文本"), systemImage: "character.book.closed.fill", role: .primary) {
                             onTranslate(editableText)

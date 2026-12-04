@@ -827,6 +827,7 @@ struct HashToolPane: View {
 // MARK: - 7. Regex + Presets + Replace
 struct RegexToolPane: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.omniAskAI) private var omniAskAI
     @State private var pattern = ""
     @State private var sample: String
     @State private var replacement = ""
@@ -874,6 +875,12 @@ struct RegexToolPane: View {
                 OmniPillToggle(title: OmniL10n.loc("忽略大小写"), isOn: $caseInsensitive)
                 OmniPillToggle(title: OmniL10n.loc("多行 ^$"), isOn: $multiline)
                 OmniPillToggle(title: OmniL10n.loc("替换模式"), isOn: $showReplace)
+                if let omniAskAI {
+                    OmniActionButton(title: OmniL10n.loc("AI 解释/生成"), systemImage: "sparkles", role: .secondary, height: 28) {
+                        let prompt = "Regex: \(pattern)\nSample:\n\(String(sample.prefix(600)))\nExplain this regex or suggest a pattern matching the sample."
+                        omniAskAI(.generateCommand, prompt)
+                    }
+                }
             }
 
             if showReplace {
@@ -963,6 +970,7 @@ struct RegexToolPane: View {
 
 // MARK: - 8. Diff
 struct DiffToolPane: View {
+    @Environment(\.omniAskAI) private var omniAskAI
     @State private var leftText: String
     @State private var rightText = ""
     @State private var ignoreWhitespace = false
@@ -981,6 +989,12 @@ struct DiffToolPane: View {
                 Spacer()
                 OmniBadge(text: OmniL10n.locf("+%@ 新增", "\(addedCount)"), color: .green)
                 OmniBadge(text: OmniL10n.locf("-%@ 删除", "\(removedCount)"), color: .red)
+                if let omniAskAI, (!leftText.isEmpty || !rightText.isEmpty) {
+                    OmniActionButton(title: OmniL10n.loc("AI 生成 Commit"), systemImage: "sparkles", role: .secondary, height: 24) {
+                        let prompt = "Left:\n\(String(leftText.prefix(1200)))\n\nRight:\n\(String(rightText.prefix(1200)))\n\nWrite a concise Conventional Commit message and bullet changelog for this diff."
+                        omniAskAI(.reviewCode, prompt)
+                    }
+                }
             }
 
             HStack(spacing: 12) {
@@ -1057,6 +1071,7 @@ struct DiffToolPane: View {
 
 // MARK: - 9. Cron
 struct CronToolPane: View {
+    @Environment(\.omniAskAI) private var omniAskAI
     @State private var expression: String
     @State private var evaluated: Result<DevToolsEngine.CronExplanation, Error>?
 
@@ -1081,6 +1096,12 @@ struct CronToolPane: View {
                         ForEach(presets, id: \.1) { title, expr in
                             OmniActionButton(title: title, role: .secondary, height: 26) {
                                 expression = expr
+                            }
+                        }
+                        Spacer()
+                        if let omniAskAI {
+                            OmniActionButton(title: OmniL10n.loc("AI 解释"), systemImage: "sparkles", role: .secondary, height: 26) {
+                                omniAskAI(.generateCommand, "Cron expression: \(expression)\nExplain this schedule concisely and note any timezone caveats.")
                             }
                         }
                     }

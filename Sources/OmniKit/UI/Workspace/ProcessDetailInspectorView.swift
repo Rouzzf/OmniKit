@@ -108,6 +108,15 @@ struct ProcessDetailInspectorSheet: View {
                     Spacer()
 
                     HStack(spacing: 8) {
+                        if appState.isEnabled(.aiAssistant) {
+                            OmniActionButton(title: OmniL10n.loc("AI 解释"), systemImage: "sparkles", role: .secondary) {
+                                let pathStr = resourceSample?.executablePath ?? "-"
+                                let cpuStr = resourceSample.map { String(format: "%.1f%%", $0.cpuPercent) } ?? "-"
+                                let memStr = resourceSample.map { SystemMetricsFormatter.formatBytes($0.memoryBytes) } ?? "-"
+                                let prompt = "Process: \(resolvedName) (PID \(pid))\nExecutable: \(pathStr)\nCPU: \(cpuStr), Memory: \(memStr), Listening Ports: \(processPorts.map { ":\($0.port)" }.joined(separator: ", "))\nExplain what this macOS process does and whether it is safe to terminate."
+                                appState.openAIAssistant(action: .ask, initialInput: prompt, autoRun: true)
+                            }
+                        }
                         if let path = resourceSample?.executablePath, !path.isEmpty {
                             OmniActionButton(title: OmniL10n.loc("在访达定位"), systemImage: "folder", role: .secondary) {
                                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
