@@ -1312,14 +1312,14 @@ final class AppState {
                 title: OmniL10n.loc("内网穿透与 SSH 隧道"),
                 subtitle: OmniL10n.loc("管理 SSH 反向/正向/SOCKS 端口转发及 Cloudflare Tunnel 临时公网域名"),
                 category: OmniL10n.loc("快捷动作"),
-                sfSymbol: "arrow.triangle.branch",
+                sfSymbol: "point.3.filled.connected.trianglepath.dotted",
                 shortcutLabel: hotkeyManager.displayLabel(for: .tunnelManager),
                 keywords: ["tunnel", "ssh", "frp", "cloudflare", "nat", "chuantou", "forward"],
                 payload: "action:tunnelManager"
             ))
         }
 
-        // Flat Standalone DevTools (14 tools)
+        // Flat Standalone DevTools (20 tools)
         if isEnabled(.devTools) {
             let devEntries: [(id: String, title: String, sub: String, icon: String, kw: [String])] = [
                 ("json", OmniL10n.loc("JSON 格式化与校验"), OmniL10n.loc("格式化、压缩、转义与语法检查"), "curlybraces", ["json", "format", "pretty", "minify"]),
@@ -1448,7 +1448,7 @@ final class AppState {
                     title: OmniL10n.loc("截图直接发图给多模态 AI 识图", lang: appLanguage),
                     subtitle: OmniL10n.loc("将屏幕选区截图直接传给支持视觉的模型分析架构图/报错", lang: appLanguage),
                     category: OmniL10n.loc("AI 助手", lang: appLanguage),
-                    sfSymbol: "photo.badge.sparkles",
+                    sfSymbol: "sparkle.magnifyingglass",
                     keywords: ["ai", "vision", "image", "screenshot", "multimodal"],
                     payload: "action:visionToAI"
                 ))

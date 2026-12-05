@@ -137,7 +137,7 @@ public struct OmniModuleDescriptor: Identifiable, Sendable, Hashable {
             name: "系统缓存清理",
             subtitle: "一键扫描清理 Xcode/Homebrew/npm/用户缓存与废纸篓",
             category: .monitor,
-            sfSymbol: "sparkles.rectangle.stack.fill",
+            sfSymbol: "paintbrush.pointed.fill",
             accentHex: "#30D158"
         ),
         OmniModuleDescriptor(
@@ -226,7 +226,7 @@ public struct OmniModuleDescriptor: Identifiable, Sendable, Hashable {
             subtitle: "SSH 反向穿透 (-R) / 本地映射 (-L) / SOCKS5 与 Cloudflare HTTPS",
             category: .developer,
             sfSymbol: "point.3.filled.connected.trianglepath.dotted",
-            accentHex: "#38BDF8",
+            accentHex: "#06B6D4",
             defaultShortcutLabel: "⇧⌘T"
         ),
         OmniModuleDescriptor(
@@ -252,7 +252,7 @@ public struct OmniModuleDescriptor: Identifiable, Sendable, Hashable {
             name: "访达右键助手",
             subtitle: "原生访达快速操作安装与 ⌥R 光标超级菜单（新建文件/终端/IDE）",
             category: .files,
-            sfSymbol: "cursorarrow.click.badge.clock",
+            sfSymbol: "cursorarrow.click.2",
             accentHex: "#F59E0B",
             defaultShortcutLabel: "⌥R"
         ),
@@ -501,7 +501,7 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
         case .screenshotTranslate: return "character.bubble.fill"
         case .translateSelection: return "character.book.closed.fill"
         case .tunnelManager: return "point.3.filled.connected.trianglepath.dotted"
-        case .rightClickMenu: return "cursorarrow.click.badge.clock"
+        case .rightClickMenu: return "cursorarrow.click.2"
         case .colorPicker: return "eyedropper.halffull"
         case .clipboard: return "clipboard"
         case .devJSON: return "curlybraces"
@@ -510,7 +510,7 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
         case .packetCapture: return "dot.radiowaves.left.and.right"
         case .trafficMonitor: return "waveform.path.ecg.rectangle"
         case .appUninstaller: return "trash.square.fill"
-        case .systemCleaner: return "sparkles.rectangle.stack.fill"
+        case .systemCleaner: return "paintbrush.pointed.fill"
         case .dropShelf: return "tray.and.arrow.down.fill"
         case .focusTimer: return "timer"
         case .scratchpad: return "note.text"

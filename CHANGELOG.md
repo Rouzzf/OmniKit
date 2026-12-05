@@ -54,7 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Includes 6 built-in quick actions (`Free Q&A`, `Summarize`, `Debug Error`, `Polish Text`, `Command / SQL / Regex`, `Code Review`), screenshot OCR-to-AI shortcut (`ocrToAI`), persistent conversation history, and clipboard integration.
 - **Community Extensions 2.0 (`outputMode: "list"` & Template Wizard)**:
   - Added interactive JSON array `list` output mode inside the `⌥ Space` Command Palette with inline filtering, keyboard selection (`↩` to copy/open URL), and subtitle/badge rows.
-  - Added an in-app **Create Extension Template…** generator and one-click **Run** test button inside Settings → Modules → Community Extensions.
+  - Added an in-app **New Extension Template…** generator and one-click **Run** test button inside Settings → General & Extensions → Community Extensions.
   - Added the 4th built-in example extension [`examples/extensions/dev-cheatsheet/`](examples/extensions/dev-cheatsheet/) (trigger `cheat`) alongside `git-repo-pulse`, `port-health-check`, and `url-slugify`.
 
 ## [1.1.0] - 2026-12-04

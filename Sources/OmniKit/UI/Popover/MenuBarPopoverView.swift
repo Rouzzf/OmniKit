@@ -305,26 +305,9 @@ struct MenuBarPopoverView: View {
                     .buttonStyle(.plain)
                     .help(OmniL10n.loc("点击复制本机内网 IP"))
 
-                    if let vpnIP = appState.metrics.vpnIPAddress {
-                        Button {
-                            appState.clipboardService.copyPlainText(vpnIP, toastMessage: OmniL10n.locf("已复制隧道 IP %@", "\(vpnIP)"))
-                        } label: {
-                            Text("TUN \(vpnIP)")
-                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                                .padding(.horizontal, 5.5)
-                                .padding(.vertical, 1.5)
-                                .background(Capsule().fill(Color.purple.opacity(0.16)))
-                                .foregroundStyle(.purple)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        .buttonStyle(.plain)
-                        .help(OmniL10n.locf("点击复制虚拟隧道 IP (%@)", "\(appState.metrics.vpnInterface ?? "utun")"))
-                    }
-
                     Spacer(minLength: 4)
 
-                    if let gw = appState.trafficService.gatewayIP, !gw.isEmpty {
+                    if appState.metrics.vpnIPAddress == nil, let gw = appState.trafficService.gatewayIP, !gw.isEmpty {
                         Button {
                             appState.clipboardService.copyPlainText(gw, toastMessage: OmniL10n.locf("已复制默认网关 %@", "\(gw)"))
                         } label: {
@@ -332,10 +315,45 @@ struct MenuBarPopoverView: View {
                                 .font(.system(size: 10.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                                .truncationMode(.middle)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .buttonStyle(.plain)
                         .help(OmniL10n.loc("点击复制默认网关"))
+                    }
+                }
+
+                if let vpnIP = appState.metrics.vpnIPAddress {
+                    HStack(spacing: 6) {
+                        Button {
+                            appState.clipboardService.copyPlainText(vpnIP, toastMessage: OmniL10n.locf("已复制隧道 IP %@", "\(vpnIP)"))
+                        } label: {
+                            Text("TUN \(vpnIP)")
+                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(Color.purple.opacity(0.16)))
+                                .foregroundStyle(.purple)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .buttonStyle(.plain)
+                        .help(OmniL10n.locf("点击复制虚拟隧道 IP (%@)", "\(appState.metrics.vpnInterface ?? "utun")"))
+
+                        Spacer(minLength: 6)
+
+                        if let gw = appState.trafficService.gatewayIP, !gw.isEmpty {
+                            Button {
+                                appState.clipboardService.copyPlainText(gw, toastMessage: OmniL10n.locf("已复制默认网关 %@", "\(gw)"))
+                            } label: {
+                                Text(OmniL10n.locf("网关 %@", "\(gw)"))
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .buttonStyle(.plain)
+                            .help(OmniL10n.loc("点击复制默认网关"))
+                        }
                     }
                 }
 

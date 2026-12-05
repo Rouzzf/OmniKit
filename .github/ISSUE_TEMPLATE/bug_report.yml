@@ -6,12 +6,12 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting an issue! Tip: Open **OmniKit Settings -> Permissions -> Copy Diagnostics Report** to paste system & hardware details automatically.
+        Thanks for reporting an issue! Tip: Open **OmniKit Settings → System Permissions → Copy Diagnostics** to paste system & hardware details automatically.
   - type: input
     id: version
     attributes:
       label: OmniKit Version & Install Method
-      placeholder: e.g. v1.0.0 (DMG / built from source)
+      placeholder: e.g. v2.0.0 (DMG / built from source)
     validations:
       required: true
   - type: input

@@ -47,7 +47,7 @@ cask "omnikit" do
 
   caveats <<~EOS
     OmniKit is open-source software signed without a paid Apple Developer ID.
-    If macOS Gatekeeper warns on first launch, install with \`--no-quarantine\` or run:
+    If macOS Gatekeeper warns on first launch, run:
       xattr -cr /Applications/OmniKit.app
 
     To preserve macOS permissions across local source rebuilds at \$0 cost:

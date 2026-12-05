@@ -6,8 +6,8 @@
 
 **纯原生 SwiftUI + AppKit 打造的 macOS 全能效率工具箱 · 零第三方依赖**
 
-![Version](https://img.shields.io/badge/Version-v2.0.0-purple)
-[![CI](https://github.com/Rouzzf/OmniKit/actions/workflows/ci.yml/badge.svg)](https://github.com/Rouzzf/OmniKit/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/release/Rouzzf/OmniKit?label=Version&color=purple)](https://github.com/Rouzzf/OmniKit/releases/latest)
+[![Release](https://github.com/Rouzzf/OmniKit/actions/workflows/release.yml/badge.svg)](https://github.com/Rouzzf/OmniKit/actions/workflows/release.yml)
 ![macOS](https://img.shields.io/badge/macOS-14.0%2B%20(Apple%20Silicon%20%26%20Intel)-blue)
 ![Swift](https://img.shields.io/badge/Swift-5.10-orange)
 ![i18n](https://img.shields.io/badge/i18n-6%20Languages-teal)
@@ -152,18 +152,18 @@
 
 ## 安装指南
 
-### 方式一：Homebrew Cask 或下载 DMG（零付费开发者账号 · macOS 14.0+）
+### 方式一：下载 Universal DMG 或通过 Homebrew Tap 安装（零付费开发者账号 · macOS 14.0+）
 
-可通过仓库 / Release 自带的 Cask 一键安装，或从 [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases) 下载 `OmniKit-v2.0.0-universal.dmg`（由 `macos-15` 构建，原生支持 Apple Silicon 与 Intel 双架构）：
+从 [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases) 下载 `OmniKit-v2.0.0-universal.dmg`（由 `macos-15` 构建，原生支持 Apple Silicon 与 Intel 双架构），双击打开并将 **OmniKit.app** 拖入 **Applications（应用程序）** 文件夹。
+
+或直接添加本仓库作为 Homebrew Tap 安装：
 
 ```bash
-# 通过仓库内 Cask 安装（建议带上 --no-quarantine 跳过 Gatekeeper 隔离标记）
-brew install --cask --no-quarantine ./Casks/omnikit.rb
+brew tap rouzzf/omnikit https://github.com/Rouzzf/OmniKit
+brew install --cask omnikit
 ```
 
-或手动下载 DMG 安装：
-1. 双击打开 `OmniKit-v*-universal.dmg`，将 **OmniKit.app** 拖入 **Applications（应用程序）** 文件夹。
-2. **首次打开重要提示（$0 开源签名说明）**：因为本项目开源构建未强制依赖每年 \$99 美元的付费 Apple Developer 证书，Release 包默认使用免费 Ad-hoc 签名；首次打开若提示“无法验证开发者 / 已损坏”，只需执行一次清除隔离标记即可正常使用：
+**首次打开重要提示（$0 开源签名说明）**：因为本项目开源构建未强制依赖每年 \$99 美元的付费 Apple Developer 证书，Release 包默认使用免费 Ad-hoc 签名；首次打开若提示“无法验证开发者 / 已损坏”，只需执行一次清除隔离标记即可正常使用：
 
 ```bash
 xattr -cr /Applications/OmniKit.app
@@ -208,7 +208,7 @@ open build/OmniKit.app
 
 ## 社区命令面板扩展（`omnikit-extension.json`）
 
-无需重编 Xcode，即可使用 Shell / Python 脚本扩展 `⌥ Space` 命令面板（目录位于 `~/Library/Application Support/OmniKit/Extensions/<id>/`）。支持在「**设置 → 模块开关 → 新建扩展模板…**」中一键创建模板并测试运行，仓库 [`examples/extensions/`](examples/extensions/) 已内置 4 个开箱示例：
+无需重编 Xcode，即可使用 Shell / Python 脚本扩展 `⌥ Space` 命令面板（目录位于 `~/Library/Application Support/OmniKit/Extensions/<id>/`）。支持在「**设置 → 通用与扩展 → 新建扩展模板…**」中一键创建模板并测试运行，仓库 [`examples/extensions/`](examples/extensions/) 已内置 4 个开箱示例：
 
 - `dev-cheatsheet`（触发词 `cheat`）— 支持 `list` 交互式列表与实时过滤的 Git / Docker / lsof / Swift 速查扩展
 - `git-repo-pulse`（触发词 `gpulse`）— 一键查看本地 Git 仓库分支、变更与最近提交

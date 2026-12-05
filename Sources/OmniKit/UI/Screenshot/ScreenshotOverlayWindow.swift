@@ -1295,7 +1295,7 @@ private struct ScreenshotToolbarView: View {
                     Button {
                         state.onVisionAI?()
                     } label: {
-                        Label(OmniL10n.loc("AI 识图分析"), systemImage: "photo.badge.sparkles")
+                        Label(OmniL10n.loc("AI 识图分析"), systemImage: "sparkle.magnifyingglass")
                     }
                     Button {
                         state.onOCRAI?(.ocrDigest)

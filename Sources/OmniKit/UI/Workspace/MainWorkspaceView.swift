@@ -93,7 +93,7 @@ struct MainWorkspaceView: View {
             (.devGenerator, appState.t("UUID / NanoID / 密码", "UUID / NanoID / Passwords"), appState.t("批量生成 ID 与强密码强度评估", "Bulk UUID/NanoID & strong password generator"), "die.face.5", "#6366F1"),
             (.devChmod, appState.t("Unix 权限计算", "chmod Calculator"), appState.t("chmod rwx 与八进制权限双向换算", "Interactive rwx & octal permission converter"), "lock.doc", "#6366F1"),
             (.devTimestamp, appState.t("时间戳转换", "Timestamp Converter"), appState.t("实时时钟、秒/毫秒与相对时间", "Live Unix epoch, ISO-8601 & relative timestamps"), "clock.arrow.2.circlepath", "#F59E0B"),
-            (.devCron, appState.t("Cron 解析", "Cron Parser"), appState.t("解析规则与未来执行时间", "Human-readable Cron rules & next trigger times"), "calendar.badge.clock", "#F59E0B"),
+            (.devCron, appState.t("Cron 解析", "Cron Parser"), appState.t("解析规则与未来执行时间", "Human-readable Cron rules & next trigger times"), "clock.badge.checkmark", "#F59E0B"),
             (.devNumberBase, appState.t("进制转换", "Base Converter"), appState.t("2 / 8 / 10 / 16 进制与 ASCII", "Binary, Octal, Decimal, Hex & ASCII lookup"), "number", "#F59E0B"),
             (.devSubnet, appState.t("CIDR 子网计算", "CIDR Subnet"), appState.t("IPv4 网段、掩码与主机范围计算", "Calculate IPv4 netmask, broadcast & host ranges"), "network.badge.shield.half.filled", "#06B6D4"),
             (.devSQL, appState.t("SQL 格式化", "SQL Formatter"), appState.t("SQL 智能缩进排版与单行压缩", "Pretty-format or compact SQL queries cleanly"), "cylinder.split.1x2", "#06B6D4"),

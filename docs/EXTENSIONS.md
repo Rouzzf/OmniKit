@@ -11,7 +11,7 @@ OmniKit **v1.1.0+** lets anyone extend the `⌥ Space` Command Palette with ligh
    - `git-repo-pulse` (trigger `gpulse`) — inspects branch, dirty files, and recent commits in a local Git repository.
    - `port-health-check` (trigger `probe`) — probes `127.0.0.1:<port>` and prints the owning `lsof` process.
    - `url-slugify` (trigger `slug`) — transforms arbitrary text into a lowercase kebab-case slug and copies it to the clipboard.
-2. Open **OmniKit → Settings (`⌘ ,`) → Modules → Community Extensions → Create Extension Template…** to scaffold a Bash or Python extension (both languages support `clipboard` / `preview` / `list` JSON templates), or click **Import Extension…** to install a folder containing `omnikit-extension.json` (or drop it directly into `~/Library/Application Support/OmniKit/Extensions/<id>/`).
+2. Open **OmniKit → Settings (`⌘ ,`) → General & Extensions → Community Extensions → New Extension Template…** to scaffold a Bash or Python extension (both languages support `clipboard` / `preview` / `list` JSON templates), or click **Install Extension Folder…** to install a folder containing `omnikit-extension.json` (or drop it directly into `~/Library/Application Support/OmniKit/Extensions/<id>/`).
 3. Inspect or test-run enabled extensions directly inside Settings (**Run**, which automatically prompts for `argument` when defined in the manifest).
 4. Press `⌥ Space` and type the extension name, keyword, or `trigger argument` (for example `slug Hello OmniKit 1.1` or `probe 8080`).
 

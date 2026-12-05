@@ -6,8 +6,8 @@
 
 **All-in-One Native macOS Power Suite — Built in Pure SwiftUI & AppKit with Zero External Dependencies**
 
-![Version](https://img.shields.io/badge/Version-v2.0.0-purple)
-[![CI](https://github.com/Rouzzf/OmniKit/actions/workflows/ci.yml/badge.svg)](https://github.com/Rouzzf/OmniKit/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/release/Rouzzf/OmniKit?label=Version&color=purple)](https://github.com/Rouzzf/OmniKit/releases/latest)
+[![Release](https://github.com/Rouzzf/OmniKit/actions/workflows/release.yml/badge.svg)](https://github.com/Rouzzf/OmniKit/actions/workflows/release.yml)
 ![macOS](https://img.shields.io/badge/macOS-14.0%2B%20(Apple%20Silicon%20%26%20Intel)-blue)
 ![Swift](https://img.shields.io/badge/Swift-5.10-orange)
 ![i18n](https://img.shields.io/badge/i18n-6%20Languages-teal)
@@ -95,7 +95,7 @@
 
 ## Tailored for Every Audience (4 Curated Role Presets)
 
-On first launch (or anytime in **Settings -> Modules & Presets**), choose a preset that keeps background CPU and menu bar footprint clean for your workflow:
+On first launch (or anytime in **Settings → Module Toggles**), choose a preset that keeps background CPU and menu bar footprint clean for your workflow:
 
 | Preset | Designed For | What Gets Enabled |
 | :--- | :--- | :--- |
@@ -161,18 +161,18 @@ On first launch (or anytime in **Settings -> Modules & Presets**), choose a pres
 
 ## Installation
 
-### Option 1: Homebrew Cask or DMG (macOS 14.0+ Sonoma / Sequoia, $0 Open-Source Builds)
+### Option 1: Universal DMG or Homebrew Tap (macOS 14.0+ Sonoma / Sequoia, $0 Open-Source Builds)
 
-Install from the bundled Cask or download `OmniKit-v2.0.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases):
+Download `OmniKit-v2.0.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
+
+Or install via Homebrew by tapping this repository directly:
 
 ```bash
-# Install directly from the Cask in this repository / release assets
-brew install --cask --no-quarantine ./Casks/omnikit.rb
+brew tap rouzzf/omnikit https://github.com/Rouzzf/OmniKit
+brew install --cask omnikit
 ```
 
-Or install manually from the universal DMG:
-1. Open `OmniKit-v*-universal.dmg` and drag **OmniKit.app** into **Applications**.
-2. **Important (First Launch Gatekeeper Note — No Paid Apple Developer ID Required)**: Because open-source release builds are ad-hoc signed ($0 cost), macOS Gatekeeper may warn on first launch. Use `--no-quarantine` with Homebrew or run once in Terminal:
+**Important (First Launch Gatekeeper Note — No Paid Apple Developer ID Required)**: Because open-source release builds are ad-hoc signed ($0 cost), macOS Gatekeeper may warn on first launch. Run once in Terminal to clear the quarantine attribute:
 
 ```bash
 xattr -cr /Applications/OmniKit.app
@@ -217,7 +217,7 @@ open build/OmniKit.app
 
 ## Community Command Palette Extensions (`omnikit-extension.json`)
 
-Extend `⌥ Space` with lightweight Bash or Python scripts placed in `~/Library/Application Support/OmniKit/Extensions/<id>/` — zero Xcode rebuilds required. Generate new templates directly from **Settings → Modules → Create Extension Template…** or inspect the four starter examples in [`examples/extensions/`](examples/extensions/):
+Extend `⌥ Space` with lightweight Bash or Python scripts placed in `~/Library/Application Support/OmniKit/Extensions/<id>/` — zero Xcode rebuilds required. Generate new templates directly from **Settings → General & Extensions → New Extension Template…** or inspect the four starter examples in [`examples/extensions/`](examples/extensions/):
 
 - `dev-cheatsheet` (`cheat`) — interactive filterable `list` cheatsheet for Git, Docker, lsof & Swift (`outputMode: "list"`)
 - `git-repo-pulse` (`gpulse`) — inspect branch, dirty file count, and recent commits
@@ -254,6 +254,7 @@ OmniKit/
 ## Roadmap
 
 - [x] **v1.0.0**: 56 pure-native tools, 4 role presets, runtime ZH/EN UI, Frecency command palette, streaming MP4/GIF recorder, Lunar + 1-click meeting calendar, sleep low-power guards, Schema v2 backup/sync, GitHub CI & Universal DMG releases.
+- [x] **v1.1.0**: Homebrew Cask formula (`Casks/omnikit.rb`), `$0` persistent local code-signing helper (`scripts/setup_local_codesign.sh`), expanded ZH/EN localization, and Community Extensions (`omnikit-extension.json` + 3 starter examples).
 - [x] **v1.2.0**:
   - [x] Full 6-language runtime & native `.lproj` localization (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es` + System auto) with `scripts/check_i18n.py --strict` CI lint
   - [x] Native AI Assistant (`⇧⌘I`, `⌥Space` `ai `/`?`, Screenshot OCR → AI) supporting local Ollama / LM Studio & BYOK SSE endpoints

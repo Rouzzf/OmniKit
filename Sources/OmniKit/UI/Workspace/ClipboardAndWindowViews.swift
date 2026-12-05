@@ -388,7 +388,7 @@ struct WindowManagerView: View {
 
                         HStack(spacing: 8) {
                             OmniTextField(placeholder: OmniL10n.loc("例如：开发联调布局 / 写文档双屏"), text: $workspaceName)
-                            OmniActionButton(title: OmniL10n.loc("保存当前桌面布局"), systemImage: "square.grid.2x2.badge.plus", role: .primary) {
+                            OmniActionButton(title: OmniL10n.loc("保存当前桌面布局"), systemImage: "macwindow.badge.plus", role: .primary) {
                                 let name = workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
                                 appState.saveCurrentWindowWorkspace(name: name.isEmpty ? OmniL10n.locf("工作区 %@", "\(appState.windowWorkspaces.count + 1)") : name)
                                 workspaceName = ""

@@ -195,7 +195,7 @@ struct AIAssistantView: View {
                         appState.triggerOCRToAI()
                     }
 
-                    OmniActionButton(title: OmniL10n.loc("截图识图"), systemImage: "photo.badge.sparkles", role: .secondary, height: 28) {
+                    OmniActionButton(title: OmniL10n.loc("截图识图"), systemImage: "sparkle.magnifyingglass", role: .secondary, height: 28) {
                         appState.triggerVisionToAI()
                     }
 

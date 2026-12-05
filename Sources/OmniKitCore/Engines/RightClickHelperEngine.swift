@@ -194,7 +194,7 @@ public enum RightClickHelperEngine {
             id: "open_cursor",
             name: "用 Cursor 打开",
             subtitle: "右键项目目录或文件直接拉起 Cursor AI 编辑器",
-            sfSymbol: "sparkles",
+            sfSymbol: "cursorarrow.rays",
             accentHex: "#AF52DE",
             workflowFilename: "OmniKit - 用 Cursor 打开.workflow",
             shellScript: """

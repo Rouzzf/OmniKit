@@ -955,7 +955,11 @@ struct AppUpdaterView: View {
 
         pipe.fileHandleForReading.readabilityHandler = { handle in
             let chunk = handle.availableData
-            guard !chunk.isEmpty, let str = String(data: chunk, encoding: .utf8) else { return }
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            guard let str = String(data: chunk, encoding: .utf8) else { return }
             Task { @MainActor in
                 upgradeLog += str
             }
