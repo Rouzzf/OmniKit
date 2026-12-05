@@ -287,6 +287,7 @@ final class ScreenRecorderService {
     func stopRecording() {
         guard isRecording else { return }
         isRecording = false
+        CameraOverlayController.shared.hide()
         captureSessionToken &+= 1
         startupTask?.cancel()
         startupTask = nil
@@ -384,7 +385,42 @@ final class ScreenRecorderService {
         history.removeAll()
     }
 
+    /// Exports a trimmed copy of an MP4 history record and adds it to the history list.
+    func trimRecord(_ record: ScreenRecordingRecord, startSeconds: Double, endSeconds: Double) {
+        guard record.format == .mp4, !isExporting else { return }
+        isExporting = true
+        Task {
+            do {
+                let outputURL = try await ScreenRecorderEngine.trimVideo(
+                    sourceURL: record.url,
+                    startSeconds: startSeconds,
+                    endSeconds: endSeconds
+                )
+                let attrs = try? FileManager.default.attributesOfItem(atPath: outputURL.path)
+                let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+                let trimmed = ScreenRecordingRecord(
+                    url: outputURL,
+                    format: .mp4,
+                    durationSeconds: max(0, endSeconds - startSeconds),
+                    frameCount: record.frameCount,
+                    fileSizeBytes: size
+                )
+                history.insert(trimmed, at: 0)
+                isExporting = false
+                ToastHUDController.shared.show(
+                    message: OmniL10n.locf("裁剪已导出 %@", "\(outputURL.lastPathComponent)"),
+                    symbol: "scissors",
+                    accent: .green
+                )
+            } catch {
+                isExporting = false
+                ToastHUDController.shared.show(message: OmniL10n.locf("裁剪失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle", accent: .red)
+            }
+        }
+    }
+
     func shutdown() {
+        CameraOverlayController.shared.hide()
         durationTimer?.invalidate()
         durationTimer = nil
         countdownTask?.cancel()
@@ -464,6 +500,10 @@ final class ScreenRecorderService {
             didEnableKeystrokeForSession = true
         }
 
+        if config.showCameraOverlay {
+            CameraOverlayController.shared.show()
+        }
+
         showFloatingControlHUD(on: screen)
 
         durationTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -497,7 +537,10 @@ final class ScreenRecorderService {
                 }
 
                 let ownPID = ProcessInfo.processInfo.processIdentifier
-                let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
+                let cameraWinID = snapshotCfg.showCameraOverlay ? CameraOverlayController.shared.overlayWindowID : nil
+                let ownWindows = content.windows.filter {
+                    $0.owningApplication?.processID == ownPID && $0.windowID != cameraWinID
+                }
                 let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
 
                 let streamCfg = SCStreamConfiguration()

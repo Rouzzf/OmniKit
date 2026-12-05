@@ -35,8 +35,8 @@ struct LANTransferLog: Identifiable, Sendable {
 final class LANShareService {
     private(set) var isRunning: Bool = false
     var port: UInt16 = 18900
-    var allowUpload: Bool = true
-    var requirePIN: Bool = false
+    var allowUpload: Bool = false
+    var requirePIN: Bool = true
     var pinCode: String = String(format: "%04d", Int.random(in: 1000...9999))
     var sharedFiles: [URL] = []
     var sharedText: String = ""
@@ -45,6 +45,11 @@ final class LANShareService {
     private(set) var lastError: String?
 
     @ObservationIgnored private var listener: NWListener?
+    /// Browser session token issued as an HttpOnly cookie after a correct PIN,
+    /// so the PIN itself never has to travel in URLs (history / logs / screenshots).
+    @ObservationIgnored private var sessionToken = UUID().uuidString
+    @ObservationIgnored private var failedPINAttempts = 0
+    @ObservationIgnored private var pinLockoutUntil: Date?
     private let queue = DispatchQueue(label: "com.omnikit.lanshare", qos: .userInitiated)
 
     var downloadDirectory: URL {
@@ -54,8 +59,9 @@ final class LANShareService {
     }
 
     var shareURL: String {
-        let base = "http://\(localIPAddress):\(port)/"
-        return requirePIN ? "\(base)?pin=\(pinCode)" : base
+        // The PIN is never embedded in the URL: visitors type it once on the
+        // PIN page and continue with a session cookie.
+        "http://\(localIPAddress):\(port)/"
     }
 
     func addSharedFiles(_ urls: [URL]) {
@@ -70,6 +76,9 @@ final class LANShareService {
 
     func regeneratePIN() {
         pinCode = String(format: "%04d", Int.random(in: 1000...9999))
+        sessionToken = UUID().uuidString
+        failedPINAttempts = 0
+        pinLockoutUntil = nil
     }
 
     func refreshLocalIP() {
@@ -236,13 +245,60 @@ final class LANShareService {
             return LANShareEngine.buildHTTPResponse(status: 400, statusText: "Bad Request", contentType: "text/plain", body: Data("Bad Request".utf8))
         }
 
-        let providedPIN = req.queryItems["pin"] ?? ""
-        if requirePIN && providedPIN != pinCode {
-            let html = LANShareEngine.renderPINPromptHTML(invalidAttempt: !providedPIN.isEmpty)
-            return LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8))
+        if requirePIN {
+            if let lockout = pinLockoutUntil, lockout > Date() {
+                return LANShareEngine.buildHTTPResponse(status: 429, statusText: "Too Many Requests", contentType: "text/plain", body: Data("Too many incorrect PIN attempts. Please wait a minute and try again.".utf8))
+            }
+
+            if req.method == "POST" && req.path == "/auth" {
+                guard Self.isSameOriginPostAllowed(req) else {
+                    return LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Forbidden origin".utf8))
+                }
+                let fields = LANShareEngine.parseFormURLEncoded(req.body)
+                let submittedPIN = fields["pin"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if submittedPIN == pinCode {
+                    failedPINAttempts = 0
+                    return LANShareEngine.buildHTTPResponse(
+                        status: 303,
+                        statusText: "See Other",
+                        contentType: "text/plain; charset=utf-8",
+                        extraHeaders: [
+                            ("Location", "/"),
+                            ("Set-Cookie", "omnikit_session=\(sessionToken); Path=/; HttpOnly; SameSite=Lax")
+                        ],
+                        body: Data()
+                    )
+                } else {
+                    if !submittedPIN.isEmpty {
+                        failedPINAttempts += 1
+                        if failedPINAttempts >= 8 {
+                            failedPINAttempts = 0
+                            pinLockoutUntil = Date().addingTimeInterval(60)
+                        }
+                    }
+                    let html = LANShareEngine.renderPINPromptHTML(invalidAttempt: true)
+                    return LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8))
+                }
+            }
+
+            let cookieHeader = req.headers["cookie"] ?? ""
+            let hasSession = cookieHeader.split(separator: ";").contains {
+                $0.trimmingCharacters(in: .whitespaces) == "omnikit_session=\(sessionToken)"
+            }
+            if !hasSession {
+                if req.method == "POST" {
+                    return LANShareEngine.buildHTTPResponse(status: 401, statusText: "Unauthorized", contentType: "text/plain", body: Data("PIN authentication required".utf8))
+                }
+                let html = LANShareEngine.renderPINPromptHTML(invalidAttempt: false)
+                return LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8))
+            }
+        } else if req.method == "POST" && req.path == "/auth" {
+            return LANShareEngine.buildHTTPResponse(status: 303, statusText: "See Other", contentType: "text/plain", extraHeaders: [("Location", "/")], body: Data())
         }
 
-        let pinParam = requirePIN ? pinCode : ""
+        // Portal and download links never carry the PIN; the session cookie
+        // issued via POST /auth authenticates subsequent requests.
+        let pinParam = ""
         let filesSnapshot = sharedFiles
         let textSnapshot = sharedText
         let uploadAllowed = allowUpload
@@ -258,7 +314,10 @@ final class LANShareService {
                 allowUpload: uploadAllowed,
                 pinQuery: pinParam
             )
-            return LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8))
+            return LANShareEngine.buildHTTPResponse(
+                status: 200, statusText: "OK", contentType: "text/html; charset=utf-8",
+                body: Data(html.utf8)
+            )
         }
 
         if req.method == "GET" && req.path.hasPrefix("/download/") {

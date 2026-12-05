@@ -15,5 +15,6 @@
     "placeholder": "Filter keyword (e.g. git, docker, port)",
     "required": false
   },
-  "homepage": "https://github.com/Rouzzf/OmniKit"
+  "homepage": "https://github.com/Rouzzf/OmniKit",
+  "permissions": ["shell"]
 }

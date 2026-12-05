@@ -176,6 +176,10 @@ struct SettingsView: View {
                         inspectedExtension = nil
                     }
                 }
+                Label(ext.manifest.permissionDisclosure, systemImage: "exclamationmark.shield")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
                 ScrollView {
                     Text(ext.scriptSourcePreview.isEmpty ? appState.t("(脚本为空)", "(Empty script)") : ext.scriptSourcePreview)
                         .font(.system(size: 11.5, design: .monospaced))
@@ -396,6 +400,7 @@ struct SettingsView: View {
                         ))
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(.green)
                     }
                 }
             }

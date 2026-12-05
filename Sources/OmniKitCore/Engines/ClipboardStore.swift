@@ -135,6 +135,96 @@ public final class ClipboardStore {
         return item
     }
 
+    /// Records a Finder-style file copy. `text` stores one absolute path per line.
+    @discardableResult
+    public func addFiles(_ paths: [String], sourceApp: String? = nil, date: Date = Date()) -> ClipboardItem? {
+        let cleaned = paths.filter { !$0.isEmpty }
+        guard !cleaned.isEmpty else { return nil }
+        let joined = cleaned.joined(separator: "\n")
+
+        if let existingIndex = items.firstIndex(where: { $0.kind == .file && $0.text == joined }) {
+            let existing = items.remove(at: existingIndex)
+            let updated = ClipboardItem(
+                id: existing.id,
+                kind: .file,
+                text: joined,
+                sourceApp: sourceApp ?? existing.sourceApp,
+                createdAt: date,
+                isPinned: existing.isPinned
+            )
+            items.insert(updated, at: 0)
+            sortPinnedFirstPreservingOrder()
+            save()
+            return updated
+        }
+
+        let item = ClipboardItem(kind: .file, text: joined, sourceApp: sourceApp, createdAt: date, isPinned: false)
+        items.insert(item, at: 0)
+        trimToCapacity()
+        sortPinnedFirstPreservingOrder()
+        save()
+        return item
+    }
+
+    /// Records formatted text: keeps the plain-text rendering for search/preview and the RTF payload for lossless paste-back.
+    @discardableResult
+    public func addRichText(plainText: String, rtfData: Data, sourceApp: String? = nil, date: Date = Date()) -> ClipboardItem? {
+        guard !plainText.isEmpty, !rtfData.isEmpty else { return nil }
+        let fileName = "clip_\(UUID().uuidString).rtf"
+
+        if let dir = imagesDirectoryURL() {
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try rtfData.write(to: dir.appendingPathComponent(fileName), options: .atomic)
+            } catch {
+                return nil
+            }
+        }
+
+        if let existingIndex = items.firstIndex(where: { $0.kind == .richText && $0.text == plainText }) {
+            let existing = items.remove(at: existingIndex)
+            removePayloadFile(named: existing.richTextFileName)
+            let updated = ClipboardItem(
+                id: existing.id,
+                kind: .richText,
+                text: plainText,
+                richTextFileName: fileName,
+                sourceApp: sourceApp ?? existing.sourceApp,
+                createdAt: date,
+                isPinned: existing.isPinned
+            )
+            items.insert(updated, at: 0)
+            sortPinnedFirstPreservingOrder()
+            save()
+            return updated
+        }
+
+        let item = ClipboardItem(
+            kind: .richText,
+            text: plainText,
+            richTextFileName: fileName,
+            sourceApp: sourceApp,
+            createdAt: date,
+            isPinned: false
+        )
+        items.insert(item, at: 0)
+        trimToCapacity()
+        sortPinnedFirstPreservingOrder()
+        save()
+        return item
+    }
+
+    public func richTextURL(for item: ClipboardItem) -> URL? {
+        guard let fileName = item.richTextFileName, let dir = imagesDirectoryURL() else { return nil }
+        let url = dir.appendingPathComponent(fileName)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private func removePayloadFile(named fileName: String?) {
+        guard let fileName, let dir = imagesDirectoryURL() else { return }
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent(fileName))
+    }
+
     public func imageURL(for item: ClipboardItem) -> URL? {
         guard let fileName = item.imageFileName, let dir = imagesDirectoryURL() else { return nil }
         let url = dir.appendingPathComponent(fileName)
@@ -203,9 +293,8 @@ public final class ClipboardStore {
     }
 
     private func removeImageFileIfNeeded(for item: ClipboardItem) {
-        guard let fileName = item.imageFileName, let dir = imagesDirectoryURL() else { return }
-        let url = dir.appendingPathComponent(fileName)
-        try? FileManager.default.removeItem(at: url)
+        removePayloadFile(named: item.imageFileName)
+        removePayloadFile(named: item.richTextFileName)
     }
 
     private func imagesDirectoryURL() -> URL? {

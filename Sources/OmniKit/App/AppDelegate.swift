@@ -4,6 +4,7 @@ import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    fileprivate static var lastBadgeFailureHintAt: Date = .distantPast
     private var appState: AppState!
     private var menuBarController: MenuBarController!
     private var workspaceWindow: NSWindow?
@@ -114,6 +115,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         appState.translationService.onSelectionBadgeReady = { [weak self] point, text in
             self?.translationHUDController?.showSelectionBadge(at: point, text: text)
+        }
+        appState.translationService.onSelectionBadgeFailed = {
+            // Throttle: at most one permission hint every 60 seconds.
+            let now = Date()
+            if now.timeIntervalSince(AppDelegate.lastBadgeFailureHintAt) > 60 {
+                AppDelegate.lastBadgeFailureHintAt = now
+                ToastHUDController.shared.show(
+                    message: OmniL10n.loc("划词翻译需要「辅助功能」权限：请在 OmniKit 设置 → 系统权限中开启"),
+                    symbol: "hand.raised.fill",
+                    accent: .orange
+                )
+            }
         }
         appState.translationService.onHoverTextReady = { [weak self] point, text, sourceLabel in
             self?.translationHUDController?.presentHUD(for: text, at: point, sourceLabel: sourceLabel)

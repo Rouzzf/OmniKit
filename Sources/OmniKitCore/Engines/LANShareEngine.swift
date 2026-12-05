@@ -294,7 +294,7 @@ public enum LANShareEngine {
           <div class="box">
             <h3>输入 Mac 屏幕上的 4 位 PIN</h3>
             \(errorBanner)
-            <form action="/" method="get">
+            <form action="/auth" method="post">
               <input name="pin" type="tel" maxlength="8" placeholder="0000" required />
               <button type="submit">进入快传页面</button>
             </form>

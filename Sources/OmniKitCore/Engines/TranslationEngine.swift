@@ -5,11 +5,16 @@ import NaturalLanguage
 public enum TranslationLanguage: String, CaseIterable, Codable, Sendable, Identifiable {
     case auto
     case zhHans
+    case zhHant
     case en
     case ja
     case ko
     case fr
     case de
+    case es
+    case ru
+    case pt
+    case it
 
     public var id: String { rawValue }
 
@@ -17,11 +22,16 @@ public enum TranslationLanguage: String, CaseIterable, Codable, Sendable, Identi
         switch self {
         case .auto: return OmniL10n.loc("自动检测")
         case .zhHans: return OmniL10n.loc("简体中文")
+        case .zhHant: return OmniL10n.loc("繁体中文")
         case .en: return OmniL10n.loc("英语")
         case .ja: return OmniL10n.loc("日语")
         case .ko: return OmniL10n.loc("韩语")
         case .fr: return OmniL10n.loc("法语")
         case .de: return OmniL10n.loc("德语")
+        case .es: return OmniL10n.loc("西班牙语")
+        case .ru: return OmniL10n.loc("俄语")
+        case .pt: return OmniL10n.loc("葡萄牙语")
+        case .it: return OmniL10n.loc("意大利语")
         }
     }
 
@@ -29,11 +39,16 @@ public enum TranslationLanguage: String, CaseIterable, Codable, Sendable, Identi
         switch self {
         case .auto: return "auto"
         case .zhHans: return "zh-CN"
+        case .zhHant: return "zh-TW"
         case .en: return "en"
         case .ja: return "ja"
         case .ko: return "ko"
         case .fr: return "fr"
         case .de: return "de"
+        case .es: return "es"
+        case .ru: return "ru"
+        case .pt: return "pt"
+        case .it: return "it"
         }
     }
 
@@ -41,22 +56,31 @@ public enum TranslationLanguage: String, CaseIterable, Codable, Sendable, Identi
         switch self {
         case .auto: return "Autodetect"
         case .zhHans: return "zh-CN"
+        case .zhHant: return "zh-TW"
         case .en: return "en"
         case .ja: return "ja"
         case .ko: return "ko"
         case .fr: return "fr"
         case .de: return "de"
+        case .es: return "es"
+        case .ru: return "ru"
+        case .pt: return "pt"
+        case .it: return "it"
         }
     }
 
     public var voiceLocalePrefix: String {
         switch self {
-        case .auto, .zhHans: return "zh"
+        case .auto, .zhHans, .zhHant: return "zh"
         case .en: return "en"
         case .ja: return "ja"
         case .ko: return "ko"
         case .fr: return "fr"
         case .de: return "de"
+        case .es: return "es"
+        case .ru: return "ru"
+        case .pt: return "pt"
+        case .it: return "it"
         }
     }
 
@@ -530,6 +554,24 @@ public enum TranslationEngine {
             return .failure(OmniL10n.loc("响应解析为空"))
         } catch {
             return .failure(error.localizedDescription)
+        }
+    }
+
+    /// Maps a multi-line translated block back onto its original source lines.
+    /// Returns nil when the translation engine collapsed or split line breaks so
+    /// the caller can safely fall back to smaller batches.
+    public static func alignBatchLines(originals: [String], translatedBlock: String) -> [String]? {
+        guard !originals.isEmpty else { return [] }
+        var lines = translatedBlock
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .components(separatedBy: "\n")
+        while lines.count > originals.count, lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true {
+            lines.removeLast()
+        }
+        guard lines.count == originals.count else { return nil }
+        return lines.enumerated().map { idx, raw in
+            let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return cleaned.isEmpty ? originals[idx] : cleaned
         }
     }
 }

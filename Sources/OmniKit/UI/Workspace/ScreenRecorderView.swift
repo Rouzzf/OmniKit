@@ -7,6 +7,7 @@ struct ScreenRecorderView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
+    @State private var trimTarget: ScreenRecordingRecord?
 
     private var recorder: ScreenRecorderService {
         appState.screenRecorderService
@@ -145,6 +146,10 @@ struct ScreenRecorderView: View {
 
                             Toggle(appState.t("导出完成后自动将文件复制到剪贴板（可直接粘贴到 GitHub / 聊天窗）", "Copy exported file URL to clipboard on finish"), isOn: $bindableRecorder.config.copyToClipboardOnFinish)
                                 .font(.system(size: 12.5))
+
+                            Toggle(appState.t("录制时显示摄像头画中画气泡（右下角悬浮，可拖动并写入视频）", "Show camera PiP bubble while recording (draggable, recorded into video)"), isOn: $bindableRecorder.config.showCameraOverlay)
+                                .font(.system(size: 12.5))
+                                .disabled(recorder.isRecording)
                         }
                     }
 
@@ -183,6 +188,11 @@ struct ScreenRecorderView: View {
                                         OmniActionButton(title: OmniL10n.loc("播放"), systemImage: "play.fill", role: .secondary, height: 24) {
                                             NSWorkspace.shared.open(rec.url)
                                         }
+                                        if rec.format == .mp4 {
+                                            OmniActionButton(title: OmniL10n.loc("裁剪"), systemImage: "scissors", role: .secondary, height: 24) {
+                                                trimTarget = rec
+                                            }
+                                        }
                                         OmniActionButton(title: OmniL10n.loc("快传"), systemImage: "wifi.router", role: .secondary, height: 24) {
                                             appState.lanShareService.addSharedFiles([rec.url])
                                             omniOpenTool?(.lanShare, nil)
@@ -213,6 +223,69 @@ struct ScreenRecorderView: View {
                 }
                 .padding(16)
             }
+        }
+        .sheet(item: $trimTarget) { rec in
+            RecordingTrimSheet(record: rec) { start, end in
+                recorder.trimRecord(rec, startSeconds: start, endSeconds: end)
+                trimTarget = nil
+            } onCancel: {
+                trimTarget = nil
+            }
+        }
+    }
+}
+
+private struct RecordingTrimSheet: View {
+    let record: ScreenRecordingRecord
+    let onExport: (Double, Double) -> Void
+    let onCancel: () -> Void
+
+    @State private var startSeconds: Double = 0
+    @State private var endSeconds: Double = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(OmniL10n.locf("裁剪 %@", "\(record.url.lastPathComponent)"))
+                .font(.system(size: 14, weight: .semibold))
+            Text(String(format: OmniL10n.loc("总时长 %.1f 秒，拖动滑杆选择保留区间，将另存为新文件（原文件不变）"), record.durationSeconds))
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+
+            HStack {
+                Text(OmniL10n.loc("开始"))
+                    .font(.system(size: 12))
+                    .frame(width: 36, alignment: .leading)
+                Slider(value: $startSeconds, in: 0...max(0.1, record.durationSeconds - 0.1), step: 0.1)
+                Text(String(format: "%.1fs", startSeconds))
+                    .font(.system(size: 12, design: .monospaced))
+                    .frame(width: 52, alignment: .trailing)
+            }
+            HStack {
+                Text(OmniL10n.loc("结束"))
+                    .font(.system(size: 12))
+                    .frame(width: 36, alignment: .leading)
+                Slider(value: $endSeconds, in: 0.1...max(0.2, record.durationSeconds), step: 0.1)
+                Text(String(format: "%.1fs", endSeconds))
+                    .font(.system(size: 12, design: .monospaced))
+                    .frame(width: 52, alignment: .trailing)
+            }
+            Text(String(format: OmniL10n.loc("保留时长：%.1f 秒"), max(0, endSeconds - startSeconds)))
+                .font(.system(size: 12, weight: .medium))
+
+            HStack {
+                Spacer()
+                OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary, height: 28) { onCancel() }
+                OmniActionButton(title: OmniL10n.loc("导出裁剪"), systemImage: "scissors", role: .primary, height: 28) {
+                    onExport(min(startSeconds, endSeconds - 0.1), endSeconds)
+                }
+                .disabled(endSeconds - startSeconds < 0.2)
+            }
+        }
+        .padding(18)
+        .frame(width: 440)
+        .onAppear {
+            startSeconds = 0
+            endSeconds = record.durationSeconds
         }
     }
 }

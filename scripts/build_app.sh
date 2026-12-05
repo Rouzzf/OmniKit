@@ -18,7 +18,7 @@ for arg in "$@"; do
   esac
 done
 
-VERSION="${VERSION:-2.0.0}"
+VERSION="${VERSION:-2.1.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 
 echo "==> Building OmniKit ($CONFIG, universal=$UNIVERSAL, version=$VERSION ($BUILD_NUMBER))..."
@@ -110,6 +110,10 @@ cat > "$CONTENTS_DIR/Info.plist" << EOF
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
     <string>OmniKit 需要屏幕录制权限以提供区域截图、桌面贴图、区域录屏与 OCR 文字识别功能。</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>OmniKit 局域网快传开启后，需要访问本地网络以便与同一局域网内的手机或其他设备互传文件；服务器仅在您主动开启时运行，并受 PIN 码保护。</string>
+    <key>NSCameraUsageDescription</key>
+    <string>OmniKit 仅在录屏开启「摄像头画中画气泡」时使用摄像头叠加本地演示画面并写入录屏，绝不后台偷拍或上传。</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>OmniKit 区域录屏开启「麦克风解说人声」时需要访问麦克风；仅在您主动开启录屏时采集。</string>
     <key>NSAppleEventsUsageDescription</key>

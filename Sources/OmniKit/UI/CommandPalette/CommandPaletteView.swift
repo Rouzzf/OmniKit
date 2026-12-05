@@ -190,7 +190,7 @@ struct CommandPaletteView: View {
             ScrollView {
                 LazyVStack(spacing: 2.5) {
                     ForEach(Array(results.enumerated()), id: \.element.id) { index, action in
-                        CommandRow(action: action, index: index, isSelected: index == state.selectedIndex)
+                        CommandRow(action: action, index: index, isSelected: index == state.selectedIndex, query: state.query)
                             .id(action.id)
                             .contentShape(Rectangle())
                             .onTapGesture(count: 2) {
@@ -463,6 +463,46 @@ private struct CommandRow: View {
     let action: CommandAction
     let index: Int
     let isSelected: Bool
+    let query: String
+
+    /// Title with the matched query characters visually highlighted (substring first, subsequence fallback).
+    private var highlightedTitle: AttributedString {
+        var attributed = AttributedString(action.title)
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard q.count >= 1, q.count <= 24,
+              !q.hasPrefix(":"), !q.hasPrefix("~"), !q.hasPrefix("/"),
+              !(q.lowercased().hasPrefix("ai ") || q == "?") else {
+            return attributed
+        }
+        let title = action.title
+        let lowerTitle = title.lowercased()
+        let lowerQuery = q.lowercased()
+        var matchedOffsets: Set<Int> = []
+        if let range = lowerTitle.range(of: lowerQuery) {
+            let start = lowerTitle.distance(from: lowerTitle.startIndex, to: range.lowerBound)
+            let len = lowerTitle.distance(from: range.lowerBound, to: range.upperBound)
+            for i in 0..<len { matchedOffsets.insert(start + i) }
+        } else {
+            // Subsequence match (fuzzy / pinyin initials typed as latin letters)
+            var qi = lowerQuery.startIndex
+            for (idx, ch) in lowerTitle.enumerated() {
+                guard qi < lowerQuery.endIndex else { break }
+                if ch == lowerQuery[qi] {
+                    matchedOffsets.insert(idx)
+                    qi = lowerQuery.index(after: qi)
+                }
+            }
+            if qi < lowerQuery.endIndex { matchedOffsets.removeAll() }
+        }
+        guard !matchedOffsets.isEmpty else { return attributed }
+        for (idx, _) in title.enumerated() where matchedOffsets.contains(idx) {
+            let start = attributed.index(attributed.startIndex, offsetByCharacters: idx)
+            let end = attributed.index(start, offsetByCharacters: 1)
+            attributed[start..<end].foregroundColor = .accentColor
+            attributed[start..<end].font = .system(size: 13, weight: .bold)
+        }
+        return attributed
+    }
 
     private var isPriority: Bool {
         action.id.hasPrefix("smart.") || action.id.hasPrefix("live.")
@@ -484,8 +524,8 @@ private struct CommandRow: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(action.title)
-                    .font(.system(size: 13, weight: isPriority ? .semibold : .medium))
+                Text(highlightedTitle)
+                    .font(.system(size: 13, weight: isSelected || isPriority ? .semibold : .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text(action.subtitle)
@@ -524,7 +564,16 @@ private struct CommandRow: View {
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.15) : Color.clear)
+                .fill(isSelected ? Color.accentColor.opacity(0.32) : Color.clear)
         )
+        .overlay(alignment: .leading) {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(Color.accentColor)
+                    .frame(width: 3.5)
+                    .padding(.vertical, 7)
+                    .offset(x: -1)
+            }
+        }
     }
 }

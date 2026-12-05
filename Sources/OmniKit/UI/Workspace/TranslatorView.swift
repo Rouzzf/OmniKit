@@ -120,6 +120,11 @@ struct TranslatorView: View {
                             appState.triggerScreenshot(mode: .ocrTranslate)
                         }
                         .help(OmniL10n.locf("%@ 划词 · %@ 截图直译", "\(appState.hotkeyManager.displayLabel(for: .translateSelection))", "\(appState.hotkeyManager.displayLabel(for: .screenshotTranslate))"))
+
+                        OmniActionButton(title: appState.t("区域持续翻译", "Watch Region"), systemImage: "captions.bubble", role: .secondary, height: 26) {
+                            appState.triggerRegionWatchTranslate()
+                        }
+                        .help(OmniL10n.loc("框选视频字幕等区域，内容变化时自动 OCR 并翻译，译文显示在区域下方"))
                     }
                 }
 

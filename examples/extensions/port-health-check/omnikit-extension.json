@@ -15,5 +15,6 @@
     "placeholder": "TCP port number (default 3000)",
     "required": false
   },
-  "homepage": "https://github.com/Rouzzf/OmniKit"
+  "homepage": "https://github.com/Rouzzf/OmniKit",
+  "permissions": ["network", "shell"]
 }

@@ -59,6 +59,9 @@ public struct SystemMetricsSnapshot: Sendable, Equatable {
     public let batteryHealthPercent: Double?
     public let batteryTemperatureC: Double?
     public let batteryPowerWatts: Double?
+    /// Best-effort die temperatures from HID temperature sensors (Apple Silicon). Nil when unavailable.
+    public let cpuTemperatureC: Double?
+    public let gpuTemperatureC: Double?
 
     public init(
         timestamp: Date = Date(),
@@ -106,7 +109,9 @@ public struct SystemMetricsSnapshot: Sendable, Equatable {
         batteryCycleCount: Int? = nil,
         batteryHealthPercent: Double? = nil,
         batteryTemperatureC: Double? = nil,
-        batteryPowerWatts: Double? = nil
+        batteryPowerWatts: Double? = nil,
+        cpuTemperatureC: Double? = nil,
+        gpuTemperatureC: Double? = nil
     ) {
         self.timestamp = timestamp
         self.cpuUser = cpuUser
@@ -154,6 +159,8 @@ public struct SystemMetricsSnapshot: Sendable, Equatable {
         self.batteryHealthPercent = batteryHealthPercent
         self.batteryTemperatureC = batteryTemperatureC
         self.batteryPowerWatts = batteryPowerWatts
+        self.cpuTemperatureC = cpuTemperatureC
+        self.gpuTemperatureC = gpuTemperatureC
     }
 
     public var memoryPressureRatio: Double {

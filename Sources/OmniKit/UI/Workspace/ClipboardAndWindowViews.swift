@@ -382,6 +382,21 @@ struct WindowManagerView: View {
                 }
 
                 OmniCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(OmniL10n.loc("拖拽吸附分屏"), isOn: Binding(
+                            get: { appState.dragSnapEnabled },
+                            set: { appState.dragSnapEnabled = $0 }
+                        ))
+                        .font(.system(size: 13, weight: .semibold))
+                        .toggleStyle(.switch)
+                        .tint(.green)
+                        Text(OmniL10n.loc("默认关闭以避免与 macOS 原生拖边平铺冲突；开启后可拖动标题栏到边缘快速半屏/全屏/四分之一屏（拖动浏览器标签页不会误触）"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                OmniCard {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(OmniL10n.loc("多窗口工作区布局预设（保存当前各软件窗口位置，一键切换工作流）"))
                             .font(.system(size: 13.5, weight: .semibold))

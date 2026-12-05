@@ -311,6 +311,7 @@ public enum OmniL10n {
         case .screenRecording: en = "Screen Recording"
         case .accessibility: en = "Accessibility"
         case .calendar: en = "Calendar Access"
+        case .microphone: en = "Microphone"
         }
         return tr(perm.title, en, lang: lang)
     }
@@ -321,6 +322,7 @@ public enum OmniL10n {
         case .screenRecording: en = "Used for region screenshots, recording, OCR text recognition, and floating pins."
         case .accessibility: en = "Used for window snapping, auto-paste, and text expansion."
         case .calendar: en = "Used by Mini Calendar to show today's agenda and 1-click meeting join alerts."
+        case .microphone: en = "Used to record microphone narration while screen recording; silent recording works without it."
         }
         return tr(perm.reason, en, lang: lang)
     }

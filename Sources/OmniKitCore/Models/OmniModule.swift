@@ -24,12 +24,14 @@ public enum SystemPermission: String, Codable, Sendable, Hashable, CaseIterable 
     case screenRecording
     case accessibility
     case calendar
+    case microphone
 
     public var title: String {
         switch self {
         case .screenRecording: return "屏幕录制"
         case .accessibility: return "辅助功能"
         case .calendar: return "系统日历"
+        case .microphone: return "麦克风"
         }
     }
 
@@ -38,6 +40,7 @@ public enum SystemPermission: String, Codable, Sendable, Hashable, CaseIterable 
         case .screenRecording: return "用于高清截图、区域录屏、OCR 文字识别与桌面贴图"
         case .accessibility: return "用于窗口分屏吸附、剪贴板自动粘贴与文本缩写展开"
         case .calendar: return "用于极简日历同步日程与线上会议一键入会提醒"
+        case .microphone: return "用于录屏时录制麦克风解说人声；未授权不影响无声录屏"
         }
     }
 }

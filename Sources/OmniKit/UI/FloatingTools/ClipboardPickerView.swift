@@ -14,13 +14,15 @@ struct ClipboardPickerView: View {
         case .all:
             return appState.clipboardService.filtered(query: state.query)
         case .text:
-            return appState.clipboardService.filtered(query: state.query, kind: .text)
+            return appState.clipboardService.filtered(query: state.query).filter { $0.kind == .text || $0.kind == .richText }
         case .url:
             return appState.clipboardService.filtered(query: state.query, kind: .url)
         case .color:
             return appState.clipboardService.filtered(query: state.query, kind: .color)
         case .image:
             return appState.clipboardService.filtered(query: state.query, kind: .image)
+        case .file:
+            return appState.clipboardService.filtered(query: state.query, kind: .file)
         case .pinned:
             return appState.clipboardService.filtered(query: state.query, pinnedOnly: true)
         }

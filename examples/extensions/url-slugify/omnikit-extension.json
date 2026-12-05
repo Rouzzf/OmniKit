@@ -15,5 +15,6 @@
     "placeholder": "Text to slugify (e.g. Hello OmniKit v1.1)",
     "required": true
   },
-  "homepage": "https://github.com/Rouzzf/OmniKit"
+  "homepage": "https://github.com/Rouzzf/OmniKit",
+  "permissions": ["clipboard", "shell"]
 }

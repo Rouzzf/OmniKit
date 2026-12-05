@@ -10,15 +10,16 @@ OmniKit is built to run locally on your macOS device without analytics, telemetr
   - **Traffic Monitor IP Lookup**: Resolves public/domestic exit IP metadata on demand.
   - **Quick Translator / API Client / Update Check**: Contacts user-triggered endpoints or GitHub Releases API (`api.github.com`) when requested.
   - **Packet Capture (`127.0.0.1:8888`)**: Binds strictly to loopback (`127.0.0.1`) and cleans up any OmniKit-managed system proxy flag automatically on exit or crash recovery.
-  - **LAN Share Web Server**: Starts an HTTP server only when explicitly toggled on, enforces path-traversal containment, validates `"null"`/cross-origin headers on state-changing routes, and keeps file uploads optional.
+  - **LAN Share Web Server**: Starts an HTTP server only when explicitly toggled on, enables 4-digit PIN authentication and disables uploads by default, authenticates via `POST /auth` + `HttpOnly; SameSite=Lax` cookie (`303` redirect, zero PIN in URLs), locks out for 60s after 8 failed PIN attempts, enforces path-traversal containment, and validates `"null"`/cross-origin headers on state-changing routes.
+  - **Extensions (`omnikit-extension.json`)**: Scripts run with standard user privileges; manifests support a `permissions` capability disclosure list (`filesystem`, `network`, `shell`, `clipboard`, `applescript`), surfaced in Settings alongside full script inspection before enabling.
 - **Clipboard Privacy Denylist**: Passwords and sensitive apps (1Password, Bitwarden, Keychain Access, KeePassXC, Apple Passwords, etc.) are filtered out from clipboard history.
 
 ## Supported Versions
 
 | Version | Supported |
 | :--- | :--- |
-| `2.0.x` (macOS 14.0+ Sonoma / Sequoia) | Yes |
-| `1.x` | Security fixes provided via upgrade to `2.0.x` |
+| `2.1.x` (macOS 14.0+ Sonoma / Sequoia) | Yes |
+| `1.x` / `2.0.x` | Security fixes provided via upgrade to `2.1.x` |
 
 ## Reporting a Vulnerability
 

@@ -200,6 +200,170 @@ final class WindowManagerService {
         return posErr == .success || sizeErr == .success
     }
 
+    // MARK: - Drag-to-edge snapping
+
+    /// User-level opt-in for drag-to-edge snapping (disabled by default so it won't conflict with macOS Sequoia tiling).
+    static var dragSnapUserEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: "omnikit.windowManager.dragSnap") as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: "omnikit.windowManager.dragSnap") }
+    }
+
+    private var dragSnapMonitors: [Any] = []
+    private var dragSnapPermissionManager: PermissionManager?
+    private var dragCandidateWindow: AXUIElement?
+    private var dragCandidateApp: AXUIElement?
+    private var dragStartFrame: CGRect?
+    private var dragCurrentZone: WindowSnapAction?
+    private var dragPreviewWindow: NSWindow?
+
+    func setDragSnapEnabled(_ enabled: Bool, permissionManager: PermissionManager) {
+        dragSnapPermissionManager = permissionManager
+        if enabled {
+            guard dragSnapMonitors.isEmpty else { return }
+            let down = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.dragSnapMouseDown() }
+            }
+            let dragged = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.dragSnapMouseDragged() }
+            }
+            let up = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.dragSnapMouseUp() }
+            }
+            dragSnapMonitors = [down, dragged, up].compactMap { $0 }
+        } else {
+            for monitor in dragSnapMonitors { NSEvent.removeMonitor(monitor) }
+            dragSnapMonitors.removeAll()
+            hideDragPreview()
+            dragCandidateWindow = nil
+            dragCandidateApp = nil
+            dragCurrentZone = nil
+        }
+    }
+
+    private func dragSnapMouseDown() {
+        dragCandidateWindow = nil
+        dragCandidateApp = nil
+        dragCurrentZone = nil
+        guard AXIsProcessTrusted(),
+              let front = NSWorkspace.shared.frontmostApplication,
+              front.bundleIdentifier != Bundle.main.bundleIdentifier,
+              let primary = NSScreen.screens.first else { return }
+        let appElement = AXUIElementCreateApplication(front.processIdentifier)
+        var focusedValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &focusedValue) == .success,
+              let windowCF = focusedValue else { return }
+        let windowElement = windowCF as! AXUIElement
+        guard let frame = readWindowFrame(windowElement) else { return }
+        // Hit-test the titlebar strip (top ~30pt in AX coordinates) so content drags are ignored.
+        let mouse = NSEvent.mouseLocation
+        let axPoint = CGPoint(x: mouse.x, y: primary.frame.height - mouse.y)
+        let titlebar = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: 30)
+        guard titlebar.contains(axPoint) else { return }
+        dragCandidateWindow = windowElement
+        dragCandidateApp = appElement
+        dragStartFrame = frame
+    }
+
+    private func dragZone(forMouse mouse: NSPoint) -> (action: WindowSnapAction, screen: NSScreen)? {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return nil }
+        let frame = screen.frame
+        let edge: CGFloat = 6
+        let corner: CGFloat = 24
+        let atLeft = mouse.x <= frame.minX + edge
+        let atRight = mouse.x >= frame.maxX - edge
+        let atTop = mouse.y >= frame.maxY - edge
+        let nearLeftCorner = mouse.x <= frame.minX + corner
+        let nearRightCorner = mouse.x >= frame.maxX - corner
+        if atTop && nearLeftCorner { return (.topLeft, screen) }
+        if atTop && nearRightCorner { return (.topRight, screen) }
+        if atTop { return (.maximize, screen) }
+        if atLeft { return (.leftHalf, screen) }
+        if atRight { return (.rightHalf, screen) }
+        return nil
+    }
+
+    private func dragSnapMouseDragged() {
+        guard let windowElement = dragCandidateWindow else { return }
+        if let start = dragStartFrame, let now = readWindowFrame(windowElement),
+           abs(now.minX - start.minX) < 2, abs(now.minY - start.minY) < 2,
+           abs(now.width - start.width) < 2, abs(now.height - start.height) < 2 {
+            dragCurrentZone = nil
+            hideDragPreview()
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        guard let (action, screen) = dragZone(forMouse: mouse) else {
+            dragCurrentZone = nil
+            hideDragPreview()
+            return
+        }
+        dragCurrentZone = action
+        let target = WindowSnapGeometry.targetRect(for: action, in: screen.visibleFrame, currentWindowSize: nil, gap: 0)
+        showDragPreview(rect: target)
+    }
+
+    private func dragSnapMouseUp() {
+        defer {
+            dragCandidateWindow = nil
+            dragCandidateApp = nil
+            dragCurrentZone = nil
+            dragStartFrame = nil
+            hideDragPreview()
+        }
+        guard let action = dragCurrentZone,
+              let windowElement = dragCandidateWindow,
+              let appElement = dragCandidateApp,
+              let primary = NSScreen.screens.first else { return }
+        // Only snap when the window itself actually moved during the drag.
+        // Drags that leave the frame untouched (e.g. pulling a browser tab out
+        // of the tab strip, reordering tabs) must not resize the window.
+        if let start = dragStartFrame, let now = readWindowFrame(windowElement),
+           abs(now.minX - start.minX) < 2, abs(now.minY - start.minY) < 2,
+           abs(now.width - start.width) < 2, abs(now.height - start.height) < 2 {
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        guard let (_, screen) = dragZone(forMouse: mouse) else { return }
+        let targetAppKit = WindowSnapGeometry.targetRect(for: action, in: screen.visibleFrame, currentWindowSize: nil, gap: 0)
+        let targetAX = WindowSnapGeometry.toAXCoordinates(appKitRect: targetAppKit, primaryScreenHeight: primary.frame.height)
+        // The drop may land a few ms before the app finishes its own drag; apply slightly after.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            _ = self?.applyFrame(targetAX, to: windowElement, appElement: appElement)
+        }
+    }
+
+    private func showDragPreview(rect: CGRect) {
+        let window: NSWindow
+        if let existing = dragPreviewWindow {
+            window = existing
+        } else {
+            let created = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+            created.isOpaque = false
+            created.backgroundColor = .clear
+            created.level = .statusBar
+            created.ignoresMouseEvents = true
+            created.hasShadow = false
+            let view = NSView(frame: NSRect(origin: .zero, size: rect.size))
+            view.wantsLayer = true
+            view.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.22).cgColor
+            view.layer?.borderColor = NSColor.controlAccentColor.cgColor
+            view.layer?.borderWidth = 2
+            view.layer?.cornerRadius = 10
+            created.contentView = view
+            dragPreviewWindow = created
+            window = created
+        }
+        window.setFrame(rect, display: true)
+        if let view = window.contentView {
+            view.frame = NSRect(origin: .zero, size: rect.size)
+        }
+        window.orderFrontRegardless()
+    }
+
+    private func hideDragPreview() {
+        dragPreviewWindow?.orderOut(nil)
+    }
+
     func captureCurrentWorkspaceEntries() -> [WindowLayoutEntry] {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return [] }
         let vf = screen.visibleFrame

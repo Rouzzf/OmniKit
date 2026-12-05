@@ -57,6 +57,31 @@ final class TranslationService {
         }
     }
     @ObservationIgnored var unifiedAIConfigProvider: (() -> AIAssistantConfig?)?
+
+    /// One-time hint the first time hover translation actually fires, so the
+    /// default-on feature never feels unexplained. Shown at most once ever.
+    private func showHoverHintIfNeeded() {
+        let key = "omnikit.translator.hoverHintShown"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        ToastHUDController.shared.show(
+            message: OmniL10n.loc("悬停翻译：按住 ⌥ 停留在文字上即可翻译，可在翻译页关闭"),
+            symbol: "character.book.closed",
+            accent: .indigo
+        )
+    }
+
+    /// Whether translations currently leave the machine: the free web engines are
+    /// remote by definition; a unified-AI endpoint counts as local only when it
+    /// points at a local/LAN host (Ollama / LM Studio), per AIAssistantConfig.
+    var activeEngineIsRemote: Bool {
+        if backendMode == .unifiedOmniAI,
+           let cfg = unifiedAIConfigProvider?(),
+           CustomTranslateAPIConfig(baseURL: cfg.baseURL, apiKey: cfg.apiKey, model: cfg.model).isConfigured {
+            return !cfg.isLocalEndpoint
+        }
+        return true
+    }
     var enableSelectionBadge: Bool {
         didSet {
             UserDefaults.standard.set(enableSelectionBadge, forKey: Keys.selectionBadge)
@@ -81,6 +106,8 @@ final class TranslationService {
     private(set) var history: [TranslationResult] = []
 
     var onSelectionBadgeReady: ((NSPoint, String) -> Void)?
+    /// Fired when a drag-selection ends but no text could be read because Accessibility is not granted.
+    var onSelectionBadgeFailed: (() -> Void)?
     var onHoverTextReady: ((NSPoint, String, String) -> Void)?
 
     private var dragStartPoint: NSPoint?
@@ -671,6 +698,9 @@ final class TranslationService {
                     try? await Task.sleep(for: .milliseconds(80))
                     if let selected = await self.readAXSelectedTextAsync(targetPID: nil), !selected.isEmpty {
                         self.onSelectionBadgeReady?(end, selected)
+                    } else if !AXIsProcessTrusted() {
+                        // Silent failure is the worst outcome here: tell the user (throttled by the delegate).
+                        self.onSelectionBadgeFailed?()
                     }
                 }
             }
@@ -682,7 +712,7 @@ final class TranslationService {
                 self.monitorBag.hoverTimer?.invalidate()
                 guard NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask) == .option else { return }
                 let loc = NSEvent.mouseLocation
-                self.monitorBag.hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.38, repeats: false) { [weak self] _ in
+                self.monitorBag.hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { [weak self] _ in
                     Task { @MainActor [weak self] in
                         guard let self,
                               !self.isResolvingHover,
@@ -701,6 +731,7 @@ final class TranslationService {
                             }
                             if axText != self.lastHoverWord {
                                 self.lastHoverWord = axText
+                                self.showHoverHintIfNeeded()
                                 self.onHoverTextReady?(loc, axText, OmniL10n.loc("AX 悬停"))
                             }
                             return
@@ -715,6 +746,7 @@ final class TranslationService {
                             }
                             if ocrText != self.lastHoverWord {
                                 self.lastHoverWord = ocrText
+                                self.showHoverHintIfNeeded()
                                 self.onHoverTextReady?(loc, ocrText, OmniL10n.loc("视觉 OCR"))
                             }
                         }

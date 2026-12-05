@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import AVFoundation
 import CoreGraphics
 import Foundation
 import Observation
@@ -11,6 +12,7 @@ final class PermissionManager {
     private(set) var hasScreenRecording: Bool = false
     private(set) var hasAccessibility: Bool = false
     private(set) var hasCalendar: Bool = false
+    private(set) var hasMicrophone: Bool = false
 
     init() {
         refresh()
@@ -20,6 +22,7 @@ final class PermissionManager {
         hasScreenRecording = CGPreflightScreenCaptureAccess()
         hasAccessibility = AXIsProcessTrusted()
         hasCalendar = (CalendarMeetingEngine.authorizationStatus() == .authorized)
+        hasMicrophone = (AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
     }
 
     func isGranted(_ permission: SystemPermission) -> Bool {
@@ -30,6 +33,8 @@ final class PermissionManager {
             return hasAccessibility
         case .calendar:
             return hasCalendar
+        case .microphone:
+            return hasMicrophone
         }
     }
 
@@ -50,6 +55,14 @@ final class PermissionManager {
                     self?.openSystemSettings(for: .calendar)
                 }
             }
+        case .microphone:
+            Task { @MainActor [weak self] in
+                let granted = await AVCaptureDevice.requestAccess(for: .audio)
+                self?.refresh()
+                if !granted {
+                    self?.openSystemSettings(for: .microphone)
+                }
+            }
         }
         refresh()
     }
@@ -63,6 +76,8 @@ final class PermissionManager {
             urlString = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
         case .calendar:
             urlString = "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars"
+        case .microphone:
+            urlString = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
         }
         if let url = URL(string: urlString) {
             NSWorkspace.shared.open(url)

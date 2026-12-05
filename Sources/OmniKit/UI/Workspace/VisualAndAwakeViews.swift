@@ -55,6 +55,10 @@ struct ScreenshotHubView: View {
                                 OmniActionButton(title: appState.t("5 秒", "5s"), role: .secondary) {
                                     appState.triggerScreenshot(mode: .interactive, delaySeconds: 5)
                                 }
+
+                                OmniActionButton(title: appState.t("长截图", "Long Capture"), systemImage: "rectangle.expand.vertical", role: .secondary) {
+                                    appState.triggerScrollingScreenshot()
+                                }
                             }
                         }
                     }

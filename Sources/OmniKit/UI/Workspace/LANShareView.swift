@@ -70,8 +70,24 @@ struct LANShareView: View {
                     NSWorkspace.shared.activateFileViewerSelecting([share.downloadDirectory])
                 }
             }
-            .padding(14)
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
             .background(OmniPalette.subtleSurface(colorScheme))
+
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.shield.fill")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.orange)
+                Text(OmniL10n.loc("安全提示：快传走明文 HTTP 且仅应在可信局域网内开启；PIN 默认开启、上传默认关闭。分享链接不含 PIN，手机打开后输入 PIN 验证一次即可（后续靠浏览器会话免输）；关闭 PIN 后，同网段任何设备都能下载你共享的文件。"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(Color.orange.opacity(colorScheme == .dark ? 0.08 : 0.06))
 
             if let err = share.lastError {
                 HStack {

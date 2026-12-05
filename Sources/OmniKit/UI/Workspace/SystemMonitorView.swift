@@ -536,6 +536,16 @@ struct SystemMonitorView: View {
                                     .font(.system(size: 12))
                                     .monospacedDigit()
                             }
+                            if let cpuTemp = appState.metrics.cpuTemperatureC {
+                                Text(String(format: OmniL10n.loc("CPU 温度：%.1f°C"), cpuTemp))
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                            }
+                            if let gpuTemp = appState.metrics.gpuTemperatureC {
+                                Text(String(format: OmniL10n.loc("GPU 温度：%.1f°C"), gpuTemp))
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                            }
                             if let watts = appState.metrics.batteryPowerWatts {
                                 Text(String(format: OmniL10n.loc("实时功率：%.1f W"), watts))
                                     .font(.system(size: 12))

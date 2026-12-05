@@ -20,13 +20,13 @@
 
 ---
 
-**OmniKit v2.0.0** brings **57 native macOS tools** into one interconnected productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
+**OmniKit v2.1.0** brings **57 native macOS tools** into one interconnected productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
 
-## What's New in v2.0.0
+## What's New in v2.1.0
 
-- **Unified AI Configuration Hub & 30s Guided Setup**: Dedicated **Settings → AI Service** (6-tab Settings architecture) with real endpoint/key readiness checks (`isAIReady`), live Ollama/LM Studio discovery, macOS Keychain key storage (`com.omnikit.app.secrets`), reasoning-stream rendering, and two-way Translator AI unification with free-engine fallback.
-- **Deep AI Synergy & `ToolHandoffBus` Across 57 Tools**: Contextual AI triggers across Screenshot Vision (`A`) / OCR (`⇧⌘O`), Command Palette (`?` / `ai ` + `⌘O`), Clipboard stack-trace debugging (`⌘I`), Calendar Daily Brief & Meeting Prep, Scratchpad (`⌘E` + interactive Markdown `- [ ]`), Snippets, Batch Rename, PDF Tools, Disk Lens, Cleaner/Uninstaller, System Monitor, USB/Traffic/Tunnels/Services, API Client/Packet Proxy, and DevTools—strictly hidden/gated until AI is configured.
-- **Reliability, 6-Language Polish & `macos-15` Universal Builds**: Off-main-thread file/PDF/rename/LAN processing, destructive confirmation & self-protection guardrails, Light/Dark WCAG contrast polish, **2,701** verified `.lproj` strings across 6 locales (`check_i18n.py --strict`), **137** passing unit tests, and automated `arm64 + x86_64` Universal DMG builds on **`macos-15`**.
+- **Scrolling Long Capture, In-Place & Region Subtitle Translation**: Auto-scroll stitching capture with Accessibility check & global `Esc` stop, batched in-place OCR translation overlay (hover source tooltip + side-by-side compare list), continuous **Watch Region** live subtitle translation across 12 languages, and throttled Accessibility guidance when selection translate lacks permission.
+- **Frame-Accurate Video Trim, Camera PiP & Die Temperatures**: Non-destructive re-encoded MP4 trim in Screen Recorder, draggable webcam PiP bubble composited directly into recorded frames, opt-in drag-to-edge window snapping (browser-tab safe), and CPU/GPU die temperature telemetry via retained HID IOKit polling.
+- **Richer Clipboard, Security Hardening & Polish**: Clipboard `.file` & `.richText` RTF preservation (500-item history + Floating Picker file filter), zero-URL-PIN `POST /auth` LAN Share cookies with 8-attempt lockout, extension `permissions` disclosure, **2,753** verified 6-locale keys, and **147** passing unit tests.
 
 ## Screenshots
 
@@ -112,7 +112,7 @@ On first launch (or anytime in **Settings → Module Toggles**), choose a preset
 <summary><b>Click to expand full capability matrix by category</b></summary>
 
 ### Monitor, Network & System Maintenance
-- **System Telemetry & Process Inspector**: CPU load, smoothed Apple Silicon GPU utilization, memory breakdown, Disk I/O MB/s + IOPS curves, battery health/cycle/wattage, and sortable Top Processes with full-dimension drill-down.
+- **System Telemetry & Process Inspector**: CPU load, smoothed Apple Silicon GPU utilization, CPU/GPU die temperatures (best-effort HID), memory breakdown, Disk I/O MB/s + IOPS curves, battery health/cycle/wattage, and sortable Top Processes with full-dimension drill-down.
 - **Traffic & Network Diagnostics (`⇧⌘N`)**: Real-time upload/download throughput, exit & direct IP geo/ISP/ASN detection, per-process bandwidth, active TCP connections (with proxy/TUN route badges), TCP Ping, and DNS lookup.
 - **Menu Bar Folding (Ice / Hidden Bar style)**: Collapsible `< |` separator with persisted fold state and configurable auto-rehide timer.
 - **System Cache Cleaner & Deep Uninstaller**: Inspect and safely trash Xcode DerivedData, Homebrew/npm/SwiftPM caches, app bundle leftovers in `~/Library` containers/preferences, and orphaned remnants.
@@ -122,17 +122,17 @@ On first launch (or anytime in **Settings → Module Toggles**), choose a preset
 - **Keep Awake (Caffeine)**: Prevent display/system sleep indefinitely or on preset countdown timers, with automatic `<20%` low-battery pause protection.
 
 ### Visual, Capture & Recording
-- **Screenshot, Annotation & Floating Pins (`⇧⌘A` / `⇧⌘O`)**: Smart window highlight + pixel magnifier (`#HEX`, press `C` to pick color), 8 annotation tools (shapes, arrows, highlighter, numbered stamps `①②③`, pixel mosaic, inline text), wheel-zoomable desktop pins, offline Apple Vision CJK/English OCR, and one-key AI Vision / OCR analysis (`A`).
-- **Streaming Screen Recorder (`⇧⌘G`)**: Optional 3-2-1 countdown, real-time disk streaming to **H.264 MP4 with system internal audio** (no virtual audio driver needed) + **macOS 15+ microphone narration**, bounded **GIF** export, KeyCastr keystroke overlay (`⌥K`), top floating control HUD, and CleanShot-style bottom-right thumbnail preview card.
+- **Screenshot, Annotation, Long Capture & Floating Pins (`⇧⌘A` / `⇧⌘O`)**: Smart window highlight + pixel magnifier (`#HEX`, press `C` to pick color), 8 annotation tools, wheel-zoomable desktop pins, **Scrolling Long Capture** with auto-scroll & row-signature stitching, offline Apple Vision OCR, and one-key AI Vision / OCR analysis (`A`).
+- **Streaming Screen Recorder (`⇧⌘G`)**: Optional 3-2-1 countdown, real-time disk streaming to **H.264 MP4 with system internal audio** + **macOS 15+ microphone narration**, draggable **Camera PiP bubble** recorded into video, **frame-accurate MP4 trim**, bounded **GIF** export, KeyCastr keystroke overlay (`⌥K`), and CleanShot-style thumbnail card.
 - **Color Picker (`⇧⌘P`) & Pixel Screen Ruler (`⌥L`)**: Precision eyedropper + Tailwind shade/WCAG contrast lab and full-screen crosshair dimension ruler.
 
 ### Productivity, Calendar, AI & Workspace
 - **AI Workbench & Unified AI Service (`⇧⌘I`, Settings → AI Service, Inline `⌥Space` `ai `/`?`, OCR & Multimodal Vision)**: Zero-dependency SSE streaming client (with reasoning-process support and macOS Keychain storage) for local **Ollama** / **LM Studio** or BYOK **DeepSeek**, **OpenAI**, **OpenRouter**, and custom endpoints. Includes a 30s Guided Setup wizard, bidirectional Translator AI unification with free-engine fallback, multi-turn Markdown threads + interactive checklist/code copy, and strictly AI-ready-gated contextual triggers across **Screenshot OCR/Vision, Clipboard, Translator HUD, Mini Calendar, Scratchpad, Batch Rename, PDF Tools, Disk Lens, Cleaner/Uninstaller, System Monitor, USB/Traffic/Tunnels/Services, API Client/Packet Capture, and DevTools (JSON/JWT/Cert/Regex/Diff/Cron/SQL)**.
 - **Smart Command Palette (`⌥Space`)**: Adaptive **Frecency** memory, smart clipboard parsing (JSON, timestamps, `0x` hex, JWT, Cron, colors, Base64, URLs, math), app launcher, Spotlight file search (`~ /` path & `f` file prefix), `:3000` port kill, inline streaming `ai ` / `?` answers, interactive `list` extensions, and split live preview.
 - **Mini Calendar & Meeting Join (`⌥⌘C`)**: 6×7 month grid with week numbers, built-in **Chinese Lunar calendar & festivals**, EventKit agenda sync, 30s live menu bar countdown badge, **3-minute pre-meeting floating join card**, and 1-click links for Zoom, Google Meet, Teams, Tencent Meeting, Feishu, DingTalk, and Webex.
-- **Quick Translator (`⌥D` / `⌥S`)**: Global selection translate, Option-hover word lookup, macOS offline dictionary, snapshot OCR translate, and optional Unified AI engine with automatic free-engine fallback.
-- **Clipboard History (`⇧⌘V`)**: Deduplication, privacy denylist (1Password, Bitwarden, Keychain, Apple Passwords), thumbnail previews, pinning, `⌘1~9` paste, `⇧↩` plain-text paste, stack-trace AI debug, and `⌘I` image Vision inspection.
-- **Window Manager (`⌃⌥Arrows`), AltTab Switcher (`⌥W`) & Shortcut Cheatsheet (`⌥/`)**: Screen snapping, multi-app window workspaces, per-window switcher, and live menu-bar shortcut inspector for any foreground app.
+- **Quick Translator (`⌥D` / `⌥S`) & Watch Region**: 12 languages, opt-in selection translate & Option-hover word lookup (`0.6s`), macOS offline dictionary, **batched In-Place Screenshot Translation**, live **Watch Region** video subtitle overlay (`Esc` global stop), and optional Unified AI engine with automatic free-engine fallback.
+- **Clipboard History (`⇧⌘V`)**: Text, `.url`, `.color`, `.image`, **`.file` references**, and **`.richText` RTF** support (`500` items), deduplication, privacy denylist, thumbnail previews, pinning, `⌘1~9` paste, `⇧↩` plain-text paste, stack-trace AI debug, and `⌘I` image Vision inspection.
+- **Window Manager (`⌃⌥Arrows`), AltTab Switcher (`⌥W`) & Shortcut Cheatsheet (`⌥/`)**: Screen snapping, opt-in **Drag-to-Edge Snapping** with live preview, multi-app window workspaces, per-window switcher, and foreground app shortcut inspector.
 - **Focus Timer (`⌥F`) & Floating Scratchpad (`⌥N`)**: Pomodoro countdown synced with menu bar + Keep Awake, plus Tot-style multi-color notes with `⌘E` inline math evaluation and interactive Markdown `- [ ]` checklists.
 - **Input & Peripherals**: Per-app automatic input source switching, independent external mouse wheel direction/speed, and Chinese-IME-safe text expander snippets.
 
@@ -163,7 +163,7 @@ On first launch (or anytime in **Settings → Module Toggles**), choose a preset
 
 ### Option 1: Universal DMG or Homebrew Tap (macOS 14.0+ Sonoma / Sequoia, $0 Open-Source Builds)
 
-Download `OmniKit-v2.0.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
+Download `OmniKit-v2.1.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
 
 Or install via Homebrew by tapping this repository directly:
 
@@ -196,7 +196,7 @@ bash scripts/setup_local_codesign.sh
 python3 scripts/check_i18n.py --strict
 ruby -c Casks/omnikit.rb
 
-# Run unit tests (137 tests)
+# Run unit tests (147 tests)
 swift test
 
 # Build native .app bundle (add --universal for arm64 + x86_64 fat binary)
@@ -243,7 +243,7 @@ OmniKit/
 │       ├── App/                  # AppDelegate (single-instance), AppState (sleep/wake), Hotkeys, MenuBar
 │       ├── Services/             # Unified AI, ScreenRecorder, MeetingReminder, Clipboard, Proxy, Tunnels, Privacy...
 │       └── UI/                   # Popover, Command Palette, Onboarding, Settings (6 tabs), Mini Calendar, 57 Tool Views
-├── Tests/OmniKitTests/           # 137 unit tests covering OmniKitCore engines
+├── Tests/OmniKitTests/           # 147 unit tests covering OmniKitCore engines
 ├── examples/extensions/          # Community omnikit-extension.json starter extensions
 ├── docs/EXTENSIONS.md            # Community extension manifest specification
 └── scripts/                      # build_app.sh (--universal), build_dmg.sh, check_i18n.py, setup_local_codesign.sh, update_cask.sh
@@ -267,6 +267,10 @@ OmniKit/
   - [x] **Unified AI Configuration Center & 30s Guided Setup**: Dedicated **Settings → AI Service** hub with real readiness probing (`isAIReady`), local Ollama/LM Studio discovery, and Translator AI unification + free-engine fallback
   - [x] **Deep Cross-Tool Synergy & `ToolHandoffBus`**: Click-through workflows bridging Disk Lens, Cleaner/Uninstaller, Drop Shelf, PDF Tools, Batch Rename, Calendar, Scratchpad, Process Inspector (`PPID`), Traffic/Services/Tunnels, API Client/Packet Capture, and DevTools
   - [x] **Safety, Concurrency & Polish Audit**: Off-main-thread PDF/Rename/Telemetry operations, irreversible cleaner & running-app uninstall safeguards, WCAG Light/Dark contrast audit, `sparkles` reserved strictly for AI, `macos-15` CI runners, and 2,701 verified 6-locale keys
+- [x] **v2.1.0**:
+  - [x] **Long Capture, Batch In-Place & Watch Region Translate**: Auto-scroll stitching screenshots, 12 translation languages, batched in-place OCR overlay + side-by-side drawer, and region-only `SCStreamConfiguration.sourceRect` subtitle watcher with global `Esc` stop
+  - [x] **Recorder Trim, Camera PiP, Die Temps & Rich Clipboard**: Re-encoded frame-accurate MP4 trim, draggable camera PiP recorded into video, opt-in drag-to-edge snapping, CPU/GPU die temperatures, and File/RTF clipboard history (`500` items)
+  - [x] **Security, Polish & Test Coverage**: Zero-URL-PIN `POST /auth` LAN Share cookies + 8-attempt lockout, extension `permissions` disclosure, matched character highlighting in `⌥Space`, **2,753** verified 6-locale keys, and **147** unit tests
 
 ---
 

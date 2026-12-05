@@ -34,6 +34,7 @@ OmniKit **v1.1.0+** lets anyone extend the `⌥ Space` Command Palette with ligh
 | `outputMode` | `string` | No | One of `preview` (default floating HUD), `clipboard` (copies stdout), `toast` (brief HUD banner), `openURL` (opens stdout URL), or `list` (interactive JSON array rendered directly inside `⌥ Space`). |
 | `argument` | `object?` | No | Optional argument specification: `{ "name": "...", "placeholder": "...", "required": true\|false }`. |
 | `homepage` | `string?` | No | Optional project/docs URL. |
+| `permissions` | `[string]` | No | Capabilities the extension declares it uses, shown to the user before enabling. Vocabulary: `clipboard`, `filesystem`, `network`, `shell`, `applescript`. This is a transparency disclosure, **not** a sandbox: scripts always run with the user's full privileges, so authors should declare honestly and users should read the source (visible in Settings) before enabling any extension. |
 
 ---
 

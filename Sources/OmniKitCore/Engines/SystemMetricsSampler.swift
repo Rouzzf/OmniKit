@@ -68,6 +68,20 @@ public final class SystemMetricsSampler {
         mach_port_deallocate(mach_task_self_, hostPort)
     }
 
+    private var temperatureSampleCounter = 0
+    private var temperatureCache: (cpu: Double?, gpu: Double?) = (nil, nil)
+
+    /// Chip temperatures change slowly and HID enumeration is comparatively
+    /// expensive, so they are refreshed only on every 4th sample (about every
+    /// 6 s at the monitor's 1.5 s cadence) and reused from cache in between.
+    private func cachedTemperatures() -> (cpu: Double?, gpu: Double?) {
+        temperatureSampleCounter += 1
+        if temperatureSampleCounter == 1 || temperatureSampleCounter % 4 == 0 {
+            temperatureCache = HIDTemperatureReader.readTemperatures()
+        }
+        return temperatureCache
+    }
+
     public func sample() -> SystemMetricsSnapshot {
         let now = Date()
         let cpu = sampleCPU(now: now)
@@ -78,6 +92,7 @@ public final class SystemMetricsSampler {
         let diskCap = sampleDiskCapacity()
         let diskIO = sampleDiskIO(now: now)
         let battery = sampleBattery()
+        let temps = cachedTemperatures()
 
         return SystemMetricsSnapshot(
             timestamp: now,
@@ -125,7 +140,9 @@ public final class SystemMetricsSampler {
             batteryCycleCount: battery.cycleCount,
             batteryHealthPercent: battery.healthPercent,
             batteryTemperatureC: battery.temperatureC,
-            batteryPowerWatts: battery.watts
+            batteryPowerWatts: battery.watts,
+            cpuTemperatureC: temps.cpu,
+            gpuTemperatureC: temps.gpu
         )
     }
 
@@ -849,5 +866,90 @@ public final class SystemMetricsSampler {
             tempC,
             watts
         )
+    }
+}
+
+// MARK: - HID temperature sensors (best effort, dynamically resolved)
+
+/// Reads die temperatures exposed through the HID event system (vendor usage page 0xFF00, usage 5).
+/// The IOHID event-client symbols are resolved with dlsym so any failure degrades to nil —
+/// the monitor then simply omits chip temperatures instead of guessing.
+enum HIDTemperatureReader {
+    /// The IOKit handle is resolved once and kept for the process lifetime —
+    /// dlopen/dlclose churn on every sample is wasteful.
+    private static let ioKitHandle: UnsafeMutableRawPointer? = dlopen("/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit", RTLD_NOW)
+
+    private typealias ClientCreateFn = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+    private typealias SetMatchingFn = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer) -> Void
+    private typealias CopyServicesFn = @convention(c) (UnsafeMutableRawPointer) -> UnsafeMutableRawPointer?
+    private typealias ServiceCopyEventFn = @convention(c) (UnsafeMutableRawPointer, Int64, Int32, Int64) -> UnsafeMutableRawPointer?
+    private typealias EventGetFloatFn = @convention(c) (UnsafeMutableRawPointer, Int32) -> Double
+    private typealias ServiceCopyPropertyFn = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer) -> UnsafeMutableRawPointer?
+
+    private static let temperatureEventType: Int32 = 15 // kIOHIDEventTypeTemperature
+    private static let temperatureField: Int32 = 15 << 16 // kIOHIDEventFieldTemperatureLevel
+
+    static func readTemperatures() -> (cpu: Double?, gpu: Double?) {
+        guard let handle = Self.ioKitHandle else {
+            return (nil, nil)
+        }
+
+        func symbol<T>(_ name: String, as type: T.Type) -> T? {
+            guard let ptr = dlsym(handle, name) else { return nil }
+            return unsafeBitCast(ptr, to: T.self)
+        }
+        guard let create = symbol("IOHIDEventSystemClientCreate", as: ClientCreateFn.self),
+              let setMatching = symbol("IOHIDEventSystemClientSetMatching", as: SetMatchingFn.self),
+              let copyServices = symbol("IOHIDEventSystemClientCopyServices", as: CopyServicesFn.self),
+              let copyEvent = symbol("IOHIDServiceClientCopyEvent", as: ServiceCopyEventFn.self),
+              let getFloat = symbol("IOHIDEventGetFloatValue", as: EventGetFloatFn.self),
+              let copyProperty = symbol("IOHIDServiceClientCopyProperty", as: ServiceCopyPropertyFn.self)
+        else { return (nil, nil) }
+
+        guard let client = create(nil) else { return (nil, nil) }
+        defer { Unmanaged<CFTypeRef>.fromOpaque(client).release() }
+
+        let matching: [String: Any] = ["PrimaryUsagePage": 0xFF00, "PrimaryUsage": 5]
+        let matchingDict = matching as CFDictionary
+        withExtendedLifetime(matchingDict) {
+            setMatching(client, Unmanaged.passUnretained(matchingDict).toOpaque())
+        }
+
+        guard let servicesPtr = copyServices(client) else { return (nil, nil) }
+        let services = Unmanaged<CFArray>.fromOpaque(servicesPtr).takeRetainedValue()
+        let count = CFArrayGetCount(services)
+
+        var cpuValues: [Double] = []
+        var gpuValues: [Double] = []
+        var allValues: [Double] = []
+
+        for index in 0..<count {
+            guard let raw = CFArrayGetValueAtIndex(services, index) else { continue }
+            let service = UnsafeMutableRawPointer(mutating: raw)
+            guard let eventPtr = copyEvent(service, Int64(temperatureEventType), 0, 0) else { continue }
+            let value = getFloat(eventPtr, temperatureField)
+            Unmanaged<CFTypeRef>.fromOpaque(eventPtr).release()
+            guard value > 5, value < 125 else { continue }
+            allValues.append(value)
+
+            var name = ""
+            let productKey = "Product" as CFString
+            if let propPtr = copyProperty(service, Unmanaged.passUnretained(productKey).toOpaque()) {
+                let prop = Unmanaged<CFTypeRef>.fromOpaque(propPtr).takeRetainedValue()
+                if let s = prop as? String { name = s.lowercased() }
+            }
+            if name.contains("gpu") {
+                gpuValues.append(value)
+            } else if name.contains("cpu") || name.contains("tdie") || name.contains("die") {
+                cpuValues.append(value)
+            }
+        }
+
+        func average(_ values: [Double]) -> Double? {
+            guard !values.isEmpty else { return nil }
+            return values.reduce(0, +) / Double(values.count)
+        }
+        // Fall back to the overall sensor average for CPU when no sensor name matches.
+        return (cpu: average(cpuValues) ?? average(allValues), gpu: average(gpuValues))
     }
 }

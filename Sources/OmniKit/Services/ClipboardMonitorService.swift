@@ -30,7 +30,7 @@ final class ClipboardMonitorService {
     }
 
     init(storageDirectory: URL) {
-        self.store = ClipboardStore(maxItems: 200, storageDirectory: storageDirectory)
+        self.store = ClipboardStore(maxItems: 500, storageDirectory: storageDirectory)
         self.lastChangeCount = NSPasteboard.general.changeCount
         self.items = store.items
     }
@@ -99,6 +99,18 @@ final class ClipboardMonitorService {
         case .image:
             if let url = store.imageURL(for: item), let image = NSImage(contentsOf: url) {
                 pb.writeObjects([image])
+            }
+        case .file:
+            let urls = item.filePaths.map { URL(fileURLWithPath: $0) as NSURL }
+            if !urls.isEmpty {
+                pb.writeObjects(urls)
+            }
+        case .richText:
+            if let url = store.richTextURL(for: item), let rtf = try? Data(contentsOf: url) {
+                pb.setData(rtf, forType: .rtf)
+            }
+            if let text = item.text {
+                pb.setString(text, forType: .string)
             }
         case .text, .url, .color:
             if let text = item.text ?? item.hexColor {
@@ -169,8 +181,24 @@ final class ClipboardMonitorService {
         }
         let sourceApp = frontApp?.localizedName
 
+        // Finder-style file copies first: they may also carry a plain-text path rendering,
+        // but the file entry is the faithful record.
+        if typeIDs.contains(NSPasteboard.PasteboardType.fileURL.rawValue),
+           let nsURLs = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [NSURL],
+           !nsURLs.isEmpty {
+            store.addFiles(nsURLs.map { $0.path ?? "" }, sourceApp: sourceApp)
+            items = store.items
+            onDidChange?()
+            return
+        }
+
         if let str = pb.string(forType: .string), !str.isEmpty {
-            store.addText(str, sourceApp: sourceApp)
+            // Prefer a rich-text record when the copy carries RTF: paste-back then keeps formatting.
+            if let rtfData = pb.data(forType: .rtf), !rtfData.isEmpty {
+                store.addRichText(plainText: str, rtfData: rtfData, sourceApp: sourceApp)
+            } else {
+                store.addText(str, sourceApp: sourceApp)
+            }
             items = store.items
             onDidChange?()
             return

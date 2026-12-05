@@ -29,6 +29,8 @@ public struct ScreenRecordingConfig: Codable, Sendable, Equatable {
     public var recordMicrophone: Bool
     public var countdownSeconds: Int
     public var copyToClipboardOnFinish: Bool
+    /// Shows a floating camera PiP preview bubble while recording and includes it in captured frames.
+    public var showCameraOverlay: Bool
 
     public init(
         format: ScreenRecordingFormat = .gif,
@@ -38,7 +40,8 @@ public struct ScreenRecordingConfig: Codable, Sendable, Equatable {
         recordSystemAudio: Bool = true,
         recordMicrophone: Bool = false,
         countdownSeconds: Int = 0,
-        copyToClipboardOnFinish: Bool = true
+        copyToClipboardOnFinish: Bool = true,
+        showCameraOverlay: Bool = false
     ) {
         self.format = format
         self.fps = fps
@@ -48,6 +51,7 @@ public struct ScreenRecordingConfig: Codable, Sendable, Equatable {
         self.recordMicrophone = recordMicrophone
         self.countdownSeconds = countdownSeconds
         self.copyToClipboardOnFinish = copyToClipboardOnFinish
+        self.showCameraOverlay = showCameraOverlay
     }
 
     public init(from decoder: Decoder) throws {
@@ -60,6 +64,7 @@ public struct ScreenRecordingConfig: Codable, Sendable, Equatable {
         self.recordMicrophone = try c.decodeIfPresent(Bool.self, forKey: .recordMicrophone) ?? false
         self.countdownSeconds = try c.decodeIfPresent(Int.self, forKey: .countdownSeconds) ?? 0
         self.copyToClipboardOnFinish = try c.decodeIfPresent(Bool.self, forKey: .copyToClipboardOnFinish) ?? true
+        self.showCameraOverlay = try c.decodeIfPresent(Bool.self, forKey: .showCameraOverlay) ?? false
     }
 }
 
@@ -119,6 +124,36 @@ public enum ScreenRecorderEngine {
         ctx.interpolationQuality = .high
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
         return ctx.makeImage() ?? image
+    }
+
+    /// Exports a trimmed copy of an existing MP4 recording. Returns the new file URL.
+    public static func trimVideo(sourceURL: URL, startSeconds: Double, endSeconds: Double) async throws -> URL {
+        let asset = AVURLAsset(url: sourceURL)
+        let duration = try await asset.load(.duration)
+        let durationSeconds = CMTimeGetSeconds(duration)
+        guard durationSeconds.isFinite, durationSeconds > 0 else { throw ScreenRecorderError.finalizeFailed }
+        let start = max(0, min(startSeconds, durationSeconds - 0.1))
+        let end = max(start + 0.1, min(endSeconds, durationSeconds))
+        // HighestQuality re-encodes, so the cut points match the requested range
+        // frame-accurately (Passthrough would snap them to the nearest keyframes).
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
+            throw ScreenRecorderError.finalizeFailed
+        }
+        let base = sourceURL.deletingPathExtension().lastPathComponent
+        let outputURL = sourceURL.deletingLastPathComponent()
+            .appendingPathComponent("\(base)-trimmed-\(Int(start))-\(Int(end)).mp4")
+        try? FileManager.default.removeItem(at: outputURL)
+        session.outputURL = outputURL
+        session.outputFileType = .mp4
+        session.timeRange = CMTimeRange(
+            start: CMTime(seconds: start, preferredTimescale: 600),
+            end: CMTime(seconds: end, preferredTimescale: 600)
+        )
+        await session.export()
+        guard session.status == .completed else {
+            throw ScreenRecorderError.writerFailed(session.error?.localizedDescription ?? "trim export failed")
+        }
+        return outputURL
     }
 
     public static func encodeGIF(frames: [CGImage], fps: Double, outputURL: URL) throws {

@@ -5,6 +5,27 @@ All notable changes to **OmniKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-06
+
+### Added
+- **Scrolling long screenshots**: Select a screen region to auto-scroll downward and stitch frames seamlessly by row-signature overlap detection, with live frame/height HUD, Accessibility pre-check, non-scrollable fallback notice, and local + global `Esc` finish/cancel.
+- **Batched in-place screenshot translation**: OCR Translate now renders translated lines cleanly in place over the original image (rounded translucent chips, 2-line wrapping, hover tooltip for source text, side-by-side comparison drawer, Copy Translation / Copy Pairs, `Esc` close). Lines are batched (20 per request via `TranslationEngine.alignBatchLines`, falling back cleanly on mismatch) instead of firing sequential per-line network calls.
+- **Continuous region translation**: Added **Watch Region** in Translator to monitor video subtitles or live text regions via region-only `SCStreamConfiguration.sourceRect` captures (falling back to full-display crop if unavailable), with cloud vs. local processing disclosure and local + global `Esc` stop.
+- **Chip temperatures**: System Monitor now displays CPU & GPU die temperatures via a retained IOKit handle (4-argument `IOHIDServiceClientCopyEvent` signature) throttled to every 4th sample (~6s), hiding gracefully when unavailable.
+- **Opt-in drag-to-edge window snapping**: Window Manager adds an `@Observable` **Drag-to-Edge Window Snapping** toggle (`WindowManagerView`, off by default so it won't conflict with macOS Sequoia's built-in tiling), complete with live preview frame and actual-window-movement checks so pulling browser tabs never misfires.
+- **Screen Recorder trim & live camera PiP**: Added frame-accurate MP4 re-encoded trim (`AVAssetExportPresetHighestQuality`, non-destructive copy export) and a draggable rounded webcam PiP bubble included directly in recorded frames (`sharingType = .readOnly` + SCContentFilter inclusion, cleanly torn down in `stopRecording()` & `shutdown()`).
+- **Richer clipboard history**: Added `.file` (Finder file references) and `.richText` (RTF payload preservation) support, floating picker `File` filter & `Text` rich-text coverage, and increased capacity from `200` → `500`.
+- **Extension permission disclosure**: Added `permissions` array to `omnikit-extension.json`, transparent capability & user-privilege disclosure warnings in Settings, and declarations on all 4 bundled example extensions.
+
+### Changed
+- **Zero-disturbance defaults & safer LAN Share**: Kept Selection Translate Badge, Hover Translate (`⌥` + `0.6s` with one-time hint), and Drag-to-Edge Snapping opt-in by default; enabled LAN Share 4-digit PIN protection by default, disabled uploads by default, and added plaintext HTTP LAN notice.
+- **Expanded Translator & Permissions**: Added 5 translation languages (`zh-Hant`, `es`, `ru`, `pt`, `it` — 12 total), Accessibility permission toast throttling on failed selection reads, Microphone permission in System Permissions, `NSLocalNetworkUsageDescription` & `NSCameraUsageDescription`, Command Palette selection contrast + matched character highlighting + brighter `ShortcutBadge`, and green active module toggles.
+
+### Fixed & Hardened
+- Fixed LAN Share PIN leakage in URL/history: replaced `<form method="get">` with `POST /auth` + CSRF origin check + `303 See Other` redirect to `/` issuing `HttpOnly; SameSite=Lax` cookie + 8-attempt 60s lockout.
+- Fixed Region Watch secondary-display `sourceRect` double-offset coordinate bug, decoupled region selection canvas prompt from Scrolling Capture, fixed duplicate `.help` modifier on Translator buttons, and widened narrow In-Place Translation overlay windows (`>= 480pt`) + clamped chips inside bounds.
+- Completed idiomatic 6-locale `.lproj` catalogs across all new and updated strings (**2,753** keys verified via `check_i18n.py --strict`, 0 unwrapped UI strings) and expanded the unit suite to **147** passing tests (`V210UpgradeTests`).
+
 ## [2.0.0] - 2026-12-05
 
 ### Added

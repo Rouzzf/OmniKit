@@ -90,6 +90,10 @@ public struct OmniExtensionManifest: Codable, Sendable, Equatable {
     public let outputMode: ExtensionOutputMode
     public let argument: ExtensionArgumentSpec?
     public let homepage: String?
+    /// Capabilities the extension declares it uses (transparency only — scripts
+    /// still run with the user's full privileges; see docs/EXTENSIONS.md).
+    /// Vocabulary: "clipboard", "filesystem", "network", "shell", "applescript".
+    public let permissions: [String]
 
     public init(
         id: String,
@@ -104,7 +108,8 @@ public struct OmniExtensionManifest: Codable, Sendable, Equatable {
         sfSymbol: String? = nil,
         outputMode: ExtensionOutputMode = .preview,
         argument: ExtensionArgumentSpec? = nil,
-        homepage: String? = nil
+        homepage: String? = nil,
+        permissions: [String] = []
     ) {
         self.id = id
         self.name = name
@@ -119,10 +124,19 @@ public struct OmniExtensionManifest: Codable, Sendable, Equatable {
         self.outputMode = outputMode
         self.argument = argument
         self.homepage = homepage
+        self.permissions = permissions
+    }
+
+    /// Human-readable disclosure shown before an extension is enabled/run.
+    public var permissionDisclosure: String {
+        if permissions.isEmpty {
+            return OmniL10n.loc("未声明权限：该脚本将以你的身份完整运行，请先查看源码再启用。")
+        }
+        return OmniL10n.locf("声明权限：%@（脚本仍以你的身份完整运行，声明仅用于透明披露）", permissions.joined(separator: ", "))
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, version, author, description, entryScript, interpreter, trigger, keywords, sfSymbol, outputMode, argument, homepage
+        case id, name, version, author, description, entryScript, interpreter, trigger, keywords, sfSymbol, outputMode, argument, homepage, permissions
     }
 
     public init(from decoder: Decoder) throws {
@@ -140,6 +154,7 @@ public struct OmniExtensionManifest: Codable, Sendable, Equatable {
         self.outputMode = try c.decodeIfPresent(ExtensionOutputMode.self, forKey: .outputMode) ?? .preview
         self.argument = try c.decodeIfPresent(ExtensionArgumentSpec.self, forKey: .argument)
         self.homepage = try c.decodeIfPresent(String.self, forKey: .homepage)
+        self.permissions = try c.decodeIfPresent([String].self, forKey: .permissions) ?? []
     }
 }
 

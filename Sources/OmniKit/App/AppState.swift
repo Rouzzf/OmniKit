@@ -46,6 +46,7 @@ final class AppState {
     let keepAwake = KeepAwakeService()
     let windowManager = WindowManagerService()
     let screenshotService = ScreenshotService()
+    let regionWatchTranslateService = RegionWatchTranslateService()
     let trafficService = NetworkTrafficService()
     let packetCaptureService = PacketCaptureService()
     let clipboardService: ClipboardMonitorService
@@ -169,6 +170,13 @@ final class AppState {
 
     var autoCloseQuickPanelsOnBlur: Bool {
         didSet { UserDefaults.standard.set(autoCloseQuickPanelsOnBlur, forKey: Keys.autoCloseQuickPanelsOnBlur) }
+    }
+
+    var dragSnapEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(dragSnapEnabled, forKey: Keys.dragSnapEnabled)
+            refreshDragSnapWiring()
+        }
     }
 
     var enabledModules: Set<ModuleID> {
@@ -315,6 +323,7 @@ final class AppState {
         static let showNextMeetingInMenuBar = "omnikit.menuBar.showNextMeeting"
         static let syncDirectoryPath = "omnikit.syncDirectoryPath"
         static let disabledExtensions = "omnikit.disabledExtensions"
+        static let dragSnapEnabled = "omnikit.windowManager.dragSnap"
     }
 
     init(smokeTestMode: Bool = false) {
@@ -457,6 +466,7 @@ final class AppState {
         self.defaultPanelsPinned = defaults.object(forKey: Keys.defaultPanelsPinned) as? Bool ?? false
         self.enableDropShelfShake = defaults.object(forKey: Keys.enableDropShelfShake) as? Bool ?? true
         self.autoCloseQuickPanelsOnBlur = defaults.object(forKey: Keys.autoCloseQuickPanelsOnBlur) as? Bool ?? false
+        self.dragSnapEnabled = defaults.object(forKey: Keys.dragSnapEnabled) as? Bool ?? false
         self.enableMenuBarCollapse = defaults.object(forKey: Keys.enableMenuBarCollapse) as? Bool ?? false
         self.menuBarAutoRehideSeconds = defaults.object(forKey: Keys.menuBarAutoRehideSeconds) as? Int ?? 8
         self.activeRolePreset = defaults.string(forKey: Keys.activeRolePreset).flatMap(RolePresetKind.init(rawValue:))
@@ -515,6 +525,11 @@ final class AppState {
 
     func isEnabled(_ module: ModuleID) -> Bool {
         enabledModules.contains(module)
+    }
+
+    /// Re-applies drag-snap wiring after the user flips its dedicated toggle.
+    func refreshDragSnapWiring() {
+        windowManager.setDragSnapEnabled(isEnabled(.windowManager) && dragSnapEnabled, permissionManager: permissionManager)
     }
 
     func setModule(_ module: ModuleID, enabled: Bool) {
@@ -580,9 +595,15 @@ final class AppState {
         meetingReminderService.setModuleEnabled(isEnabled(.miniCalendar))
 
         windowManager.setAXWarmupEnabled(isEnabled(.windowManager) || isEnabled(.translator))
+        windowManager.setDragSnapEnabled(isEnabled(.windowManager) && dragSnapEnabled, permissionManager: permissionManager)
         translationService.setModuleEnabled(isEnabled(.translator))
         screenshotService.onTranslateText = { [weak self] text, sourceLabel in
             self?.presentTranslation(text: text, sourceLabel: sourceLabel)
+        }
+        screenshotService.translateTextProvider = { [weak self] line in
+            guard let self else { return nil }
+            let result = await self.translationService.translate(line, recordHistory: false)
+            return result.errorMessage == nil ? result.translatedText : nil
         }
         screenshotService.isAIEnabled = { [weak self] in
             self?.isAIReady ?? false
@@ -979,6 +1000,22 @@ final class AppState {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             self.screenshotService.startCapture(mode: mode, permissionManager: self.permissionManager)
+        }
+    }
+
+    func triggerRegionWatchTranslate() {
+        onClosePopover?()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            guard let self else { return }
+            self.regionWatchTranslateService.start(permissionManager: self.permissionManager, translationService: self.translationService)
+        }
+    }
+
+    func triggerScrollingScreenshot() {
+        onClosePopover?()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            guard let self else { return }
+            self.screenshotService.startScrollingCapture(permissionManager: self.permissionManager)
         }
     }
 
@@ -2230,6 +2267,8 @@ final class AppState {
         privacyGuardService.pauseForSleep()
         clipboardService.stopMonitoring()
         meetingReminderService.pauseForSleep()
+        windowManager.setDragSnapEnabled(false, permissionManager: permissionManager)
+        regionWatchTranslateService.stop()
     }
 
     private func resumeBackgroundTelemetryAfterWake() {

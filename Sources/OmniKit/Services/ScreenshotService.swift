@@ -20,7 +20,22 @@ final class ScreenshotService {
     private var pinControllers: [PinWindowController] = []
     private var ocrWindowController: OCRResultWindowController?
     private var isCapturing = false
+    private lazy var scrollingCaptureService: ScrollingCaptureService = {
+        let service = ScrollingCaptureService()
+        service.onFinish = { [weak self] image in
+            self?.copyImageToPasteboard(image)
+            ToastHUDController.shared.show(message: OmniL10n.loc("长截图已完成并复制，可在截图中心保存或贴图"), symbol: "rectangle.expand.vertical", accent: .pink)
+        }
+        return service
+    }()
+
+    func startScrollingCapture(permissionManager: PermissionManager) {
+        scrollingCaptureService.start(permissionManager: permissionManager)
+    }
     var onTranslateText: ((String, String) -> Void)?
+    /// Line-by-line translator used by the in-place screenshot translation overlay. Wired by AppState.
+    var translateTextProvider: ((String) async -> String?)?
+    private var translatedOverlayController: TranslatedImageOverlayController?
     var onOCRTextToAI: ((String, AIQuickActionKind) -> Void)?
     var onImageToAI: ((CGImage) -> Void)?
     var isAIEnabled: (() -> Bool)?
@@ -251,6 +266,20 @@ final class ScreenshotService {
         ToastHUDController.shared.show(message: OmniL10n.loc("正在识别并翻译…"), symbol: "character.book.closed.fill", accent: .indigo)
 
         Task {
+            // Preferred path: per-line OCR with bounding boxes → batched translation → in-place overlay.
+            if let translateTextProvider {
+                let lines = await Self.recognizeTextLines(from: cgImage)
+                let usable = lines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                if !usable.isEmpty {
+                    let capped = Array(usable.prefix(60))
+                    let translated = await Self.batchTranslateLines(capped, provider: translateTextProvider)
+                    translatedOverlayController?.close()
+                    let controller = TranslatedImageOverlayController(image: cgImage, lines: translated)
+                    translatedOverlayController = controller
+                    controller.show()
+                    return
+                }
+            }
             guard let recognized = await Self.recognizeText(from: cgImage), !recognized.isEmpty else {
                 ToastHUDController.shared.show(message: OmniL10n.loc("未识别到可翻译文字"), symbol: "text.magnifyingglass", accent: .secondary)
                 return
@@ -268,6 +297,61 @@ final class ScreenshotService {
                 return
             }
             onOCRTextToAI?(recognized, action)
+        }
+    }
+
+    private static func batchTranslateLines(
+        _ lines: [(text: String, box: CGRect)],
+        provider: @escaping (String) async -> String?
+    ) async -> [(original: String, translation: String, box: CGRect)] {
+        var output: [(original: String, translation: String, box: CGRect)] = []
+        let chunkSize = 20
+        var start = 0
+        while start < lines.count {
+            let end = min(start + chunkSize, lines.count)
+            let chunk = Array(lines[start..<end])
+            let originals = chunk.map(\.text)
+            let joined = originals.joined(separator: "\n")
+            if let block = await provider(joined),
+               let aligned = TranslationEngine.alignBatchLines(originals: originals, translatedBlock: block) {
+                for (item, trans) in zip(chunk, aligned) {
+                    output.append((original: item.text, translation: trans, box: item.box))
+                }
+            } else {
+                // Fall back to smaller sub-chunks / individual lines only when line breaks collapsed.
+                for item in chunk {
+                    let single = await provider(item.text)
+                    let text = (single?.isEmpty == false ? single! : item.text)
+                    output.append((original: item.text, translation: text, box: item.box))
+                }
+            }
+            start = end
+        }
+        return output
+    }
+
+    /// OCR that also returns each line's bounding box (Vision-normalized, bottom-left origin)
+    /// so callers can render translations in place over the source image.
+    nonisolated static func recognizeTextLines(from cgImage: CGImage) async -> [(text: String, box: CGRect)] {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US", "ja-JP", "ko-KR"]
+                request.usesLanguageCorrection = true
+
+                let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+                do {
+                    try handler.perform([request])
+                    let lines: [(text: String, box: CGRect)] = (request.results ?? []).compactMap { observation in
+                        guard let candidate = observation.topCandidates(1).first else { return nil }
+                        return (text: candidate.string, box: observation.boundingBox)
+                    }
+                    continuation.resume(returning: lines)
+                } catch {
+                    continuation.resume(returning: [])
+                }
+            }
         }
     }
 

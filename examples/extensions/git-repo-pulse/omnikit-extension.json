@@ -15,5 +15,6 @@
     "placeholder": "Path to git repository (defaults to HOME)",
     "required": false
   },
-  "homepage": "https://github.com/Rouzzf/OmniKit"
+  "homepage": "https://github.com/Rouzzf/OmniKit",
+  "permissions": ["filesystem", "shell"]
 }

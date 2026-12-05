@@ -414,13 +414,13 @@ struct ShortcutBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Color.primary.opacity(0.88))
             .padding(.horizontal, 6.5)
             .padding(.vertical, 2)
             .background(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(OmniPalette.subtleSurface(colorScheme))
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.13 : 0.09))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
