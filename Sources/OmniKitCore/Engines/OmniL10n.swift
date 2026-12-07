@@ -467,6 +467,8 @@ public enum OmniL10n {
         case .diskLens: en = "Disk Lens"
         case .miniCalendar: en = "Calendar"
         case .aiAssistant: en = "AI Assist"
+        case .scrollingCapture: en = "Long Capture"
+        case .regionWatchTranslate: en = "Live Subtitle"
         }
         return tr(tile.title, en, lang: lang)
     }

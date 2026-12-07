@@ -1,3 +1,4 @@
+import AppKit
 import OmniKitCore
 import SwiftUI
 
@@ -5,6 +6,7 @@ struct ClipboardPickerView: View {
     let appState: AppState
     @Bindable var state: ClipboardPickerState
     let onPaste: (ClipboardItem) -> Void
+    let onPastePlain: (ClipboardItem) -> Void
     let onClose: () -> Void
 
     @FocusState private var searchFocused: Bool
@@ -92,6 +94,9 @@ struct ClipboardPickerView: View {
                                     )
                                     .id(item.id)
                                     .contentShape(Rectangle())
+                                    .onTapGesture(count: 2) {
+                                        onPaste(item)
+                                    }
                                     .onTapGesture {
                                         state.selectedIndex = index
                                     }
@@ -117,10 +122,12 @@ struct ClipboardPickerView: View {
             Divider().opacity(0.6)
 
             HStack {
-                Text(OmniL10n.locf("⌘1~9 秒贴 · ↩ 粘贴 · ⌘P 置顶 · ⌘⌫ 删除 · ⇥ 切类 · 共 %@ 条", "\(filtered.count)"))
+                Text(OmniL10n.locf("⌘1~9 秒贴 · ↩ 粘贴 · ⇧↩ 纯文本 · ⌘P 置顶 · ⌥⌫ 删除 · ⇥ 切类 · 共 %@ 条", "\(filtered.count)"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Spacer()
                 Button(OmniL10n.loc("完整历史")) {
                     onClose()
@@ -186,6 +193,16 @@ struct ClipboardPickerView: View {
                     CachedClipboardImageView(cacheKey: "\(item.id.uuidString)_preview", url: url, contentMode: .fit)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
+                } else if item.kind == .file {
+                    ClipboardFilePathsPreview(paths: item.filePaths, compact: true)
+                } else if item.kind == .richText,
+                          let rtfURL = appState.clipboardService.richTextURL(for: item),
+                          let attr = ClipboardRichTextHelper.attributedString(from: rtfURL) {
+                    ScrollView {
+                        Text(attr)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
                 } else {
                     ScrollView {
                         Text(item.text ?? "")
@@ -220,6 +237,11 @@ struct ClipboardPickerView: View {
                                 appState.openAIAssistant(action: isTrace ? .explainError : .ask, initialInput: txt, autoRun: isTrace)
                             }
                             .keyboardShortcut("i", modifiers: .command)
+                        }
+                    }
+                    if item.text != nil || item.hexColor != nil {
+                        OmniActionButton(title: OmniL10n.loc("纯文本"), role: .secondary, height: 26) {
+                            onPastePlain(item)
                         }
                     }
                     OmniActionButton(title: OmniL10n.loc("粘贴"), systemImage: "doc.on.clipboard", role: .primary, height: 26) {
@@ -347,5 +369,81 @@ private struct CachedClipboardImageView: View {
                 loadedImage = img
             }
         }
+    }
+}
+
+enum ClipboardRichTextHelper {
+    static func attributedString(from url: URL) -> AttributedString? {
+        guard let data = try? Data(contentsOf: url),
+              let nsAttr = try? NSAttributedString(
+                data: data,
+                options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+              ) else {
+            return nil
+        }
+        return try? AttributedString(nsAttr, including: \.appKit)
+    }
+}
+
+struct ClipboardFilePathsPreview: View {
+    let paths: [String]
+    let compact: Bool
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: compact ? 6 : 8) {
+                ForEach(paths, id: \.self) { path in
+                    ClipboardFileRowItem(path: path, compact: compact)
+                }
+            }
+        }
+    }
+}
+
+private struct ClipboardFileRowItem: View {
+    let path: String
+    let compact: Bool
+
+    var body: some View {
+        let exists = FileManager.default.fileExists(atPath: path)
+        let url = URL(fileURLWithPath: path)
+        let attrs = (!compact && exists) ? (try? FileManager.default.attributesOfItem(atPath: path)) : nil
+        let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
+
+        HStack(spacing: compact ? 8 : 10) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+                .resizable()
+                .frame(width: compact ? 22 : 28, height: compact ? 22 : 28)
+            VStack(alignment: .leading, spacing: compact ? 1 : 2) {
+                Text(url.lastPathComponent)
+                    .font(.system(size: compact ? 12 : 13, weight: compact ? .medium : .semibold))
+                    .lineLimit(1)
+                Text(exists ? (compact ? path : "\(path) · \(SystemMetricsFormatter.formatBytes(size))") : OmniL10n.loc("文件已移动或删除"))
+                    .font(.system(size: compact ? 10.5 : 11))
+                    .foregroundStyle(exists ? Color.secondary : Color.orange)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if exists {
+                if compact {
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    } label: {
+                        Image(systemName: "folder")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(OmniL10n.loc("在访达中显示"))
+                } else {
+                    OmniActionButton(title: OmniL10n.loc("访达定位"), systemImage: "folder", role: .secondary, height: 24) {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                }
+            }
+        }
+        .padding(compact ? 6 : 8)
+        .background(RoundedRectangle(cornerRadius: compact ? 6 : 8).fill(Color.primary.opacity(0.05)))
     }
 }

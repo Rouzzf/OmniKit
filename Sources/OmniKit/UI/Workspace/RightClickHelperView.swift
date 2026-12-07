@@ -121,7 +121,7 @@ struct RightClickHelperView: View {
                             showDot: true
                         )
                     }
-                    Text(OmniL10n.locf("自动识别本机已装应用（只展示真实存在的应用），支持自由配置「选中文件在哪里打开」「当前位置打开应用」「当前位置进入终端」；修改后可立即用于 %@ 超级菜单，也可一键同步到访达原生右键。", "\(appState.hotkeyManager.displayLabel(for: .rightClickMenu))"))
+                    Text(OmniL10n.locf("自动识别本机已装应用（只展示真实存在的应用），支持自由配置「选中文件在哪里打开」「当前位置打开应用」「当前位置进入终端」；修改后可立即用于 %@ 超级菜单，也可一键同步到访达原生右键。", "\(appState.hotkeyManager.activeDisplayLabel(for: .rightClickMenu) ?? OmniL10n.loc("右键"))"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
@@ -130,7 +130,10 @@ struct RightClickHelperView: View {
 
                 VStack(alignment: .trailing, spacing: 8) {
                     HStack(spacing: 8) {
-                        OmniActionButton(title: OmniL10n.locf("呼出超级菜单 (%@)", "\(appState.hotkeyManager.displayLabel(for: .rightClickMenu))"), systemImage: "cursorarrow.rays", role: .secondary, height: 28) {
+                        let menuBtnTitle = appState.hotkeyManager.activeDisplayLabel(for: .rightClickMenu).map {
+                            OmniL10n.locf("呼出超级菜单 (%@)", "\($0)")
+                        } ?? OmniL10n.loc("呼出超级菜单")
+                        OmniActionButton(title: menuBtnTitle, systemImage: "cursorarrow.rays", role: .secondary, height: 28) {
                             appState.onTriggerRightClickMenu?()
                         }
                         OmniActionButton(title: OmniL10n.loc("一键同步到访达右键"), systemImage: "arrow.triangle.2.circlepath.circle.fill", role: .primary, height: 28) {

@@ -140,7 +140,7 @@ struct MainWorkspaceView: View {
             subtitle: appState.t("全屏十字准线、W×H 像素尺寸与比例测量", "Full-screen crosshair & W×H pixel ruler"),
             icon: "ruler",
             accent: Color(hex: "#06B6D4"),
-            shortcut: appState.hotkeyManager.displayLabel(for: .screenRuler),
+            shortcut: appState.hotkeyManager.activeDisplayLabel(for: .screenRuler),
             category: .visual,
             enabled: true,
             action: {
@@ -158,7 +158,7 @@ struct MainWorkspaceView: View {
             subtitle: appState.t("模糊检索并秒切任意应用的多开独立窗口", "Fuzzy-search and focus any open app window"),
             icon: "rectangle.stack",
             accent: Color(hex: "#5E5CE6"),
-            shortcut: appState.hotkeyManager.displayLabel(for: .windowSwitcher),
+            shortcut: appState.hotkeyManager.activeDisplayLabel(for: .windowSwitcher),
             category: .productivity,
             enabled: true,
             action: {
@@ -176,7 +176,7 @@ struct MainWorkspaceView: View {
             subtitle: appState.t("实时扫描当前前台软件的全部菜单栏快捷键", "Inspect live menu-bar shortcuts of the active app"),
             icon: "command",
             accent: Color(hex: "#3B82F6"),
-            shortcut: appState.hotkeyManager.displayLabel(for: .shortcutCheatsheet),
+            shortcut: appState.hotkeyManager.activeDisplayLabel(for: .shortcutCheatsheet),
             category: .productivity,
             enabled: true,
             action: {
@@ -194,7 +194,7 @@ struct MainWorkspaceView: View {
             subtitle: appState.t("录屏与投屏演示时在屏幕底部实时浮现按键", "Display live pressed keys while presenting or recording"),
             icon: "keyboard.badge.eye",
             accent: Color(hex: "#06B6D4"),
-            shortcut: appState.hotkeyManager.displayLabel(for: .toggleKeystrokeHUD),
+            shortcut: appState.hotkeyManager.activeDisplayLabel(for: .toggleKeystrokeHUD),
             category: .visual,
             enabled: true,
             action: {
@@ -207,22 +207,22 @@ struct MainWorkspaceView: View {
         return tiles
     }
 
-    private func dynamicShortcutLabel(for moduleID: ModuleID, fallback: String?) -> String {
+    private func dynamicShortcutLabel(for moduleID: ModuleID, fallback: String?) -> String? {
         switch moduleID {
-        case .screenshot: return appState.hotkeyManager.displayLabel(for: .screenshotInteractive)
-        case .clipboard: return appState.hotkeyManager.displayLabel(for: .clipboardPicker)
-        case .colorPicker: return appState.hotkeyManager.displayLabel(for: .colorPicker)
-        case .dropShelf: return appState.hotkeyManager.displayLabel(for: .dropShelf)
-        case .trafficMonitor: return appState.hotkeyManager.displayLabel(for: .trafficMonitor)
-        case .packetCapture: return appState.hotkeyManager.displayLabel(for: .packetCapture)
-        case .translator: return appState.hotkeyManager.displayLabel(for: .translateSelection)
-        case .rightClickHelper: return appState.hotkeyManager.displayLabel(for: .rightClickMenu)
-        case .tunnelManager: return appState.hotkeyManager.displayLabel(for: .tunnelManager)
-        case .scratchpad: return appState.hotkeyManager.displayLabel(for: .scratchpad)
-        case .focusTimer: return appState.hotkeyManager.displayLabel(for: .focusTimer)
-        case .miniCalendar: return appState.hotkeyManager.displayLabel(for: .miniCalendar)
-        case .aiAssistant: return appState.hotkeyManager.displayLabel(for: .aiAssistant)
-        case .screenRecorder: return appState.hotkeyManager.displayLabel(for: .screenRecorder)
+        case .screenshot: return appState.hotkeyManager.activeDisplayLabel(for: .screenshotInteractive)
+        case .clipboard: return appState.hotkeyManager.activeDisplayLabel(for: .clipboardPicker)
+        case .colorPicker: return appState.hotkeyManager.activeDisplayLabel(for: .colorPicker)
+        case .dropShelf: return appState.hotkeyManager.activeDisplayLabel(for: .dropShelf)
+        case .trafficMonitor: return appState.hotkeyManager.activeDisplayLabel(for: .trafficMonitor)
+        case .packetCapture: return appState.hotkeyManager.activeDisplayLabel(for: .packetCapture)
+        case .translator: return appState.hotkeyManager.activeDisplayLabel(for: .translateSelection)
+        case .rightClickHelper: return appState.hotkeyManager.activeDisplayLabel(for: .rightClickMenu)
+        case .tunnelManager: return appState.hotkeyManager.activeDisplayLabel(for: .tunnelManager)
+        case .scratchpad: return appState.hotkeyManager.activeDisplayLabel(for: .scratchpad)
+        case .focusTimer: return appState.hotkeyManager.activeDisplayLabel(for: .focusTimer)
+        case .miniCalendar: return appState.hotkeyManager.activeDisplayLabel(for: .miniCalendar)
+        case .aiAssistant: return appState.hotkeyManager.activeDisplayLabel(for: .aiAssistant)
+        case .screenRecorder: return appState.hotkeyManager.activeDisplayLabel(for: .screenRecorder)
         case .windowManager: return appState.shortcutLabel(for: .leftHalf) ?? fallback ?? OmniL10n.loc("独立窗")
         default: return fallback ?? appState.t("独立窗", "Window")
         }
@@ -455,6 +455,13 @@ struct MainWorkspaceView: View {
                                 }
                             }
                         }
+                    } else if filteredTiles.isEmpty {
+                        OmniEmptyState(
+                            icon: "magnifyingglass",
+                            title: OmniL10n.loc("没有匹配的工具", lang: lang),
+                            subtitle: OmniL10n.loc("换个关键词或切换分类/启用状态筛选试试", lang: lang)
+                        )
+                        .padding(.top, 28)
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 205, maximum: 260), spacing: 12)], spacing: 12) {
                             ForEach(filteredTiles) { tile in

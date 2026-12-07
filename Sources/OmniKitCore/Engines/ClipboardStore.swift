@@ -15,10 +15,13 @@ public final class ClipboardStore {
 
     private let historyFileName = "clipboard_history.json"
     private let imagesFolderName = "ClipboardImages"
+    private let asyncSave: Bool
+    private let ioQueue = DispatchQueue(label: "com.omnikit.clipboard.io", qos: .utility)
 
-    public init(maxItems: Int = 200, storageDirectory: URL? = nil) {
+    public init(maxItems: Int = 200, storageDirectory: URL? = nil, asyncSave: Bool = false) {
         self.maxItems = max(10, maxItems)
         self.storageDirectory = storageDirectory
+        self.asyncSave = asyncSave
         load()
     }
 
@@ -72,7 +75,9 @@ public final class ClipboardStore {
         guard !text.isEmpty else { return nil }
         let detected = Self.detectTextKindAndColor(from: text)
 
-        if let existingIndex = items.firstIndex(where: { $0.kind != .image && $0.text == text }) {
+        if let existingIndex = items.firstIndex(where: {
+            ($0.kind == .text || $0.kind == .url || $0.kind == .color) && $0.text == text
+        }) {
             let existing = items.remove(at: existingIndex)
             let updated = ClipboardItem(
                 id: existing.id,
@@ -268,7 +273,7 @@ public final class ClipboardStore {
             if pinnedOnly && !item.isPinned { return false }
             if let kind, item.kind != kind { return false }
             if trimmed.isEmpty { return true }
-            let haystack = [item.text, item.hexColor, item.sourceApp, item.imageFileName]
+            let haystack = [item.text, item.hexColor, item.sourceApp]
                 .compactMap { $0?.lowercased() }
                 .joined(separator: " ")
             return haystack.contains(trimmed)
@@ -325,12 +330,20 @@ public final class ClipboardStore {
 
     private func save() {
         guard let dir = storageDirectory, let url = historyFileURL() else { return }
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted]
-        encoder.dateEncodingStrategy = .iso8601
-        if let data = try? encoder.encode(items) {
-            try? data.write(to: url, options: .atomic)
+        let snapshot = items
+        let writeBlock: @Sendable () -> Void = {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted]
+            encoder.dateEncodingStrategy = .iso8601
+            if let data = try? encoder.encode(snapshot) {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
+        if asyncSave {
+            ioQueue.async(execute: writeBlock)
+        } else {
+            writeBlock()
         }
     }
 }

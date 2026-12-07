@@ -37,6 +37,7 @@ final class ScreenshotOverlayWindow {
     private let onPin: (CGImage, NSRect) -> Void
     private let onOCR: (CGImage) -> Void
     private let onTranslate: (CGImage) -> Void
+    private let onScrollCapture: ((CGRect, NSScreen) -> Void)?
     private let onVisionAI: ((CGImage) -> Void)?
     private let onOCRAI: ((CGImage, AIQuickActionKind) -> Void)?
     private let onCopyColorHex: (String) -> Void
@@ -56,6 +57,7 @@ final class ScreenshotOverlayWindow {
         onPin: @escaping (CGImage, NSRect) -> Void,
         onOCR: @escaping (CGImage) -> Void,
         onTranslate: @escaping (CGImage) -> Void,
+        onScrollCapture: ((CGRect, NSScreen) -> Void)? = nil,
         onVisionAI: ((CGImage) -> Void)? = nil,
         onOCRAI: ((CGImage, AIQuickActionKind) -> Void)? = nil,
         onCopyColorHex: @escaping (String) -> Void,
@@ -71,6 +73,7 @@ final class ScreenshotOverlayWindow {
         self.onPin = onPin
         self.onOCR = onOCR
         self.onTranslate = onTranslate
+        self.onScrollCapture = onScrollCapture
         self.onVisionAI = onVisionAI
         self.onOCRAI = onOCRAI
         self.onCopyColorHex = onCopyColorHex
@@ -118,6 +121,13 @@ final class ScreenshotOverlayWindow {
             onTranslate: { [weak self] img in
                 self?.closeOverlay()
                 self?.onTranslate(img)
+            },
+            onScrollCapture: onScrollCapture.map { cb in
+                { [weak self] regionPoints in
+                    guard let self else { return }
+                    self.closeOverlay()
+                    cb(regionPoints, self.screen)
+                }
             },
             onVisionAI: onVisionAI.map { cb in
                 { [weak self] img in
@@ -182,6 +192,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     private let onPin: (CGImage, NSRect) -> Void
     private let onOCR: (CGImage) -> Void
     private let onTranslate: (CGImage) -> Void
+    private let onScrollCapture: ((CGRect) -> Void)?
     private let onVisionAI: ((CGImage) -> Void)?
     private let onOCRAI: ((CGImage, AIQuickActionKind) -> Void)?
     private let onCopyColorHex: (String) -> Void
@@ -233,6 +244,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         onPin: @escaping (CGImage, NSRect) -> Void,
         onOCR: @escaping (CGImage) -> Void,
         onTranslate: @escaping (CGImage) -> Void,
+        onScrollCapture: ((CGRect) -> Void)?,
         onVisionAI: ((CGImage) -> Void)?,
         onOCRAI: ((CGImage, AIQuickActionKind) -> Void)?,
         onCopyColorHex: @escaping (String) -> Void,
@@ -249,6 +261,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         self.onPin = onPin
         self.onOCR = onOCR
         self.onTranslate = onTranslate
+        self.onScrollCapture = onScrollCapture
         self.onVisionAI = onVisionAI
         self.onOCRAI = onOCRAI
         self.onCopyColorHex = onCopyColorHex
@@ -351,6 +364,10 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         toolbarState.onTranslate = { [weak self] in
             self?.commitInlineTextIfNeeded()
             self?.commitTranslate()
+        }
+        toolbarState.onScrollCapture = { [weak self] in
+            self?.commitInlineTextIfNeeded()
+            self?.commitScrollCapture()
         }
         toolbarState.onVisionAI = { [weak self] in
             self?.commitInlineTextIfNeeded()
@@ -845,6 +862,9 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             return
         }
         let cmd = event.modifierFlags.contains(.command)
+        let opt = event.modifierFlags.contains(.option)
+        let ctrl = event.modifierFlags.contains(.control)
+        let plainKey = !cmd && !opt && !ctrl
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
         if cmd && chars == "z" {
             undoAnnotation()
@@ -852,7 +872,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             commitSave()
         } else if cmd && chars == "c" && normalizedSelection != nil {
             commitCopy()
-        } else if chars == "r" {
+        } else if plainKey && chars == "r" {
             annotations.removeAll()
             toolbarState.canUndo = false
             activeTool = .none
@@ -860,15 +880,17 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             selectionRect = nil
             toolbarHost?.isHidden = true
             needsDisplay = true
-        } else if chars == "p" {
+        } else if plainKey && chars == "p" {
             commitPin()
-        } else if chars == "o" {
+        } else if plainKey && chars == "o" {
             commitOCR()
-        } else if chars == "t" {
+        } else if plainKey && chars == "t" {
             commitTranslate()
-        } else if chars == "a" && isAIReady && normalizedSelection != nil {
+        } else if plainKey && chars == "l" && normalizedSelection != nil {
+            commitScrollCapture()
+        } else if plainKey && chars == "a" && isAIReady && normalizedSelection != nil {
             commitVisionAI()
-        } else if chars == "c" && selectionRect == nil, let pt = cursorPoint {
+        } else if plainKey && chars == "c" && selectionRect == nil, let pt = cursorPoint {
             let info = sampledPixelHex(at: pt)
             onCopyColorHex(info.hex)
         }
@@ -1190,6 +1212,17 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         onTranslate(img)
     }
 
+    private func commitScrollCapture() {
+        guard let sel = normalizedSelection else { return }
+        let regionPoints = CGRect(
+            x: sel.minX,
+            y: screenFrame.height - sel.maxY,
+            width: sel.width,
+            height: sel.height
+        )
+        onScrollCapture?(regionPoints)
+    }
+
     private func commitVisionAI() {
         guard let img = renderFinalCroppedImage(), let onVisionAI else { return }
         onVisionAI(img)
@@ -1219,6 +1252,7 @@ private final class ScreenshotToolbarState {
     var onPin: (() -> Void)?
     var onOCR: (() -> Void)?
     var onTranslate: (() -> Void)?
+    var onScrollCapture: (() -> Void)?
     var onVisionAI: (() -> Void)?
     var onOCRAI: ((AIQuickActionKind) -> Void)?
     var onCancel: (() -> Void)?
@@ -1290,6 +1324,8 @@ private struct ScreenshotToolbarView: View {
             actionButton(OmniL10n.loc("贴图"), icon: "pin.fill", tint: .orange) { state.onPin?() }
             actionButton("OCR", icon: "text.viewfinder", tint: .blue) { state.onOCR?() }
             actionButton(OmniL10n.loc("翻译"), icon: "character.book.closed.fill", tint: .indigo) { state.onTranslate?() }
+            actionButton(OmniL10n.loc("长截图"), icon: "rectangle.expand.vertical", tint: .pink) { state.onScrollCapture?() }
+                .help(OmniL10n.loc("滚动长截图 (L)"))
             if state.isAIReady {
                 Menu {
                     Button {

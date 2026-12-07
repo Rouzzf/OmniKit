@@ -16,10 +16,21 @@ final class ToastHUDController {
         generation &+= 1
         let showGen = generation
 
-        let hosting = NSHostingView(rootView: ToastHUDView(message: message, symbol: symbol, accent: accent))
+        let hosting = NSHostingView(rootView: ToastHUDView(message: message, symbol: symbol, accent: accent, multiLine: false))
         hosting.layoutSubtreeIfNeeded()
-        let size = hosting.fittingSize
-        let width = max(180, min(420, size.width + 8))
+        let singleSize = hosting.fittingSize
+        let isMultiLine = singleSize.width + 12 > 460
+        let activeHosting: NSHostingView<ToastHUDView>
+        if isMultiLine {
+            let wrapped = NSHostingView(rootView: ToastHUDView(message: message, symbol: symbol, accent: accent, multiLine: true))
+            wrapped.frame = NSRect(x: 0, y: 0, width: 460, height: 100)
+            wrapped.layoutSubtreeIfNeeded()
+            activeHosting = wrapped
+        } else {
+            activeHosting = hosting
+        }
+        let size = activeHosting.fittingSize
+        let width = max(180, min(460, size.width + 12))
         let height = max(40, size.height)
 
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
@@ -33,7 +44,7 @@ final class ToastHUDController {
         let p: NSPanel
         if let existing = panel {
             p = existing
-            p.contentView = hosting
+            p.contentView = activeHosting
             p.setFrame(frame, display: true)
         } else {
             p = NSPanel(
@@ -49,9 +60,10 @@ final class ToastHUDController {
             p.hasShadow = true
             p.ignoresMouseEvents = true
             p.collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle]
-            p.contentView = hosting
+            p.contentView = activeHosting
             panel = p
         }
+        p.appearance = NSApp?.appearance
 
         p.alphaValue = 0
         p.orderFrontRegardless()
@@ -60,8 +72,9 @@ final class ToastHUDController {
             p.animator().alphaValue = 1
         }
 
+        let displaySeconds: Double = (accent == .red || accent == .orange) ? 3.4 : 2.0
         dismissTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.8))
+            try? await Task.sleep(for: .seconds(displaySeconds))
             guard !Task.isCancelled, let self, self.generation == showGen else { return }
             self.hide(expectedGeneration: showGen)
         }
@@ -93,6 +106,7 @@ private struct ToastHUDView: View {
     let message: String
     let symbol: String
     let accent: Color
+    let multiLine: Bool
 
     var body: some View {
         HStack(spacing: 8) {
@@ -102,17 +116,28 @@ private struct ToastHUDView: View {
             Text(message)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.primary)
-                .lineLimit(1)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        .frame(maxWidth: 448)
         .background {
-            Capsule()
-                .fill(.regularMaterial)
-                .overlay(
-                    Capsule()
-                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
-                )
+            if multiLine {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(.regularMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+                    )
+            } else {
+                Capsule()
+                    .fill(.regularMaterial)
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+                    )
+            }
         }
     }
 }

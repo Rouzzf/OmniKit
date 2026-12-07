@@ -30,6 +30,7 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
     private let state = ClipboardPickerState()
     private var panel: NSPanel?
     private var keyMonitor: Any?
+    private var previousExternalApp: NSRunningApplication?
 
     init(appState: AppState) {
         self.appState = appState
@@ -45,6 +46,15 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.bundleIdentifier != Bundle.main.bundleIdentifier {
+            previousExternalApp = front
+        } else if let ext = appState.windowManager.lastExternalApplication, !ext.isTerminated {
+            previousExternalApp = ext
+        } else {
+            previousExternalApp = nil
+        }
+
         state.query = ""
         state.selectedIndex = 0
         state.focusToken &+= 1
@@ -61,13 +71,20 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
         installKeyMonitor()
     }
 
-    func hide() {
+    func hide(restoreFocus: Bool = true) {
         removeKeyMonitor()
         panel?.orderOut(nil)
+        if restoreFocus,
+           NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier,
+           let prev = previousExternalApp,
+           !prev.isTerminated {
+            prev.activate(options: [])
+        }
+        previousExternalApp = nil
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        hide()
+        hide(restoreFocus: false)
     }
 
     private func filteredItems() -> [ClipboardItem] {
@@ -97,12 +114,20 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
             state: state,
             onPaste: { [weak self] item in
                 guard let self else { return }
-                let targetApp = self.appState.windowManager.lastExternalApplication
-                self.hide()
+                let targetApp = self.previousExternalApp ?? self.appState.windowManager.lastExternalApplication
+                self.hide(restoreFocus: false)
                 self.appState.clipboardService.copyToPasteboard(item, autoPaste: true, targetApp: targetApp)
             },
+            onPastePlain: { [weak self] item in
+                guard let self else { return }
+                let targetApp = self.previousExternalApp ?? self.appState.windowManager.lastExternalApplication
+                self.hide(restoreFocus: false)
+                if let plain = item.text ?? item.hexColor {
+                    self.appState.clipboardService.copyAndAutoPastePlainText(plain, targetApp: targetApp)
+                }
+            },
             onClose: { [weak self] in
-                self?.hide()
+                self?.hide(restoreFocus: false)
             }
         )
 
@@ -141,8 +166,8 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
                     let targetIdx = digit - 1
                     if targetIdx < list.count {
                         let chosen = list[targetIdx]
-                        let targetApp = self.appState.windowManager.lastExternalApplication
-                        self.hide()
+                        let targetApp = self.previousExternalApp ?? self.appState.windowManager.lastExternalApplication
+                        self.hide(restoreFocus: false)
                         self.appState.clipboardService.copyToPasteboard(chosen, autoPaste: true, targetApp: targetApp)
                         return nil
                     }
@@ -154,6 +179,9 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
                         self.appState.clipboardService.togglePin(id: chosen.id)
                         return nil
                     case "c":
+                        if let tv = panel.firstResponder as? NSTextView, tv.selectedRange().length > 0 {
+                            return event
+                        }
                         self.appState.clipboardService.copyToPasteboard(chosen, autoPaste: false)
                         return nil
                     case "i":
@@ -164,11 +192,13 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
                     default:
                         break
                     }
-                    if event.keyCode == 51 { // Cmd + Backspace
-                        self.appState.clipboardService.delete(id: chosen.id)
-                        return nil
-                    }
                 }
+            }
+
+            if event.modifierFlags.contains(.option), event.keyCode == 51, self.state.selectedIndex < list.count {
+                let chosen = list[self.state.selectedIndex]
+                self.appState.clipboardService.delete(id: chosen.id)
+                return nil
             }
 
             switch event.keyCode {

@@ -89,6 +89,7 @@ struct MenuBarPopoverView: View {
 
     private var hasActiveLiveStatus: Bool {
         appState.screenRecorderService.isRecording
+            || appState.regionWatchTranslateService.isActive
             || appState.packetCaptureService.isRunning
             || appState.tunnelService.activeTunnelCount > 0
             || (appState.isEnabled(.privacyGuard) && (appState.privacyGuardService.isMicActive || appState.privacyGuardService.isCameraActive))
@@ -110,6 +111,14 @@ struct MenuBarPopoverView: View {
                     .frame(height: 22)
                     .background(Capsule().fill(Color.red.opacity(0.20)))
                     .foregroundStyle(.red)
+                }
+                .buttonStyle(.plain)
+            }
+            if appState.regionWatchTranslateService.isActive {
+                Button {
+                    appState.regionWatchTranslateService.stop()
+                } label: {
+                    OmniBadge(text: OmniL10n.loc("停止区域翻译"), color: .green, showDot: true)
                 }
                 .buttonStyle(.plain)
             }
@@ -195,7 +204,7 @@ struct MenuBarPopoverView: View {
                 }
                 .buttonStyle(.plain)
                 .help(appState.isAIReady
-                    ? "\(OmniL10n.loc("打开 AI 工作台")) (\(appState.hotkeyManager.displayLabel(for: .aiAssistant)))"
+                    ? (appState.hotkeyManager.activeDisplayLabel(for: .aiAssistant).map { "\(OmniL10n.loc("打开 AI 工作台")) (\($0))" } ?? OmniL10n.loc("打开 AI 工作台"))
                     : OmniL10n.loc("点击 30 秒配置 AI 智能助手"))
             }
 
@@ -240,7 +249,7 @@ struct MenuBarPopoverView: View {
             .help(OmniL10n.loc("设置 (⌘,)"))
 
             Button {
-                NSApp.terminate(nil)
+                confirmQuitIfNeeded()
             } label: {
                 Image(systemName: "power")
                     .font(.system(size: 11.5, weight: .medium))
@@ -250,6 +259,27 @@ struct MenuBarPopoverView: View {
             }
             .buttonStyle(.plain)
             .help(OmniL10n.loc("退出 OmniKit (⌘Q)"))
+        }
+    }
+
+    private func confirmQuitIfNeeded() {
+        let hasLiveTask = appState.screenRecorderService.isRecording
+            || appState.packetCaptureService.isRunning
+            || appState.tunnelService.activeTunnelCount > 0
+            || appState.lanShareService.isRunning
+            || appState.regionWatchTranslateService.isActive
+        guard hasLiveTask else {
+            NSApp.terminate(nil)
+            return
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = OmniL10n.loc("当前有进行中的录屏、抓包、穿透或快传任务，确定退出 OmniKit？")
+        alert.addButton(withTitle: OmniL10n.loc("退出"))
+        alert.addButton(withTitle: OmniL10n.loc("取消"))
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSApp.terminate(nil)
         }
     }
 
@@ -266,7 +296,9 @@ struct MenuBarPopoverView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer()
-                ShortcutBadge(text: appState.hotkeyManager.displayLabel(for: .commandPalette))
+                if let shortcut = appState.hotkeyManager.activeDisplayLabel(for: .commandPalette) {
+                    ShortcutBadge(text: shortcut)
+                }
             }
             .padding(.horizontal, 10)
             .frame(height: 32)

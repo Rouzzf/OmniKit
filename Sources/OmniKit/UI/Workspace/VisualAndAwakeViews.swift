@@ -36,11 +36,13 @@ struct ScreenshotHubView: View {
                                     .font(.system(size: 24))
                                     .foregroundStyle(.pink)
                                 Spacer()
-                                ShortcutBadge(text: appState.hotkeyManager.displayLabel(for: .screenshotInteractive))
+                                if let shortcut = appState.hotkeyManager.activeDisplayLabel(for: .screenshotInteractive) {
+                                    ShortcutBadge(text: shortcut)
+                                }
                             }
                             Text(appState.t("区域截图与标注", "Area Capture & Annotate"))
                                 .font(.headline)
-                            Text(appState.t("框选屏幕区域后，支持 8 种标注工具与粗细调节、直接复制 (↩)、保存为 PNG (⌘S)、桌面贴图置顶 (P) 或触发 OCR (O)。", "Capture a region with 8 annotation tools, Copy (↩), Save PNG (⌘S), Pin (P), or OCR (O)."))
+                            Text(appState.t("框选屏幕区域后，支持 8 种标注工具与粗细调节、直接复制 (↩)、保存为 PNG (⌘S)、桌面贴图置顶 (P)、长截图 (L) 或触发 OCR (O)。", "Capture a region with 8 annotation tools, Copy (↩), Save PNG (⌘S), Pin (P), Long Capture (L), or OCR (O)."))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 8) {
@@ -70,7 +72,9 @@ struct ScreenshotHubView: View {
                                     .font(.system(size: 24))
                                     .foregroundStyle(.blue)
                                 Spacer()
-                                ShortcutBadge(text: appState.hotkeyManager.displayLabel(for: .screenshotOCR))
+                                if let shortcut = appState.hotkeyManager.activeDisplayLabel(for: .screenshotOCR) {
+                                    ShortcutBadge(text: shortcut)
+                                }
                             }
                             Text(appState.t("极速 OCR 识字", "Instant OCR"))
                                 .font(.headline)
@@ -121,22 +125,6 @@ struct ColorPickerView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if !appState.permissionManager.hasScreenRecording {
-                    OmniCard(padding: 12, highlightBorder: .orange.opacity(0.45)) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "eyedropper.halffull")
-                                .font(.title3)
-                                .foregroundStyle(.orange)
-                            Text(OmniL10n.loc("屏幕取色放大镜需要「屏幕录制」权限以读取桌面像素"))
-                                .font(.system(size: 12.5, weight: .medium))
-                            Spacer()
-                            OmniActionButton(title: OmniL10n.loc("前往授权"), systemImage: "shield", role: .primary, height: 26) {
-                                appState.permissionManager.request(.screenRecording)
-                            }
-                        }
-                    }
-                }
-
                 HStack {
                     OmniSegmentedControl(
                         options: ColorCopyFormat.allCases.map { ($0, $0.rawValue) },
@@ -144,7 +132,10 @@ struct ColorPickerView: View {
                     )
                     Spacer()
 
-                    OmniActionButton(title: OmniL10n.locf("取色 (%@)", "\(appState.hotkeyManager.displayLabel(for: .colorPicker))"), systemImage: "eyedropper.halffull", role: .primary, tint: .purple) {
+                    let colorBtnTitle = appState.hotkeyManager.activeDisplayLabel(for: .colorPicker).map {
+                        OmniL10n.locf("取色 (%@)", "\($0)")
+                    } ?? OmniL10n.loc("取色")
+                    OmniActionButton(title: colorBtnTitle, systemImage: "eyedropper.halffull", role: .primary, tint: .purple) {
                         appState.triggerColorPicker()
                     }
                 }
@@ -157,9 +148,15 @@ struct ColorPickerView: View {
                                 .foregroundStyle(.secondary)
                             Text(OmniL10n.loc("还没有取色记录"))
                                 .font(.headline)
-                            Text(OmniL10n.locf("点击右上角按钮或按下 %@ 从屏幕任意位置拾取颜色", "\(appState.hotkeyManager.displayLabel(for: .colorPicker))"))
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(.secondary)
+                            if let shortcut = appState.hotkeyManager.activeDisplayLabel(for: .colorPicker) {
+                                Text(OmniL10n.locf("点击右上角按钮或按下 %@ 从屏幕任意位置拾取颜色", "\(shortcut)"))
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text(OmniL10n.loc("点击右上角按钮从屏幕任意位置拾取颜色"))
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 28)

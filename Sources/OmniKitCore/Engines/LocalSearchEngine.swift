@@ -164,7 +164,7 @@ public enum LocalSearchEngine {
 
             let stem = url.deletingPathExtension().lastPathComponent
             let localized = fm.displayName(atPath: canonical)
-                .replacingOccurrences(of: ".app", with: "", options: [.caseInsensitive, .anchored])
+                .replacingOccurrences(of: ".app", with: "", options: [.caseInsensitive, .anchored, .backwards])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
             let infoURL = url.appendingPathComponent("Contents/Info.plist")

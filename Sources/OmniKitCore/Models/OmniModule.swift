@@ -451,6 +451,8 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
     case diskLens
     case miniCalendar
     case aiAssistant
+    case scrollingCapture
+    case regionWatchTranslate
 
     public var id: String { rawValue }
 
@@ -494,6 +496,8 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
         case .diskLens: return "磁盘透视"
         case .miniCalendar: return "极简日历"
         case .aiAssistant: return "AI 助手"
+        case .scrollingCapture: return "长截图"
+        case .regionWatchTranslate: return "区域字幕"
         }
     }
 
@@ -532,6 +536,8 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
         case .diskLens: return "chart.pie.fill"
         case .miniCalendar: return "calendar"
         case .aiAssistant: return "sparkles"
+        case .scrollingCapture: return "rectangle.expand.vertical"
+        case .regionWatchTranslate: return "captions.bubble"
         }
     }
 
@@ -569,13 +575,15 @@ public enum PopoverTileID: String, CaseIterable, Codable, Sendable, Identifiable
         case .diskLens: return "#F59E0B"
         case .miniCalendar: return "#F43F5E"
         case .aiAssistant: return "#A855F7"
+        case .scrollingCapture: return "#EC4899"
+        case .regionWatchTranslate: return "#6366F1"
         }
     }
 
     public var requiredModule: ModuleID {
         switch self {
-        case .screenshot, .screenshotOCR: return .screenshot
-        case .screenshotTranslate, .translateSelection: return .translator
+        case .screenshot, .screenshotOCR, .scrollingCapture: return .screenshot
+        case .screenshotTranslate, .translateSelection, .regionWatchTranslate: return .translator
         case .tunnelManager: return .tunnelManager
         case .rightClickMenu: return .rightClickHelper
         case .colorPicker: return .colorPicker

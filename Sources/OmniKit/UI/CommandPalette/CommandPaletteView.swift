@@ -148,18 +148,19 @@ struct CommandPaletteView: View {
                     title: state.query.isEmpty ? OmniL10n.loc("暂无可显示项") : OmniL10n.locf("没有匹配「%@」的结果", "\(state.query)"),
                     subtitle: OmniL10n.loc("可输入应用名（如 Chrome / Sublime）、文件名、~/Downloads 路径、工具拼音或 :3000")
                 )
-            } else if hasPreview, let selected {
+            } else {
                 HStack(spacing: 0) {
                     resultsScrollList(results: results)
-                        .frame(width: 295)
+                        .frame(width: hasPreview ? 310 : nil)
+                        .frame(maxWidth: hasPreview ? 310 : .infinity, maxHeight: .infinity)
 
-                    Divider().opacity(0.55)
+                    if hasPreview, let selected {
+                        Divider().opacity(0.55)
 
-                    inlinePreviewPane(for: selected)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        inlinePreviewPane(for: selected)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
-            } else {
-                resultsScrollList(results: results)
             }
 
             Divider().opacity(0.55)
@@ -186,11 +187,12 @@ struct CommandPaletteView: View {
     }
 
     private func resultsScrollList(results: [CommandAction]) -> some View {
-        ScrollViewReader { proxy in
+        let highlightTerm = LocalSearchEngine.parseQuery(state.query.trimmingCharacters(in: .whitespacesAndNewlines)).effectiveTerm
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2.5) {
                     ForEach(Array(results.enumerated()), id: \.element.id) { index, action in
-                        CommandRow(action: action, index: index, isSelected: index == state.selectedIndex, query: state.query)
+                        CommandRow(action: action, index: index, isSelected: index == state.selectedIndex, query: highlightTerm)
                             .id(action.id)
                             .contentShape(Rectangle())
                             .onTapGesture(count: 2) {
@@ -465,6 +467,8 @@ private struct CommandRow: View {
     let isSelected: Bool
     let query: String
 
+    @State private var isHovered = false
+
     /// Title with the matched query characters visually highlighted (substring first, subsequence fallback).
     private var highlightedTitle: AttributedString {
         var attributed = AttributedString(action.title)
@@ -500,6 +504,9 @@ private struct CommandRow: View {
             let end = attributed.index(start, offsetByCharacters: 1)
             attributed[start..<end].foregroundColor = .accentColor
             attributed[start..<end].font = .system(size: 13, weight: .bold)
+            if isSelected {
+                attributed[start..<end].underlineStyle = .single
+            }
         }
         return attributed
     }
@@ -552,19 +559,22 @@ private struct CommandRow: View {
                         .padding(.vertical, 2)
                         .background(Capsule().fill(Color.accentColor))
                 }
-            } else if let shortcut = action.shortcutLabel {
-                ShortcutBadge(text: shortcut)
-            } else if index < 9 {
-                Text("⌘\(index + 1)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+            } else {
+                if let shortcut = action.shortcutLabel {
+                    ShortcutBadge(text: shortcut)
+                }
+                if index < 9 {
+                    Text("⌘\(index + 1)")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                }
             }
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.32) : Color.clear)
+                .fill(isSelected ? Color.accentColor.opacity(0.22) : (isHovered ? Color.primary.opacity(0.06) : Color.clear))
         )
         .overlay(alignment: .leading) {
             if isSelected {
@@ -575,5 +585,6 @@ private struct CommandRow: View {
                     .offset(x: -1)
             }
         }
+        .onHover { isHovered = $0 }
     }
 }

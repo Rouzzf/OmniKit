@@ -50,6 +50,7 @@ final class LANShareService {
     @ObservationIgnored private var sessionToken = UUID().uuidString
     @ObservationIgnored private var failedPINAttempts = 0
     @ObservationIgnored private var pinLockoutUntil: Date?
+    @ObservationIgnored private var fileIDMap: [URL: String] = [:]
     private let queue = DispatchQueue(label: "com.omnikit.lanshare", qos: .userInitiated)
 
     var downloadDirectory: URL {
@@ -64,14 +65,38 @@ final class LANShareService {
         "http://\(localIPAddress):\(port)/"
     }
 
+    private func stableFileID(for url: URL) -> String {
+        if let existing = fileIDMap[url] { return existing }
+        let assigned = UUID().uuidString.lowercased()
+        fileIDMap[url] = assigned
+        return assigned
+    }
+
     func addSharedFiles(_ urls: [URL]) {
-        for url in urls where !sharedFiles.contains(url) {
-            sharedFiles.append(url)
+        var skippedDirectory = false
+        for url in urls {
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                skippedDirectory = true
+                continue
+            }
+            if !sharedFiles.contains(url) {
+                _ = stableFileID(for: url)
+                sharedFiles.append(url)
+            }
+        }
+        if skippedDirectory {
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("暂不支持直接分享文件夹，请压缩为 ZIP 后再拖入"),
+                symbol: "folder.badge.minus",
+                accent: .orange
+            )
         }
     }
 
     func removeSharedFile(_ url: URL) {
         sharedFiles.removeAll { $0 == url }
+        fileIDMap.removeValue(forKey: url)
     }
 
     func regeneratePIN() {
@@ -299,7 +324,7 @@ final class LANShareService {
         // Portal and download links never carry the PIN; the session cookie
         // issued via POST /auth authenticates subsequent requests.
         let pinParam = ""
-        let filesSnapshot = sharedFiles
+        let filesSnapshot: [(id: String, url: URL)] = sharedFiles.map { (stableFileID(for: $0), $0) }
         let textSnapshot = sharedText
         let uploadAllowed = allowUpload
         let dlDir = downloadDirectory
@@ -322,10 +347,10 @@ final class LANShareService {
 
         if req.method == "GET" && req.path.hasPrefix("/download/") {
             let idStr = String(req.path.dropFirst("/download/".count))
-            guard let idx = Int(idStr), filesSnapshot.indices.contains(idx) else {
+            guard let match = filesSnapshot.first(where: { $0.id == idStr }) else {
                 return LANShareEngine.buildHTTPResponse(status: 404, statusText: "Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
             }
-            let fileURL = filesSnapshot[idx]
+            let fileURL = match.url
             let fileData = await Task.detached(priority: .userInitiated) {
                 try? Data(contentsOf: fileURL)
             }.value
@@ -423,11 +448,11 @@ final class LANShareService {
         return LANShareEngine.buildHTTPResponse(status: 404, statusText: "Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
     }
 
-    private nonisolated static func fileEntrySummaries(_ files: [URL]) -> [(id: String, name: String, sizeLabel: String)] {
-        files.enumerated().map { idx, url in
-            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+    private nonisolated static func fileEntrySummaries(_ files: [(id: String, url: URL)]) -> [(id: String, name: String, sizeLabel: String)] {
+        files.map { entry in
+            let attrs = try? FileManager.default.attributesOfItem(atPath: entry.url.path)
             let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
-            return (id: "\(idx)", name: url.lastPathComponent, sizeLabel: SystemMetricsFormatter.formatBytes(size))
+            return (id: entry.id, name: entry.url.lastPathComponent, sizeLabel: SystemMetricsFormatter.formatBytes(size))
         }
     }
 

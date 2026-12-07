@@ -245,7 +245,11 @@ struct SystemMonitorView: View {
                     selection: tabBinding
                 )
 
-                OmniBadge(text: appState.t("实时遥测 · 1.5s 采样", "Live Telemetry · 1.5s"), color: .blue, showDot: true)
+                if appState.systemMonitorTab == 1 && isListPaused {
+                    OmniBadge(text: OmniL10n.loc("进程列表已暂停"), color: .orange, showDot: true)
+                } else {
+                    OmniBadge(text: appState.t("实时遥测 · 1.5s 采样", "Live Telemetry · 1.5s"), color: .blue, showDot: true)
+                }
 
                 Spacer()
 
@@ -312,12 +316,14 @@ struct SystemMonitorView: View {
             Button(OmniL10n.loc("结束进程"), role: .destructive) {
                 if let target = pendingKill {
                     pendingKill = nil
+                    frozenRows.removeAll { $0.id == target.pid }
                     appState.killAnyProcess(pid: target.pid, name: target.name, force: false)
                 }
             }
             Button(OmniL10n.loc("强制结束 (SIGKILL)"), role: .destructive) {
                 if let target = pendingKill {
                     pendingKill = nil
+                    frozenRows.removeAll { $0.id == target.pid }
                     appState.killAnyProcess(pid: target.pid, name: target.name, force: true)
                 }
             }
@@ -514,44 +520,51 @@ struct SystemMonitorView: View {
                     }
                 }
 
-                // Battery Deep Telemetry Strip (if laptop)
-                if appState.metrics.hasBattery {
+                // Battery & Thermal Telemetry Strip (all Macs show CPU/GPU temperature when available)
+                if appState.metrics.hasBattery || appState.metrics.cpuTemperatureC != nil || appState.metrics.gpuTemperatureC != nil {
                     OmniCard(padding: 12) {
-                        HStack(spacing: 20) {
-                            Label(OmniL10n.loc("电池健康详情"), systemImage: "battery.100.bolt")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(.green)
-                            if let cycles = appState.metrics.batteryCycleCount {
-                                Text(OmniL10n.locf("循环次数：%@", "\(cycles)"))
-                                    .font(.system(size: 12))
-                                    .monospacedDigit()
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 18) {
+                                if appState.metrics.hasBattery {
+                                    Label(OmniL10n.loc("电池健康详情"), systemImage: "battery.100.bolt")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundStyle(.green)
+                                    if let cycles = appState.metrics.batteryCycleCount {
+                                        Text(OmniL10n.locf("循环次数：%@", "\(cycles)"))
+                                            .font(.system(size: 12))
+                                            .monospacedDigit()
+                                    }
+                                    if let health = appState.metrics.batteryHealthPercent {
+                                        Text(String(format: OmniL10n.loc("最大容量健康度：%.1f%%"), health))
+                                            .font(.system(size: 12))
+                                            .monospacedDigit()
+                                    }
+                                    if let temp = appState.metrics.batteryTemperatureC {
+                                        Text(String(format: OmniL10n.loc("电池温度：%.1f°C"), temp))
+                                            .font(.system(size: 12))
+                                            .monospacedDigit()
+                                    }
+                                    if let watts = appState.metrics.batteryPowerWatts {
+                                        Text(String(format: OmniL10n.loc("实时功率：%.1f W"), watts))
+                                            .font(.system(size: 12))
+                                            .monospacedDigit()
+                                    }
+                                } else {
+                                    Label(OmniL10n.loc("芯片温度遥测"), systemImage: "thermometer.medium")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundStyle(.orange)
+                                }
+                                if let cpuTemp = appState.metrics.cpuTemperatureC {
+                                    Text(String(format: OmniL10n.loc("CPU 温度：%.1f°C"), cpuTemp))
+                                        .font(.system(size: 12))
+                                        .monospacedDigit()
+                                }
+                                if let gpuTemp = appState.metrics.gpuTemperatureC {
+                                    Text(String(format: OmniL10n.loc("GPU 温度：%.1f°C"), gpuTemp))
+                                        .font(.system(size: 12))
+                                        .monospacedDigit()
+                                }
                             }
-                            if let health = appState.metrics.batteryHealthPercent {
-                                Text(String(format: OmniL10n.loc("最大容量健康度：%.1f%%"), health))
-                                    .font(.system(size: 12))
-                                    .monospacedDigit()
-                            }
-                            if let temp = appState.metrics.batteryTemperatureC {
-                                Text(String(format: OmniL10n.loc("电池温度：%.1f°C"), temp))
-                                    .font(.system(size: 12))
-                                    .monospacedDigit()
-                            }
-                            if let cpuTemp = appState.metrics.cpuTemperatureC {
-                                Text(String(format: OmniL10n.loc("CPU 温度：%.1f°C"), cpuTemp))
-                                    .font(.system(size: 12))
-                                    .monospacedDigit()
-                            }
-                            if let gpuTemp = appState.metrics.gpuTemperatureC {
-                                Text(String(format: OmniL10n.loc("GPU 温度：%.1f°C"), gpuTemp))
-                                    .font(.system(size: 12))
-                                    .monospacedDigit()
-                            }
-                            if let watts = appState.metrics.batteryPowerWatts {
-                                Text(String(format: OmniL10n.loc("实时功率：%.1f W"), watts))
-                                    .font(.system(size: 12))
-                                    .monospacedDigit()
-                            }
-                            Spacer()
                         }
                     }
                 }

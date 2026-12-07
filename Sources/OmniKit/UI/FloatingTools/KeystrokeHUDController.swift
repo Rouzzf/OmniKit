@@ -20,6 +20,12 @@ final class KeystrokeHUDController {
     @ObservationIgnored private var globalMonitor: Any?
     @ObservationIgnored private var localMonitor: Any?
     @ObservationIgnored private var hideTimer: Timer?
+    @ObservationIgnored weak var preferredScreen: NSScreen?
+
+    var panelWindowID: CGWindowID? {
+        guard let panel, panel.isVisible else { return nil }
+        return CGWindowID(panel.windowNumber)
+    }
 
     func toggle() {
         setEnabled(!isEnabled)
@@ -128,7 +134,7 @@ final class KeystrokeHUDController {
     }
 
     private func presentOrUpdatePanel() {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        guard let screen = preferredScreen ?? NSScreen.main ?? NSScreen.screens.first else { return }
         if panel == nil {
             let p = NSPanel(
                 contentRect: NSRect(x: 0, y: 0, width: 420, height: 64),

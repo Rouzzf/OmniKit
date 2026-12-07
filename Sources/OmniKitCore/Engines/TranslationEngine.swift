@@ -223,7 +223,7 @@ public enum TranslationEngine {
         if source == .auto {
             switch script {
             case .chinese:
-                if preferredTarget == .zhHans { return .en }
+                if preferredTarget == .zhHans || preferredTarget == .zhHant { return .en }
             case .japanese:
                 if preferredTarget == .ja { return .zhHans }
             case .korean:
@@ -572,6 +572,124 @@ public enum TranslationEngine {
         return lines.enumerated().map { idx, raw in
             let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             return cleaned.isEmpty ? originals[idx] : cleaned
+        }
+    }
+
+    /// Extracts the single word or CJK/multilingual lexical token around a UTF-16 offset.
+    /// Returns `nil` when the cursor rests on whitespace rather than dumping surrounding text.
+    public static func extractTokenAroundCursor(in snippet: String, utf16Offset: Int) -> String? {
+        let utf16 = snippet.utf16
+        guard utf16.count > 0 else { return nil }
+
+        let clamped = max(0, min(utf16.count - 1, utf16Offset))
+        var rawIdx = utf16.index(utf16.startIndex, offsetBy: clamped)
+        var cursorIdx = rawIdx.samePosition(in: snippet)
+        while cursorIdx == nil, rawIdx > utf16.startIndex {
+            rawIdx = utf16.index(before: rawIdx)
+            cursorIdx = rawIdx.samePosition(in: snippet)
+        }
+        guard let targetIdx = cursorIdx, targetIdx < snippet.endIndex else { return nil }
+
+        let lineRange = snippet.lineRange(for: targetIdx..<snippet.index(after: targetIdx))
+        var lineEnd = lineRange.upperBound
+        while lineEnd > lineRange.lowerBound {
+            let prev = snippet.index(before: lineEnd)
+            if snippet[prev].isNewline {
+                lineEnd = prev
+            } else {
+                break
+            }
+        }
+        let line = String(snippet[lineRange.lowerBound..<lineEnd])
+        guard !line.isEmpty else { return nil }
+
+        let dist = snippet.distance(from: lineRange.lowerBound, to: targetIdx)
+        guard dist >= 0 else { return nil }
+        var inLineIdx = dist < line.count
+            ? line.index(line.startIndex, offsetBy: dist)
+            : line.index(before: line.endIndex)
+
+        let cursorChar = line[inLineIdx]
+        if cursorChar.isWhitespace {
+            return nil
+        }
+
+        if !isTokenMemberCharacter(cursorChar) {
+            if inLineIdx > line.startIndex {
+                let prev = line.index(before: inLineIdx)
+                if isTokenMemberCharacter(line[prev]) {
+                    inLineIdx = prev
+                } else if line.index(after: inLineIdx) < line.endIndex {
+                    let next = line.index(after: inLineIdx)
+                    if isTokenMemberCharacter(line[next]) {
+                        inLineIdx = next
+                    } else {
+                        return nil
+                    }
+                } else {
+                    return nil
+                }
+            } else if line.index(after: inLineIdx) < line.endIndex {
+                let next = line.index(after: inLineIdx)
+                if isTokenMemberCharacter(line[next]) {
+                    inLineIdx = next
+                } else {
+                    return nil
+                }
+            } else {
+                return nil
+            }
+        }
+
+        let resolvedChar = line[inLineIdx]
+        if isLatinWordCharacter(resolvedChar) {
+            var start = inLineIdx
+            while start > line.startIndex {
+                let prev = line.index(before: start)
+                if isLatinWordSpanMember(line[prev]) {
+                    start = prev
+                } else {
+                    break
+                }
+            }
+            var end = line.index(after: inLineIdx)
+            while end < line.endIndex, isLatinWordSpanMember(line[end]) {
+                end = line.index(after: end)
+            }
+            let trimSet = CharacterSet(charactersIn: "-_'’.")
+            let token = String(line[start..<end])
+                .trimmingCharacters(in: trimSet)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !token.isEmpty {
+                return token.count <= 80 ? token : String(token.prefix(80))
+            }
+        }
+
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = line
+        let range = tokenizer.tokenRange(at: inLineIdx)
+        let token = String(line[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { return nil }
+        return token.count <= 80 ? token : String(token.prefix(80))
+    }
+
+    private static func isLatinWordCharacter(_ ch: Character) -> Bool {
+        guard let scalar = ch.unicodeScalars.first else { return false }
+        if scalar.isASCII {
+            return scalar.properties.isAlphabetic || (0x30...0x39).contains(scalar.value)
+        }
+        return scalar.properties.isAlphabetic && (0x00C0...0x024F).contains(scalar.value)
+    }
+
+    private static func isLatinWordSpanMember(_ ch: Character) -> Bool {
+        if isLatinWordCharacter(ch) { return true }
+        return ch == "-" || ch == "_" || ch == "'" || ch == "’"
+    }
+
+    private static func isTokenMemberCharacter(_ ch: Character) -> Bool {
+        if isLatinWordCharacter(ch) { return true }
+        return ch.unicodeScalars.contains { scalar in
+            scalar.properties.isAlphabetic || CharacterSet.decimalDigits.contains(scalar)
         }
     }
 }

@@ -84,7 +84,7 @@ struct OnboardingView: View {
 
                     Text(step == 0
                          ? OmniL10n.tr("欢迎使用 OmniKit", "Welcome to OmniKit", lang: lang)
-                         : OmniL10n.tr("3 个高频入口与系统权限体检", "Essential Shortcuts & Permissions", lang: lang))
+                         : OmniL10n.tr("高频入口与系统权限体检", "Essential Shortcuts & Permissions", lang: lang))
                         .font(.system(size: 21, weight: .bold))
 
                     Text(step == 0
@@ -171,7 +171,7 @@ struct OnboardingView: View {
                         quickTipCard(
                             icon: "sparkles",
                             accent: "#A855F7",
-                            shortcut: appState.hotkeyManager.displayLabel(for: .aiAssistant),
+                            shortcut: appState.hotkeyManager.activeDisplayLabel(for: .aiAssistant),
                             title: OmniL10n.tr("AI 智能工作台与全域联动", "AI Workbench & Deep Integrations", lang: lang),
                             detail: OmniL10n.tr("接入本机免费 Ollama 或 DeepSeek / OpenAI 密钥后，全站截图识图、翻译、开发工具与清理均自动解锁 AI",
                                                 "Connect free local Ollama or an API Key to unlock AI across screenshot vision, translator, DevTools & cleaner.",
@@ -185,7 +185,7 @@ struct OnboardingView: View {
                         quickTipCard(
                             icon: "magnifyingglass",
                             accent: "#3B82F6",
-                            shortcut: appState.hotkeyManager.displayLabel(for: .commandPalette),
+                            shortcut: appState.hotkeyManager.activeDisplayLabel(for: .commandPalette),
                             title: OmniL10n.tr("智能命令面板（带常用记忆）", "Command Palette (with Frecency)", lang: lang),
                             detail: OmniL10n.tr("搜索工具、本地应用/文件、算式计算与剪贴板意图，支持 `?` 直接向 AI 提问",
                                                 "Search apps, files, tools, calculations, clipboard intents & `?` inline AI queries.",
@@ -194,9 +194,9 @@ struct OnboardingView: View {
                         quickTipCard(
                             icon: "camera.viewfinder",
                             accent: "#EC4899",
-                            shortcut: appState.hotkeyManager.displayLabel(for: .screenshotInteractive),
+                            shortcut: appState.hotkeyManager.activeDisplayLabel(for: .screenshotInteractive),
                             title: OmniL10n.tr("截图 · 录屏内录 · 悬停翻译", "Screenshot, MP4 Recorder & Translate", lang: lang),
-                            detail: OmniL10n.tr("框选冻结桌面贴图、MP4 系统声音录制、⌥D/悬停即时翻译",
+                            detail: OmniL10n.tr("框选冻结桌面贴图、MP4 系统声音录制、⌥ 悬停即时翻译",
                                                 "Pin screenshots, stream MP4/GIF with system audio, or translate on hover.",
                                                 lang: lang)
                         )
@@ -302,7 +302,7 @@ struct OnboardingView: View {
         .environment(\.omniLanguage, appState.appLanguage)
     }
 
-    private func quickTipCard(icon: String, accent: String, shortcut: String, title: String, detail: String, actionTitle: String? = nil, action: (() -> Void)? = nil) -> some View {
+    private func quickTipCard(icon: String, accent: String, shortcut: String?, title: String, detail: String, actionTitle: String? = nil, action: (() -> Void)? = nil) -> some View {
         OmniCard(padding: 12) {
             HStack(spacing: 12) {
                 ZStack {
@@ -318,7 +318,9 @@ struct OnboardingView: View {
                     HStack(spacing: 8) {
                         Text(title)
                             .font(.system(size: 13.5, weight: .semibold))
-                        ShortcutBadge(text: shortcut)
+                        if let shortcut, !shortcut.isEmpty {
+                            ShortcutBadge(text: shortcut)
+                        }
                     }
                     Text(detail)
                         .font(.system(size: 11.5))

@@ -13,10 +13,15 @@ struct DropShelfWorkspaceView: View {
                 HStack {
                     SectionTitleHeader(
                         title: appState.t("文件拖拽中转站", "Drop Shelf"),
-                        subtitle: OmniL10n.locf("随时按 %@ 呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径", "\(appState.hotkeyManager.displayLabel(for: .dropShelf))")
+                        subtitle: appState.hotkeyManager.activeDisplayLabel(for: .dropShelf).map {
+                            OmniL10n.locf("随时按 %@ 呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径", "\($0)")
+                        } ?? OmniL10n.loc("随时呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径")
                     )
                     Spacer()
-                    OmniActionButton(title: OmniL10n.locf("呼出悬浮中转窗 (%@)", "\(appState.hotkeyManager.displayLabel(for: .dropShelf))"), systemImage: "tray.and.arrow.down.fill", role: .primary) {
+                    let shelfBtnTitle = appState.hotkeyManager.activeDisplayLabel(for: .dropShelf).map {
+                        OmniL10n.locf("呼出悬浮中转窗 (%@)", "\($0)")
+                    } ?? OmniL10n.loc("呼出悬浮中转窗")
+                    OmniActionButton(title: shelfBtnTitle, systemImage: "tray.and.arrow.down.fill", role: .primary) {
                         appState.onToggleDropShelf?()
                     }
                 }

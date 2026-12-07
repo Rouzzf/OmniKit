@@ -213,6 +213,13 @@ final class MenuBarController: NSObject {
         popover.appearance = mode.nsAppearance
     }
 
+    private func titled(_ base: String, shortcut action: HotkeyAction) -> String {
+        if let label = appState.hotkeyManager.activeDisplayLabel(for: action) {
+            return "\(base) (\(label))"
+        }
+        return base
+    }
+
     private func showContextMenu(relativeTo button: NSStatusBarButton) {
         let lang = appState.appLanguage
         let menu = NSMenu()
@@ -221,7 +228,7 @@ final class MenuBarController: NSObject {
         menu.addItem(workspaceItem)
 
         let paletteItem = NSMenuItem(
-            title: "\(OmniL10n.tr("智能命令面板", "Command Palette", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .commandPalette)))",
+            title: titled(OmniL10n.tr("智能命令面板", "Command Palette", lang: lang), shortcut: .commandPalette),
             action: #selector(openPaletteAction),
             keyEquivalent: ""
         )
@@ -230,7 +237,7 @@ final class MenuBarController: NSObject {
 
         if appState.isEnabled(.aiAssistant) {
             let aiLabel = appState.isAIReady
-                ? "\(OmniL10n.tr("AI 智能助手", "AI Assistant", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .aiAssistant)))"
+                ? titled(OmniL10n.tr("AI 智能助手", "AI Assistant", lang: lang), shortcut: .aiAssistant)
                 : OmniL10n.loc("配置 AI 智能助手…")
             let aiItem = NSMenuItem(title: aiLabel, action: #selector(openAIAssistantAction), keyEquivalent: "")
             aiItem.target = self
@@ -248,10 +255,31 @@ final class MenuBarController: NSObject {
             menu.addItem(stopRecItem)
         }
 
+        if appState.regionWatchTranslateService.isActive {
+            menu.addItem(.separator())
+            let stopWatchItem = NSMenuItem(
+                title: OmniL10n.loc("停止区域持续翻译"),
+                action: #selector(stopRegionWatchAction),
+                keyEquivalent: ""
+            )
+            stopWatchItem.target = self
+            menu.addItem(stopWatchItem)
+        }
+
         menu.addItem(.separator())
 
+        if appState.isEnabled(.screenshot) {
+            let scrollItem = NSMenuItem(
+                title: titled(OmniL10n.tr("滚动长截图", "Long Capture", lang: lang), shortcut: .scrollingCapture),
+                action: #selector(openScrollingCaptureAction),
+                keyEquivalent: ""
+            )
+            scrollItem.target = self
+            menu.addItem(scrollItem)
+        }
+
         if appState.isEnabled(.trafficMonitor) {
-            let trafficItem = NSMenuItem(title: "\(OmniL10n.tr("流量监控", "Traffic Monitor", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .trafficMonitor)))", action: #selector(openTrafficAction), keyEquivalent: "")
+            let trafficItem = NSMenuItem(title: titled(OmniL10n.tr("流量监控", "Traffic Monitor", lang: lang), shortcut: .trafficMonitor), action: #selector(openTrafficAction), keyEquivalent: "")
             trafficItem.target = self
             menu.addItem(trafficItem)
         }
@@ -259,7 +287,7 @@ final class MenuBarController: NSObject {
         if appState.isEnabled(.packetCapture) {
             let captureTitle = appState.packetCaptureService.isRunning
                 ? OmniL10n.tr("简易抓包 (运行中)", "Packet Proxy (Running)", lang: lang)
-                : "\(OmniL10n.tr("简易抓包", "Packet Proxy", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .packetCapture)))"
+                : titled(OmniL10n.tr("简易抓包", "Packet Proxy", lang: lang), shortcut: .packetCapture)
             let captureItem = NSMenuItem(title: captureTitle, action: #selector(openCaptureAction), keyEquivalent: "")
             captureItem.target = self
             menu.addItem(captureItem)
@@ -269,40 +297,47 @@ final class MenuBarController: NSObject {
             let tunnelCount = appState.tunnelService.activeTunnelCount
             let tunnelTitle = tunnelCount > 0
                 ? OmniL10n.locf("内网穿透 (已连接 %@ 条)", lang: lang, "\(tunnelCount)")
-                : "\(OmniL10n.tr("内网穿透", "SSH Tunnels", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .tunnelManager)))"
+                : titled(OmniL10n.tr("内网穿透", "SSH Tunnels", lang: lang), shortcut: .tunnelManager)
             let tunnelItem = NSMenuItem(title: tunnelTitle, action: #selector(openTunnelAction), keyEquivalent: "")
             tunnelItem.target = self
             menu.addItem(tunnelItem)
         }
 
         if appState.isEnabled(.translator) {
-            let translateItem = NSMenuItem(title: "\(OmniL10n.tr("划词翻译", "Quick Translate", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .translateSelection)))", action: #selector(openTranslateAction), keyEquivalent: "")
+            let translateItem = NSMenuItem(title: titled(OmniL10n.tr("划词翻译", "Quick Translate", lang: lang), shortcut: .translateSelection), action: #selector(openTranslateAction), keyEquivalent: "")
             translateItem.target = self
             menu.addItem(translateItem)
 
-            let screenshotTranslateItem = NSMenuItem(title: "\(OmniL10n.tr("一步截图直译", "Snap Translate", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .screenshotTranslate)))", action: #selector(openScreenshotTranslateAction), keyEquivalent: "")
+            let screenshotTranslateItem = NSMenuItem(title: titled(OmniL10n.tr("一步截图直译", "Snap Translate", lang: lang), shortcut: .screenshotTranslate), action: #selector(openScreenshotTranslateAction), keyEquivalent: "")
             screenshotTranslateItem.target = self
             menu.addItem(screenshotTranslateItem)
+
+            let regionWatchTitle = appState.regionWatchTranslateService.isActive
+                ? OmniL10n.loc("停止区域持续翻译")
+                : titled(OmniL10n.loc("区域持续翻译"), shortcut: .regionWatchTranslate)
+            let regionWatchItem = NSMenuItem(title: regionWatchTitle, action: #selector(toggleRegionWatchAction), keyEquivalent: "")
+            regionWatchItem.target = self
+            menu.addItem(regionWatchItem)
         }
 
         if appState.isEnabled(.rightClickHelper) {
-            let finderMenuItem = NSMenuItem(title: "\(OmniL10n.tr("访达超级菜单", "Finder Action Menu", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .rightClickMenu)))", action: #selector(openFinderMenuAction), keyEquivalent: "")
+            let finderMenuItem = NSMenuItem(title: titled(OmniL10n.tr("访达超级菜单", "Finder Action Menu", lang: lang), shortcut: .rightClickMenu), action: #selector(openFinderMenuAction), keyEquivalent: "")
             finderMenuItem.target = self
             menu.addItem(finderMenuItem)
         }
 
-        let rulerMenuItem = NSMenuItem(title: "\(OmniL10n.tr("屏幕像素标尺", "Screen Ruler", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .screenRuler)))", action: #selector(openScreenRulerAction), keyEquivalent: "")
+        let rulerMenuItem = NSMenuItem(title: titled(OmniL10n.tr("屏幕像素标尺", "Screen Ruler", lang: lang), shortcut: .screenRuler), action: #selector(openScreenRulerAction), keyEquivalent: "")
         rulerMenuItem.target = self
         menu.addItem(rulerMenuItem)
 
         if appState.isEnabled(.screenRecorder) {
-            let recorderMenuItem = NSMenuItem(title: "\(OmniL10n.tr("区域录屏转 GIF/MP4", "Screen Recorder", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .screenRecorder)))", action: #selector(openRecorderAction), keyEquivalent: "")
+            let recorderMenuItem = NSMenuItem(title: titled(OmniL10n.tr("区域录屏转 GIF/MP4", "Screen Recorder", lang: lang), shortcut: .screenRecorder), action: #selector(openRecorderAction), keyEquivalent: "")
             recorderMenuItem.target = self
             menu.addItem(recorderMenuItem)
         }
 
         if appState.isEnabled(.miniCalendar) {
-            let calItem = NSMenuItem(title: "\(OmniL10n.tr("极简日历 & 会议", "Mini Calendar & Meet", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .miniCalendar)))", action: #selector(openMiniCalendarAction), keyEquivalent: "")
+            let calItem = NSMenuItem(title: titled(OmniL10n.tr("极简日历 & 会议", "Mini Calendar & Meet", lang: lang), shortcut: .miniCalendar), action: #selector(openMiniCalendarAction), keyEquivalent: "")
             calItem.target = self
             menu.addItem(calItem)
         }
@@ -323,11 +358,11 @@ final class MenuBarController: NSObject {
             menu.addItem(inputItem)
         }
 
-        let switcherMenuItem = NSMenuItem(title: "\(OmniL10n.tr("窗口级切换器", "Window Switcher", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .windowSwitcher)))", action: #selector(openWindowSwitcherAction), keyEquivalent: "")
+        let switcherMenuItem = NSMenuItem(title: titled(OmniL10n.tr("窗口级切换器", "Window Switcher", lang: lang), shortcut: .windowSwitcher), action: #selector(openWindowSwitcherAction), keyEquivalent: "")
         switcherMenuItem.target = self
         menu.addItem(switcherMenuItem)
 
-        let cheatsheetMenuItem = NSMenuItem(title: "\(OmniL10n.tr("当前 App 快捷键", "App Shortcuts", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .shortcutCheatsheet)))", action: #selector(openCheatsheetAction), keyEquivalent: "")
+        let cheatsheetMenuItem = NSMenuItem(title: titled(OmniL10n.tr("当前 App 快捷键", "App Shortcuts", lang: lang), shortcut: .shortcutCheatsheet), action: #selector(openCheatsheetAction), keyEquivalent: "")
         cheatsheetMenuItem.target = self
         menu.addItem(cheatsheetMenuItem)
 
@@ -336,14 +371,14 @@ final class MenuBarController: NSObject {
         if appState.isEnabled(.focusTimer) {
             let focusTitle = appState.focusTimerService.isRunning
                 ? OmniL10n.locf("番茄专注 (进行中 %@)", lang: lang, "\(appState.focusTimerService.menuBarLabel)")
-                : "\(OmniL10n.tr("番茄专注", "Focus Timer", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .focusTimer)))"
+                : titled(OmniL10n.tr("番茄专注", "Focus Timer", lang: lang), shortcut: .focusTimer)
             let focusItem = NSMenuItem(title: focusTitle, action: #selector(openFocusAction), keyEquivalent: "")
             focusItem.target = self
             menu.addItem(focusItem)
         }
 
         if appState.isEnabled(.scratchpad) {
-            let scratchItem = NSMenuItem(title: "\(OmniL10n.tr("悬浮灵感便签", "Scratchpad Notes", lang: lang)) (\(appState.hotkeyManager.displayLabel(for: .scratchpad)))", action: #selector(openScratchpadAction), keyEquivalent: "")
+            let scratchItem = NSMenuItem(title: titled(OmniL10n.tr("悬浮灵感便签", "Scratchpad Notes", lang: lang), shortcut: .scratchpad), action: #selector(openScratchpadAction), keyEquivalent: "")
             scratchItem.target = self
             menu.addItem(scratchItem)
         }
@@ -440,6 +475,22 @@ final class MenuBarController: NSObject {
 
     @objc private func stopRecordingAction() {
         appState.screenRecorderService.stopRecording()
+    }
+
+    @objc private func stopRegionWatchAction() {
+        appState.regionWatchTranslateService.stop()
+    }
+
+    @objc private func toggleRegionWatchAction() {
+        if appState.regionWatchTranslateService.isActive {
+            appState.regionWatchTranslateService.stop()
+        } else {
+            appState.triggerRegionWatchTranslate()
+        }
+    }
+
+    @objc private func openScrollingCaptureAction() {
+        appState.triggerScrollingScreenshot()
     }
 
     @objc private func openMiniCalendarAction() {

@@ -315,8 +315,15 @@ struct AIAssistantView: View {
                         Divider().opacity(0.4)
 
                         if ai.activeMessages.isEmpty {
-                            if !ai.isEffectivelyReady {
+                            if !ai.isEffectivelyReady && !showProviderSettings {
                                 guidedSetupCard
+                            } else if !ai.isEffectivelyReady {
+                                OmniEmptyState(
+                                    icon: "slider.horizontal.3",
+                                    title: OmniL10n.loc("请在上方完成模型配置"),
+                                    subtitle: OmniL10n.loc("填写 API Key 或探测本机 Ollama 模型后即可开始对话")
+                                )
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                             } else {
                                 OmniEmptyState(
                                     icon: "sparkles",
@@ -433,7 +440,9 @@ struct AIAssistantView: View {
         .onAppear {
             apiKeyDraft = ai.config.apiKey
             if ai.requestExpandSetup {
-                showProviderSettings = true
+                if ai.isEffectivelyReady || !ai.activeMessages.isEmpty {
+                    showProviderSettings = true
+                }
                 ai.requestExpandSetup = false
             }
             if !hasAppliedInitialInput, let initialInput, !initialInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -445,7 +454,9 @@ struct AIAssistantView: View {
         }
         .onChange(of: ai.requestExpandSetup) { _, want in
             if want {
-                showProviderSettings = true
+                if ai.isEffectivelyReady || !ai.activeMessages.isEmpty {
+                    showProviderSettings = true
+                }
                 ai.requestExpandSetup = false
             }
         }

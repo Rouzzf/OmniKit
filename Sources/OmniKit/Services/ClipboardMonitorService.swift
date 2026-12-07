@@ -13,6 +13,8 @@ final class ClipboardMonitorService {
     private var lastChangeCount: Int
     private var ignoreNextChangeCount: Int?
 
+    private static let customExcludedBundlesKey = "omnikit.clipboard.excludedBundleIDs"
+
     private static let privacyBundleDenylist: [String] = [
         "1password", "agilebits", "bitwarden", "keychainaccess",
         "keepassxc", "lastpass", "dashlane", "enpass", "roboform",
@@ -23,6 +25,11 @@ final class ClipboardMonitorService {
     var isSuppressed: Bool = false
 
     private(set) var items: [ClipboardItem] = []
+    private(set) var customExcludedBundleIDs: [String] = [] {
+        didSet {
+            UserDefaults.standard.set(customExcludedBundleIDs, forKey: Self.customExcludedBundlesKey)
+        }
+    }
 
     func syncChangeCount() {
         lastChangeCount = NSPasteboard.general.changeCount
@@ -30,9 +37,23 @@ final class ClipboardMonitorService {
     }
 
     init(storageDirectory: URL) {
-        self.store = ClipboardStore(maxItems: 500, storageDirectory: storageDirectory)
+        self.store = ClipboardStore(maxItems: 500, storageDirectory: storageDirectory, asyncSave: true)
         self.lastChangeCount = NSPasteboard.general.changeCount
         self.items = store.items
+        self.customExcludedBundleIDs = UserDefaults.standard.stringArray(forKey: Self.customExcludedBundlesKey) ?? []
+    }
+
+    func addExcludedBundleID(_ raw: String) {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty,
+              !customExcludedBundleIDs.contains(where: { $0.caseInsensitiveCompare(clean) == .orderedSame }) else {
+            return
+        }
+        customExcludedBundleIDs.append(clean)
+    }
+
+    func removeExcludedBundleID(_ id: String) {
+        customExcludedBundleIDs.removeAll { $0.caseInsensitiveCompare(id) == .orderedSame }
     }
 
     func startMonitoring() {
@@ -54,13 +75,17 @@ final class ClipboardMonitorService {
         store.imageURL(for: item)
     }
 
+    func richTextURL(for item: ClipboardItem) -> URL? {
+        store.richTextURL(for: item)
+    }
+
     func filtered(query: String, kind: ClipboardKind? = nil, pinnedOnly: Bool = false) -> [ClipboardItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return items.filter { item in
             if pinnedOnly && !item.isPinned { return false }
             if let kind, item.kind != kind { return false }
             if trimmed.isEmpty { return true }
-            let haystack = [item.text, item.hexColor, item.sourceApp, item.imageFileName]
+            let haystack = [item.text, item.hexColor, item.sourceApp]
                 .compactMap { $0?.lowercased() }
                 .joined(separator: " ")
             return haystack.contains(trimmed)
@@ -93,19 +118,34 @@ final class ClipboardMonitorService {
 
     func copyToPasteboard(_ item: ClipboardItem, autoPaste: Bool = false, targetApp: NSRunningApplication? = nil) {
         let pb = NSPasteboard.general
-        pb.clearContents()
 
         switch item.kind {
         case .image:
-            if let url = store.imageURL(for: item), let image = NSImage(contentsOf: url) {
-                pb.writeObjects([image])
+            guard let url = store.imageURL(for: item),
+                  let pngData = try? Data(contentsOf: url),
+                  let image = NSImage(data: pngData) else {
+                ToastHUDController.shared.show(message: OmniL10n.loc("原文件已移动或删除，无法复制"), symbol: "exclamationmark.triangle", accent: .orange)
+                return
             }
+            let pbItem = NSPasteboardItem()
+            pbItem.setData(pngData, forType: .png)
+            if let tiff = image.tiffRepresentation {
+                pbItem.setData(tiff, forType: .tiff)
+            }
+            pb.clearContents()
+            pb.writeObjects([pbItem])
         case .file:
-            let urls = item.filePaths.map { URL(fileURLWithPath: $0) as NSURL }
-            if !urls.isEmpty {
-                pb.writeObjects(urls)
+            let existingURLs = item.filePaths
+                .filter { FileManager.default.fileExists(atPath: $0) }
+                .map { URL(fileURLWithPath: $0) as NSURL }
+            guard !existingURLs.isEmpty else {
+                ToastHUDController.shared.show(message: OmniL10n.loc("原文件已移动或删除，无法复制"), symbol: "exclamationmark.triangle", accent: .orange)
+                return
             }
+            pb.clearContents()
+            pb.writeObjects(existingURLs)
         case .richText:
+            pb.clearContents()
             if let url = store.richTextURL(for: item), let rtf = try? Data(contentsOf: url) {
                 pb.setData(rtf, forType: .rtf)
             }
@@ -113,9 +153,9 @@ final class ClipboardMonitorService {
                 pb.setString(text, forType: .string)
             }
         case .text, .url, .color:
-            if let text = item.text ?? item.hexColor {
-                pb.setString(text, forType: .string)
-            }
+            guard let text = item.text ?? item.hexColor else { return }
+            pb.clearContents()
+            pb.setString(text, forType: .string)
         }
 
         ignoreNextChangeCount = pb.changeCount
@@ -123,7 +163,7 @@ final class ClipboardMonitorService {
 
         if autoPaste && AXIsProcessTrusted(), let targetApp, !targetApp.isTerminated {
             targetApp.activate(options: [])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
                 Self.sendPasteKeystroke()
             }
         } else {
@@ -149,12 +189,18 @@ final class ClipboardMonitorService {
 
         if AXIsProcessTrusted(), let targetApp, !targetApp.isTerminated {
             targetApp.activate(options: [])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
                 Self.sendPasteKeystroke()
             }
         } else {
             ToastHUDController.shared.show(message: OmniL10n.loc("已复制结果"), symbol: "doc.on.clipboard.fill", accent: .green)
         }
+    }
+
+    private func isBundleExcluded(_ bundleIdentifier: String?) -> Bool {
+        guard let bid = bundleIdentifier?.lowercased(), !bid.isEmpty else { return false }
+        if Self.privacyBundleDenylist.contains(where: { bid.contains($0) }) { return true }
+        return customExcludedBundleIDs.contains(where: { bid.contains($0.lowercased()) })
     }
 
     private func pollPasteboard() {
@@ -175,8 +221,8 @@ final class ClipboardMonitorService {
         }
 
         let frontApp = NSWorkspace.shared.frontmostApplication
-        if let bid = frontApp?.bundleIdentifier?.lowercased(),
-           Self.privacyBundleDenylist.contains(where: { bid.contains($0) }) {
+        let pasteboardSourceBid = pb.string(forType: NSPasteboard.PasteboardType("org.nspasteboard.source"))
+        if isBundleExcluded(frontApp?.bundleIdentifier) || isBundleExcluded(pasteboardSourceBid) {
             return
         }
         let sourceApp = frontApp?.localizedName

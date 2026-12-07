@@ -73,7 +73,7 @@ final class PinWindowController {
             self?.zoom(by: factor)
         }
 
-        p.orderFrontRegardless()
+        p.makeKeyAndOrderFront(nil)
         panel = p
     }
 
@@ -179,13 +179,27 @@ final class PinWindowController {
 
         menu.addItem(.separator())
 
+        var addedExtraAction = false
+        if onOCR != nil {
+            let ocrItem = NSMenuItem(title: OmniL10n.loc("OCR 识字"), action: #selector(PinMenuActionTarget.ocrAction), keyEquivalent: "")
+            ocrItem.target = copyItem.target
+            menu.addItem(ocrItem)
+            addedExtraAction = true
+        }
+        if onTranslate != nil {
+            let translateItem = NSMenuItem(title: OmniL10n.loc("原位翻译"), action: #selector(PinMenuActionTarget.translateAction), keyEquivalent: "")
+            translateItem.target = copyItem.target
+            menu.addItem(translateItem)
+            addedExtraAction = true
+        }
         let showVisionAI = onVisionAI != nil && (canVisionAI?() ?? true)
         if showVisionAI {
             let aiItem = NSMenuItem(title: OmniL10n.loc("AI 识图分析"), action: #selector(PinMenuActionTarget.visionAIAction), keyEquivalent: "")
             aiItem.target = copyItem.target
             menu.addItem(aiItem)
+            addedExtraAction = true
         }
-        if onOCR != nil || onTranslate != nil || showVisionAI {
+        if addedExtraAction {
             menu.addItem(.separator())
         }
 

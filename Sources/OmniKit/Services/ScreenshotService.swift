@@ -19,12 +19,14 @@ final class ScreenshotService {
     private var overlayWindow: ScreenshotOverlayWindow?
     private var pinControllers: [PinWindowController] = []
     private var ocrWindowController: OCRResultWindowController?
+    private var longCapturePreviewController: LongCaptureResultWindowController?
     private var isCapturing = false
     private lazy var scrollingCaptureService: ScrollingCaptureService = {
         let service = ScrollingCaptureService()
-        service.onFinish = { [weak self] image in
-            self?.copyImageToPasteboard(image)
-            ToastHUDController.shared.show(message: OmniL10n.loc("长截图已完成并复制，可在截图中心保存或贴图"), symbol: "rectangle.expand.vertical", accent: .pink)
+        service.onFinish = { [weak self] image, wasSingleFrameStatic in
+            guard let self else { return }
+            self.copyImageToPasteboard(image)
+            self.showLongCapturePreview(image, wasSingleFrameStatic: wasSingleFrameStatic)
         }
         return service
     }()
@@ -67,7 +69,7 @@ final class ScreenshotService {
             defer { self.isCapturing = false }
             do {
                 let image = try await captureScreenImage(for: screen)
-                presentOverlay(image: image, screen: screen, mode: mode, windowRects: windowRects)
+                presentOverlay(image: image, screen: screen, mode: mode, windowRects: windowRects, permissionManager: permissionManager)
             } catch {
                 ToastHUDController.shared.show(
                     message: OmniL10n.locf("截屏失败：%@", "\(error.localizedDescription)"),
@@ -132,7 +134,7 @@ final class ScreenshotService {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
-    private func presentOverlay(image: CGImage, screen: NSScreen, mode: ScreenshotCaptureMode, windowRects: [CGRect]) {
+    private func presentOverlay(image: CGImage, screen: NSScreen, mode: ScreenshotCaptureMode, windowRects: [CGRect], permissionManager: PermissionManager) {
         overlayWindow?.closeOverlay()
 
         let aiReady = isAIEnabled?() ?? false
@@ -168,6 +170,10 @@ final class ScreenshotService {
             onTranslate: { [weak self] finalImage in
                 self?.overlayWindow = nil
                 self?.performOCRTranslate(on: finalImage)
+            },
+            onScrollCapture: { [weak self] regionPoints, targetScreen in
+                self?.overlayWindow = nil
+                self?.scrollingCaptureService.start(withRegion: regionPoints, on: targetScreen, permissionManager: permissionManager)
             },
             onVisionAI: aiReady ? { [weak self] finalImage in
                 self?.overlayWindow = nil
@@ -225,6 +231,40 @@ final class ScreenshotService {
         }
     }
 
+    func pinCenteredImage(_ cgImage: CGImage) {
+        let vis = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let imgW = max(1, CGFloat(cgImage.width))
+        let imgH = max(1, CGFloat(cgImage.height))
+        let maxW = min(460, vis.width * 0.65)
+        let maxH = min(640, vis.height * 0.78)
+        let scale = min(1.0, min(maxW / imgW, maxH / imgH))
+        let w = max(80, imgW * scale)
+        let h = max(80, imgH * scale)
+        let rect = NSRect(x: vis.midX - w / 2, y: vis.midY - h / 2, width: w, height: h)
+        pinImage(cgImage, at: rect)
+    }
+
+    private func showLongCapturePreview(_ cgImage: CGImage, wasSingleFrameStatic: Bool) {
+        longCapturePreviewController?.close()
+        let controller = LongCaptureResultWindowController(
+            cgImage: cgImage,
+            wasSingleFrameStatic: wasSingleFrameStatic,
+            appearance: NSApp.appearance,
+            onCopy: { [weak self] img in self?.copyImageToPasteboard(img) },
+            onSave: { [weak self] img in self?.saveImagePanel(img) },
+            onPin: { [weak self] img in self?.pinCenteredImage(img) },
+            onOCR: { [weak self] img in self?.performOCR(on: img) },
+            onTranslate: { [weak self] img in self?.performOCRTranslate(on: img) },
+            onClosed: { [weak self] closed in
+                if self?.longCapturePreviewController === closed {
+                    self?.longCapturePreviewController = nil
+                }
+            }
+        )
+        longCapturePreviewController = controller
+        controller.show()
+    }
+
     func pinImage(_ cgImage: CGImage, at screenRect: NSRect) {
         let controller = PinWindowController(
             cgImage: cgImage,
@@ -272,7 +312,14 @@ final class ScreenshotService {
                 let usable = lines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                 if !usable.isEmpty {
                     let capped = Array(usable.prefix(60))
-                    let translated = await Self.batchTranslateLines(capped, provider: translateTextProvider)
+                    guard let translated = await Self.batchTranslateLines(capped, provider: translateTextProvider) else {
+                        ToastHUDController.shared.show(
+                            message: OmniL10n.loc("翻译服务暂不可用，请检查网络或 AI 配置"),
+                            symbol: "exclamationmark.triangle",
+                            accent: .orange
+                        )
+                        return
+                    }
                     translatedOverlayController?.close()
                     let controller = TranslatedImageOverlayController(image: cgImage, lines: translated)
                     translatedOverlayController = controller
@@ -303,7 +350,7 @@ final class ScreenshotService {
     private static func batchTranslateLines(
         _ lines: [(text: String, box: CGRect)],
         provider: @escaping (String) async -> String?
-    ) async -> [(original: String, translation: String, box: CGRect)] {
+    ) async -> [(original: String, translation: String, box: CGRect)]? {
         var output: [(original: String, translation: String, box: CGRect)] = []
         let chunkSize = 20
         var start = 0
@@ -312,13 +359,16 @@ final class ScreenshotService {
             let chunk = Array(lines[start..<end])
             let originals = chunk.map(\.text)
             let joined = originals.joined(separator: "\n")
-            if let block = await provider(joined),
-               let aligned = TranslationEngine.alignBatchLines(originals: originals, translatedBlock: block) {
+            guard let block = await provider(joined) else {
+                // Abort cleanly if the translation engine itself failed instead of firing 60 fallback requests.
+                return output.isEmpty ? nil : output
+            }
+            if let aligned = TranslationEngine.alignBatchLines(originals: originals, translatedBlock: block) {
                 for (item, trans) in zip(chunk, aligned) {
                     output.append((original: item.text, translation: trans, box: item.box))
                 }
             } else {
-                // Fall back to smaller sub-chunks / individual lines only when line breaks collapsed.
+                // Fall back to individual lines only when the engine merged/split line breaks cleanly.
                 for item in chunk {
                     let single = await provider(item.text)
                     let text = (single?.isEmpty == false ? single! : item.text)
@@ -360,7 +410,7 @@ final class ScreenshotService {
             DispatchQueue.global(qos: .userInitiated).async {
                 let request = VNRecognizeTextRequest()
                 request.recognitionLevel = .accurate
-                request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US", "ja-JP"]
+                request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US", "ja-JP", "ko-KR"]
                 request.usesLanguageCorrection = true
 
                 let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])

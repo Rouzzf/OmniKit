@@ -625,6 +625,10 @@ private final class StandaloneToolPanelController: NSObject, NSWindowDelegate {
                    (tv.delegate is NSSearchField) || (tv.superview?.className.contains("Find") == true) || (tv.superview?.superview?.className.contains("Find") == true) {
                     return event
                 }
+                if window.firstResponder is NSTextView || window.firstResponder is NSText {
+                    window.makeFirstResponder(nil)
+                    return nil
+                }
                 if !self.chromeState.isPinned {
                     self.closeImmediately()
                     return nil

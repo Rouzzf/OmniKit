@@ -140,9 +140,11 @@ public enum ScreenRecorderEngine {
             throw ScreenRecorderError.finalizeFailed
         }
         let base = sourceURL.deletingPathExtension().lastPathComponent
+        let sTag = String(format: "%.1f", start).replacingOccurrences(of: ".", with: "_")
+        let eTag = String(format: "%.1f", end).replacingOccurrences(of: ".", with: "_")
+        let shortID = String(UUID().uuidString.prefix(4))
         let outputURL = sourceURL.deletingLastPathComponent()
-            .appendingPathComponent("\(base)-trimmed-\(Int(start))-\(Int(end)).mp4")
-        try? FileManager.default.removeItem(at: outputURL)
+            .appendingPathComponent("\(base)-trim-\(sTag)-\(eTag)-\(shortID).mp4")
         session.outputURL = outputURL
         session.outputFileType = .mp4
         session.timeRange = CMTimeRange(
@@ -157,33 +159,39 @@ public enum ScreenRecorderEngine {
     }
 
     public static func encodeGIF(frames: [CGImage], fps: Double, outputURL: URL) throws {
-        guard !frames.isEmpty else { throw ScreenRecorderError.emptyFrames }
         let safeFPS = max(1.0, min(30.0, fps))
-        let frameDelay = 1.0 / safeFPS
+        let delay = 1.0 / safeFPS
+        try encodeGIF(timedFrames: frames.map { ($0, delay) }, outputURL: outputURL)
+    }
+
+    public static func encodeGIF(timedFrames: [(image: CGImage, delay: Double)], outputURL: URL) throws {
+        guard !timedFrames.isEmpty else { throw ScreenRecorderError.emptyFrames }
 
         let fileProperties: [String: Any] = [
             kCGImagePropertyGIFDictionary as String: [
                 kCGImagePropertyGIFLoopCount as String: 0
             ]
         ]
-        let frameProperties: [String: Any] = [
-            kCGImagePropertyGIFDictionary as String: [
-                kCGImagePropertyGIFDelayTime as String: frameDelay
-            ]
-        ]
 
         guard let destination = CGImageDestinationCreateWithURL(
             outputURL as CFURL,
             UTType.gif.identifier as CFString,
-            frames.count,
+            timedFrames.count,
             nil
         ) else {
             throw ScreenRecorderError.destinationCreateFailed
         }
 
         CGImageDestinationSetProperties(destination, fileProperties as CFDictionary)
-        for frame in frames {
-            CGImageDestinationAddImage(destination, frame, frameProperties as CFDictionary)
+        for item in timedFrames {
+            let clamped = max(0.04, min(3.0, item.delay))
+            let frameProperties: [String: Any] = [
+                kCGImagePropertyGIFDictionary as String: [
+                    kCGImagePropertyGIFUnclampedDelayTime as String: clamped,
+                    kCGImagePropertyGIFDelayTime as String: clamped
+                ]
+            ]
+            CGImageDestinationAddImage(destination, item.image, frameProperties as CFDictionary)
         }
 
         guard CGImageDestinationFinalize(destination) else {

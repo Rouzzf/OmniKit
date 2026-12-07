@@ -4,31 +4,90 @@ import Foundation
 import OmniKitCore
 @preconcurrency import ScreenCaptureKit
 
-/// Scrolling (long) screenshot: the user框选s a region, the service auto-scrolls it,
-/// captures successive frames and stitches them by row-signature overlap detection.
-/// The user can finish early or cancel from the floating control bar (or Esc).
+/// Scrolling (long) screenshot: supports both auto-scroll and manual trackpad/wheel follow,
+/// using sticky-safe row-profile stitching (`ScrollStitchEngine`).
 @MainActor
 final class ScrollingCaptureService: NSObject {
-    var onFinish: ((CGImage) -> Void)?
+    var onFinish: ((CGImage, Bool) -> Void)?
 
     private var selectPanel: NSPanel?
     private var controlPanel: NSPanel?
     private var statusLabel: NSTextField?
+    private var modeButton: NSButton?
     private var loopTask: Task<Void, Never>?
     private var escMonitor: Any?
     private var globalEscMonitor: Any?
     private var isActive = false
-    private var firstFrameHeight = 0
-    private var scrollNeverProgressed = false
+    private var isManualMode = false
+    private var didMoveMouseInitially = false
 
     private var screen: NSScreen?
     private var regionPoints: CGRect = .zero // screen-local points, AppKit origin (bottom-left)
+    private var previousExternalApp: NSRunningApplication?
+    private var cachedFilter: SCContentFilter?
+    private var currentEngine: ScrollStitchEngine?
 
     private static let maxFrames = 60
     private static let maxStitchedHeight = 24_000
 
     func start(permissionManager: PermissionManager) {
         guard !isActive else { return }
+        guard verifyPermissions(permissionManager: permissionManager) else { return }
+
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.bundleIdentifier != Bundle.main.bundleIdentifier {
+            previousExternalApp = front
+        } else {
+            previousExternalApp = nil
+        }
+
+        let mouse = NSEvent.mouseLocation
+        guard let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
+        screen = target
+        isActive = true
+        isManualMode = false
+        didMoveMouseInitially = false
+
+        let panel = ScrollRegionSelectPanel(screen: target) { [weak self] rect in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.selectPanel = nil
+                guard let rect, rect.width >= 40, rect.height >= 40 else {
+                    self.isActive = false
+                    self.previousExternalApp = nil
+                    return
+                }
+                self.regionPoints = rect
+                self.beginCaptureLoop()
+            }
+        }
+        selectPanel = panel
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Starts long capture immediately on a pre-selected screen-local AppKit region (e.g. from Screenshot toolbar).
+    func start(withRegion regionPoints: CGRect, on screen: NSScreen, permissionManager: PermissionManager) {
+        guard !isActive else { return }
+        guard regionPoints.width >= 40, regionPoints.height >= 40 else { return }
+        guard verifyPermissions(permissionManager: permissionManager) else { return }
+
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.bundleIdentifier != Bundle.main.bundleIdentifier {
+            previousExternalApp = front
+        } else {
+            previousExternalApp = nil
+        }
+
+        self.screen = screen
+        self.regionPoints = regionPoints
+        self.isActive = true
+        self.isManualMode = false
+        self.didMoveMouseInitially = false
+        self.beginCaptureLoop()
+    }
+
+    private func verifyPermissions(permissionManager: PermissionManager) -> Bool {
         guard CGPreflightScreenCaptureAccess() else {
             ToastHUDController.shared.show(
                 message: OmniL10n.loc("需要屏幕录制权限以进行长截图"),
@@ -36,7 +95,7 @@ final class ScrollingCaptureService: NSObject {
                 accent: .orange
             )
             permissionManager.request(.screenRecording)
-            return
+            return false
         }
         guard AXIsProcessTrusted() else {
             ToastHUDController.shared.show(
@@ -45,129 +104,174 @@ final class ScrollingCaptureService: NSObject {
                 accent: .orange
             )
             permissionManager.request(.accessibility)
-            return
+            return false
         }
-        let mouse = NSEvent.mouseLocation
-        guard let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
-        screen = target
-        isActive = true
-
-        let panel = ScrollRegionSelectPanel(screen: target) { [weak self] rect in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.selectPanel = nil
-                guard let rect, rect.width >= 40, rect.height >= 40 else {
-                    self.isActive = false
-                    return
-                }
-                self.regionPoints = rect
-                self.beginAutoScroll()
-            }
-        }
-        selectPanel = panel
-        panel.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        return true
     }
 
-    // MARK: - Auto scroll loop
+    // MARK: - Capture loop
 
-    private func beginAutoScroll() {
+    private func beginCaptureLoop() {
         guard let screen else { finish(cancelled: true); return }
         showControlBar(on: screen)
         installEscMonitor()
         loopTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            var accumulator: StitchAccumulator?
+            if let prev = self.previousExternalApp, !prev.isTerminated {
+                prev.activate(options: [])
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+            guard self.isActive else { return }
+            if !self.isManualMode {
+                self.moveCursorOnceToRegion()
+            }
+
+            do {
+                try await self.prepareCaptureFilter(on: screen)
+            } catch {
+                self.finish(cancelled: false, engine: nil)
+                return
+            }
+
+            var engine: ScrollStitchEngine?
             var noProgressStreak = 0
-            var frameIndex = 0
-            while self.isActive, frameIndex < Self.maxFrames {
+            var didFallbackToManual = false
+
+            while self.isActive, (engine?.frameCount ?? 0) < Self.maxFrames {
                 do {
                     guard let frame = try await self.captureRegionFrame() else { break }
-                    if let acc = accumulator {
-                        let added = acc.append(frame: frame)
+                    if let eng = engine {
+                        let added = eng.append(frame: frame)
                         if added == 0 {
                             noProgressStreak += 1
-                            if noProgressStreak >= 2 {
-                                self.scrollNeverProgressed = acc.height <= self.firstFrameHeight
-                                break
+                            if !self.isManualMode && noProgressStreak >= 3 {
+                                if eng.frameCount <= 1 && !didFallbackToManual {
+                                    didFallbackToManual = true
+                                    self.isManualMode = true
+                                    self.refreshModeButton()
+                                    self.statusLabel?.stringValue = OmniL10n.loc("自动滚动无响应，请手动滚轮滚动后点「完成」")
+                                    noProgressStreak = 0
+                                } else if eng.frameCount > 1 {
+                                    break
+                                }
                             }
                         } else {
                             noProgressStreak = 0
+                            self.updateStatus(
+                                frames: eng.frameCount,
+                                heightPoints: eng.height / max(1, Int(screen.backingScaleFactor))
+                            )
                         }
-                        if acc.height >= Self.maxStitchedHeight { break }
+                        if eng.height >= Self.maxStitchedHeight { break }
                     } else {
-                        accumulator = StitchAccumulator(firstFrame: frame)
-                        self.currentAccumulator = accumulator
-                        self.firstFrameHeight = accumulator?.height ?? 0
+                        engine = ScrollStitchEngine(firstFrame: frame, maxHeight: Self.maxStitchedHeight)
+                        self.currentEngine = engine
+                        if let eng = engine {
+                            self.updateStatus(
+                                frames: eng.frameCount,
+                                heightPoints: eng.height / max(1, Int(screen.backingScaleFactor))
+                            )
+                        }
                     }
-                    frameIndex += 1
-                    self.updateStatus(frames: frameIndex, heightPoints: (accumulator?.height ?? 0) / max(1, Int(screen.backingScaleFactor)))
                 } catch {
                     break
                 }
-                if frameIndex >= Self.maxFrames { break }
-                self.postScrollDown()
-                try? await Task.sleep(for: .milliseconds(480))
+
+                if (engine?.frameCount ?? 0) >= Self.maxFrames { break }
+
+                if self.isManualMode {
+                    try? await Task.sleep(for: .milliseconds(220))
+                } else {
+                    self.postScrollDown()
+                    try? await Task.sleep(for: .milliseconds(480))
+                }
             }
+
             if self.isActive {
-                self.finish(cancelled: false, accumulator: accumulator)
+                self.finish(cancelled: false, engine: engine)
             }
         }
     }
 
-    private func captureRegionFrame() async throws -> CGImage? {
-        guard let screen else { return nil }
+    private func prepareCaptureFilter(on screen: NSScreen) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let screenNumber = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
         guard let display = content.displays.first(where: { $0.displayID == screenNumber }) ?? content.displays.first else {
-            return nil
+            throw NSError(domain: "OmniKit.ScrollCapture", code: -1)
         }
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
-        let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
-        let config = SCStreamConfiguration()
-        config.width = Int(screen.frame.width * screen.backingScaleFactor)
-        config.height = Int(screen.frame.height * screen.backingScaleFactor)
-        config.showsCursor = false
-        let full = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        let scale = screen.backingScaleFactor
-        let pixelRect = CGRect(
-            x: regionPoints.minX * scale,
-            y: (screen.frame.height - regionPoints.maxY) * scale,
-            width: regionPoints.width * scale,
-            height: regionPoints.height * scale
-        ).integral
-        return full.cropping(to: pixelRect)
+        cachedFilter = SCContentFilter(display: display, excludingWindows: ownWindows)
     }
 
-    private func postScrollDown() {
-        guard let screen else { return }
+    private func captureRegionFrame() async throws -> CGImage? {
+        guard let screen, let filter = cachedFilter else { return nil }
+        let scale = screen.backingScaleFactor
+        let config = SCStreamConfiguration()
+        config.sourceRect = CGRect(
+            x: regionPoints.minX,
+            y: screen.frame.height - regionPoints.maxY,
+            width: regionPoints.width,
+            height: regionPoints.height
+        )
+        config.width = max(1, Int(regionPoints.width * scale))
+        config.height = max(1, Int(regionPoints.height * scale))
+        config.showsCursor = false
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
+    private func moveCursorOnceToRegion() {
+        guard !didMoveMouseInitially, let screen else { return }
+        didMoveMouseInitially = true
         let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
         let centerAppKit = NSPoint(x: screen.frame.minX + regionPoints.midX, y: screen.frame.minY + regionPoints.midY)
         let quartzPoint = CGPoint(x: centerAppKit.x, y: primaryHeight - centerAppKit.y)
         let source = CGEventSource(stateID: .hidSystemState)
-        // Move the cursor over the region first so the scroll targets the right view.
         CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: quartzPoint, mouseButton: .left)?.post(tap: .cghidEventTap)
-        if let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1, wheel1: -6, wheel2: 0, wheel3: 0) {
+    }
+
+    private func postScrollDown() {
+        guard let screen else { return }
+        // Do not hijack scroll/pointer while the user hovers near the floating control bar.
+        if let barFrame = controlPanel?.frame.insetBy(dx: -12, dy: -12),
+           barFrame.contains(NSEvent.mouseLocation) {
+            return
+        }
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
+        let centerAppKit = NSPoint(x: screen.frame.minX + regionPoints.midX, y: screen.frame.minY + regionPoints.midY)
+        let quartzPoint = CGPoint(x: centerAppKit.x, y: primaryHeight - centerAppKit.y)
+        let lines = Int32(-max(3, min(8, Int(regionPoints.height / 90))))
+        let source = CGEventSource(stateID: .hidSystemState)
+        if let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0) {
             event.location = quartzPoint
             event.post(tap: .cghidEventTap)
         }
     }
 
-    // MARK: - Finish / cancel
+    // MARK: - Finish / cancel / mode toggle
+
+    @objc private func toggleModeButtonTapped() {
+        isManualMode.toggle()
+        refreshModeButton()
+        if !isManualMode {
+            didMoveMouseInitially = false
+            moveCursorOnceToRegion()
+        }
+        if let eng = currentEngine, let screen {
+            updateStatus(frames: eng.frameCount, heightPoints: eng.height / max(1, Int(screen.backingScaleFactor)))
+        }
+    }
 
     @objc private func finishButtonTapped() {
-        finish(cancelled: false, accumulator: currentAccumulator)
+        finish(cancelled: false, engine: currentEngine)
     }
 
     @objc private func cancelButtonTapped() {
         finish(cancelled: true)
     }
 
-    private var currentAccumulator: StitchAccumulator?
-
-    private func finish(cancelled: Bool, accumulator: StitchAccumulator? = nil) {
-        let acc = accumulator ?? currentAccumulator
+    private func finish(cancelled: Bool, engine: ScrollStitchEngine? = nil) {
+        let eng = engine ?? currentEngine
         isActive = false
         loopTask?.cancel()
         loopTask = nil
@@ -178,31 +282,35 @@ final class ScrollingCaptureService: NSObject {
         controlPanel?.orderOut(nil)
         controlPanel = nil
         statusLabel = nil
-        currentAccumulator = nil
-        guard !cancelled, let acc, let image = acc.makeImage() else {
+        modeButton = nil
+        currentEngine = nil
+        cachedFilter = nil
+        previousExternalApp = nil
+
+        guard !cancelled, let eng, let image = eng.makeImage() else {
             if !cancelled {
                 ToastHUDController.shared.show(message: OmniL10n.loc("长截图拼接失败"), symbol: "exclamationmark.triangle", accent: .red)
             }
             return
         }
-        if scrollNeverProgressed {
-            scrollNeverProgressed = false
-            ToastHUDController.shared.show(message: OmniL10n.loc("页面没有滚动（该应用可能不支持自动滚动），已保存当前画面"), symbol: "arrow.down.doc", accent: .orange)
-        }
-        onFinish?(image)
+        let wasSingleFrameStatic = eng.frameCount <= 1
+        onFinish?(image, wasSingleFrameStatic)
     }
 
     // MARK: - Control bar UI
 
     private func showControlBar(on screen: NSScreen) {
-        let width: CGFloat = 300
+        let width: CGFloat = 416
         let height: CGFloat = 44
+        let vis = screen.visibleFrame
         var originX = screen.frame.minX + regionPoints.midX - width / 2
-        originX = max(screen.frame.minX + 8, min(originX, screen.frame.maxX - width - 8))
+        originX = max(vis.minX + 8, min(originX, vis.maxX - width - 8))
         var originY = screen.frame.minY + regionPoints.minY - height - 10
-        if originY < screen.visibleFrame.minY + 4 {
+        if originY < vis.minY + 8 {
             originY = screen.frame.minY + regionPoints.maxY + 10
         }
+        originY = max(vis.minY + 8, min(originY, vis.maxY - height - 8))
+
         let panel = NSPanel(
             contentRect: NSRect(x: originX, y: originY, width: width, height: height),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -213,6 +321,7 @@ final class ScrollingCaptureService: NSObject {
         panel.backgroundColor = .clear
         panel.level = .statusBar
         panel.hasShadow = true
+        panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let container = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
@@ -225,14 +334,23 @@ final class ScrollingCaptureService: NSObject {
         let label = NSTextField(labelWithString: OmniL10n.loc("长截图拼接中…"))
         label.font = .systemFont(ofSize: 12, weight: .medium)
         label.textColor = .labelColor
-        label.frame = NSRect(x: 12, y: 12, width: 150, height: 20)
+        label.lineBreakMode = .byTruncatingTail
+        label.frame = NSRect(x: 12, y: 12, width: 196, height: 20)
         container.addSubview(label)
         statusLabel = label
+
+        let modeBtn = NSButton(title: OmniL10n.loc("自动滚"), target: self, action: #selector(toggleModeButtonTapped))
+        modeBtn.bezelStyle = .rounded
+        modeBtn.controlSize = .small
+        modeBtn.frame = NSRect(x: width - 204, y: 8, width: 70, height: 28)
+        container.addSubview(modeBtn)
+        modeButton = modeBtn
+        refreshModeButton()
 
         let finishButton = NSButton(title: OmniL10n.loc("完成"), target: self, action: #selector(finishButtonTapped))
         finishButton.bezelStyle = .rounded
         finishButton.controlSize = .small
-        finishButton.frame = NSRect(x: width - 132, y: 8, width: 60, height: 28)
+        finishButton.frame = NSRect(x: width - 130, y: 8, width: 60, height: 28)
         container.addSubview(finishButton)
 
         let cancelButton = NSButton(title: OmniL10n.loc("取消"), target: self, action: #selector(cancelButtonTapped))
@@ -246,6 +364,10 @@ final class ScrollingCaptureService: NSObject {
         panel.orderFrontRegardless()
     }
 
+    private func refreshModeButton() {
+        modeButton?.title = isManualMode ? OmniL10n.loc("手动滚") : OmniL10n.loc("自动滚")
+    }
+
     private func updateStatus(frames: Int, heightPoints: Int) {
         statusLabel?.stringValue = OmniL10n.locf("已拼接 %d 帧 · 高约 %d pt", frames, heightPoints)
     }
@@ -254,6 +376,10 @@ final class ScrollingCaptureService: NSObject {
         escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 {
                 Task { @MainActor [weak self] in self?.finish(cancelled: true) }
+                return nil
+            }
+            if event.keyCode == 36 || event.keyCode == 76 {
+                Task { @MainActor [weak self] in self?.finish(cancelled: false) }
                 return nil
             }
             return event
@@ -265,114 +391,6 @@ final class ScrollingCaptureService: NSObject {
                 Task { @MainActor [weak self] in self?.finish(cancelled: true) }
             }
         }
-    }
-}
-
-// MARK: - Row-signature stitcher
-
-/// Accumulates RGBA frames vertically, detecting the overlap between the accumulated
-/// image's tail rows and the next frame's head rows via per-row FNV hashes.
-private final class StitchAccumulator {
-    let width: Int
-    private(set) var height: Int = 0
-    private var bytes: [UInt8] = []
-    private var rowHashes: [UInt64] = []
-    private var lastFrameHashes: [UInt64] = []
-
-    init?(firstFrame: CGImage) {
-        guard let raster = Self.rasterize(firstFrame) else { return nil }
-        width = raster.width
-        bytes = raster.bytes
-        rowHashes = raster.rowHashes
-        height = raster.height
-        lastFrameHashes = raster.rowHashes
-    }
-
-    /// Returns the number of new rows appended (0 when the frame did not advance).
-    @discardableResult
-    func append(frame: CGImage) -> Int {
-        guard frame.width == width, let raster = Self.rasterize(frame) else { return 0 }
-        if raster.rowHashes == lastFrameHashes { return 0 }
-        lastFrameHashes = raster.rowHashes
-
-        let maxOverlap = min(height, raster.height)
-        var overlap = 0
-        // Require a solid anchor so coincidental matches on blank rows don't collapse content.
-        let minAnchor = min(6, maxOverlap)
-        outer: for candidate in stride(from: maxOverlap, through: minAnchor, by: -1) {
-            for i in 0..<candidate {
-                if rowHashes[height - candidate + i] != raster.rowHashes[i] { continue outer }
-            }
-            overlap = candidate
-            break
-        }
-        let newRows = raster.height - overlap
-        guard newRows > 0 else { return 0 }
-        let rowBytes = width * 4
-        bytes.append(contentsOf: raster.bytes[(overlap * rowBytes)...])
-        rowHashes.append(contentsOf: raster.rowHashes[overlap...])
-        height += newRows
-        return newRows
-    }
-
-    func makeImage() -> CGImage? {
-        let rowBytes = width * 4
-        var copy = bytes
-        return copy.withUnsafeMutableBytes { raw -> CGImage? in
-            guard let base = raw.baseAddress,
-                  let ctx = CGContext(
-                    data: base,
-                    width: width,
-                    height: height,
-                    bitsPerComponent: 8,
-                    bytesPerRow: rowBytes,
-                    space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                  ) else { return nil }
-            return ctx.makeImage()
-        }
-    }
-
-    private static func rasterize(_ image: CGImage) -> (width: Int, height: Int, bytes: [UInt8], rowHashes: [UInt64])? {
-        let width = image.width
-        let height = image.height
-        guard width > 0, height > 0 else { return nil }
-        let rowBytes = width * 4
-        var bytes = [UInt8](repeating: 0, count: rowBytes * height)
-        let ok = bytes.withUnsafeMutableBytes { raw -> Bool in
-            guard let base = raw.baseAddress,
-                  let ctx = CGContext(
-                    data: base,
-                    width: width,
-                    height: height,
-                    bitsPerComponent: 8,
-                    bytesPerRow: rowBytes,
-                    space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                  ) else { return false }
-            ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return true
-        }
-        guard ok else { return nil }
-        var hashes: [UInt64] = []
-        hashes.reserveCapacity(height)
-        for row in 0..<height {
-            var hash: UInt64 = 0xcbf29ce484222325
-            let rowStart = row * rowBytes
-            var x = 0
-            while x < width {
-                let offset = rowStart + x * 4
-                hash ^= UInt64(bytes[offset])
-                hash = hash &* 0x100000001b3
-                hash ^= UInt64(bytes[offset + 1])
-                hash = hash &* 0x100000001b3
-                hash ^= UInt64(bytes[offset + 2])
-                hash = hash &* 0x100000001b3
-                x += 7
-            }
-            hashes.append(hash)
-        }
-        return (width, height, bytes, hashes)
     }
 }
 

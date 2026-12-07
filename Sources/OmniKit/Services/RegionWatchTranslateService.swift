@@ -1,25 +1,28 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import Observation
 import OmniKitCore
 @preconcurrency import ScreenCaptureKit
 
 /// Continuous region translation: watches a user-selected screen region (e.g. a video's
 /// subtitle area), OCRs it on an interval and shows the translation in a subtitle bar
 /// pinned under the region whenever the recognized text changes.
+@Observable
 @MainActor
 final class RegionWatchTranslateService: NSObject {
-    private var selectPanel: NSPanel?
-    private var subtitlePanel: NSPanel?
-    private var subtitleLabel: NSTextField?
-    private var loopTask: Task<Void, Never>?
-    private var escMonitor: Any?
-    private var globalEscMonitor: Any?
-    private var isActive = false
+    @ObservationIgnored private var selectPanel: NSPanel?
+    @ObservationIgnored private var subtitlePanel: NSPanel?
+    @ObservationIgnored private var subtitleLabel: NSTextField?
+    @ObservationIgnored private var loopTask: Task<Void, Never>?
+    @ObservationIgnored private var escMonitor: Any?
+    @ObservationIgnored private var cachedFilter: SCContentFilter?
+    private(set) var isActive: Bool = false
 
     private var screen: NSScreen?
     private var regionPoints: CGRect = .zero
     private var lastRecognized: String = ""
+    private var emptyStreak: Int = 0
     private weak var translationService: TranslationService?
 
     func start(permissionManager: PermissionManager, translationService: TranslationService) {
@@ -65,12 +68,12 @@ final class RegionWatchTranslateService: NSObject {
         loopTask = nil
         if let escMonitor { NSEvent.removeMonitor(escMonitor) }
         escMonitor = nil
-        if let globalEscMonitor { NSEvent.removeMonitor(globalEscMonitor) }
-        globalEscMonitor = nil
         subtitlePanel?.orderOut(nil)
         subtitlePanel = nil
         subtitleLabel = nil
+        cachedFilter = nil
         lastRecognized = ""
+        emptyStreak = 0
     }
 
     private func beginWatch() {
@@ -78,23 +81,16 @@ final class RegionWatchTranslateService: NSObject {
         showSubtitleBar(on: screen)
         if let translationService {
             let message = translationService.activeEngineIsRemote
-                ? OmniL10n.loc("区域持续翻译已开启：识别到的文字会发送到当前翻译引擎（网络服务）处理，Esc 或点字幕条 ✕ 停止")
-                : OmniL10n.loc("区域持续翻译已开启（本地引擎处理），Esc 或点字幕条 ✕ 停止")
+                ? OmniL10n.loc("区域持续翻译已开启：识别到的文字会发送到当前翻译引擎（网络服务）处理，点字幕条 ✕ 或菜单栏停止")
+                : OmniL10n.loc("区域持续翻译已开启（本地引擎处理），点字幕条 ✕ 或菜单栏停止")
             ToastHUDController.shared.show(message: message, symbol: "captions.bubble", accent: .indigo)
         }
         escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 {
+            if event.keyCode == 53, let panel = self?.subtitlePanel, event.window === panel {
                 Task { @MainActor [weak self] in self?.stop() }
                 return nil
             }
             return event
-        }
-        // The watched app (e.g. a video player) is frontmost, so Esc must also be
-        // observed globally (requires the Accessibility permission).
-        globalEscMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 {
-                Task { @MainActor [weak self] in self?.stop() }
-            }
         }
         loopTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -111,7 +107,16 @@ final class RegionWatchTranslateService: NSObject {
             guard let frame = try await captureRegionFrame() else { return }
             let lines = await ScreenshotService.recognizeTextLines(from: frame)
             let text = lines.map(\.text).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty, text != lastRecognized else { return }
+            if text.isEmpty {
+                emptyStreak += 1
+                if emptyStreak >= 2 && !lastRecognized.isEmpty {
+                    lastRecognized = ""
+                    updateSubtitle(OmniL10n.loc("等待字幕…"))
+                }
+                return
+            }
+            emptyStreak = 0
+            guard text != lastRecognized, !Self.isMinorOCRJitter(text, lastRecognized) else { return }
             lastRecognized = text
             let result = await translationService.translate(text, recordHistory: false)
             guard isActive else { return }
@@ -119,14 +124,25 @@ final class RegionWatchTranslateService: NSObject {
                 updateSubtitle(result.translatedText)
             }
         } catch {
-            // Transient capture failures (e.g. screen locked) are ignored; the loop retries.
+            cachedFilter = nil
         }
     }
 
-    /// Captures just the watched region using SCStreamConfiguration.sourceRect.
-    /// Returns nil when the result does not match the expected region size, so the
-    /// caller can fall back to a full-display capture + crop.
-    private func captureRegionOnly(screen: NSScreen) async throws -> CGImage? {
+    private static func isMinorOCRJitter(_ lhs: String, _ rhs: String) -> Bool {
+        guard !lhs.isEmpty, !rhs.isEmpty else { return false }
+        let minLen = min(lhs.count, rhs.count)
+        guard minLen >= 8, abs(lhs.count - rhs.count) <= 1 else { return false }
+        let a = Array(lhs)
+        let b = Array(rhs)
+        var i = 0
+        while i < min(a.count, b.count), a[i] == b[i] { i += 1 }
+        var j = 0
+        while j < min(a.count - i, b.count - i), a[a.count - 1 - j] == b[b.count - 1 - j] { j += 1 }
+        return (a.count - i - j) <= 1 && (b.count - i - j) <= 1
+    }
+
+    private func ensureFilter(for screen: NSScreen) async throws -> SCContentFilter? {
+        if let cachedFilter { return cachedFilter }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let screenNumber = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
         guard let display = content.displays.first(where: { $0.displayID == screenNumber }) ?? content.displays.first else {
@@ -135,9 +151,17 @@ final class RegionWatchTranslateService: NSObject {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
         let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
+        cachedFilter = filter
+        return filter
+    }
+
+    /// Captures just the watched region using SCStreamConfiguration.sourceRect.
+    /// Returns nil when the result does not match the expected region size, so the
+    /// caller can fall back to a full-display capture + crop.
+    private func captureRegionOnly(screen: NSScreen) async throws -> CGImage? {
+        guard let filter = try await ensureFilter(for: screen) else { return nil }
         let scale = screen.backingScaleFactor
         let config = SCStreamConfiguration()
-        // sourceRect and regionPoints both live in screen-local point coordinates.
         let localX = regionPoints.minX
         let localY = screen.frame.height - regionPoints.maxY
         config.sourceRect = CGRect(x: localX, y: localY, width: regionPoints.width, height: regionPoints.height)
@@ -151,20 +175,10 @@ final class RegionWatchTranslateService: NSObject {
 
     private func captureRegionFrame() async throws -> CGImage? {
         guard let screen else { return nil }
-        // Preferred path: capture only the watched region via sourceRect (a full-display
-        // capture every tick is needlessly expensive). Falls back to full capture + crop
-        // whenever the region capture is unavailable or returns an unexpected size.
         if let regionImage = try? await captureRegionOnly(screen: screen) {
             return regionImage
         }
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        let screenNumber = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
-        guard let display = content.displays.first(where: { $0.displayID == screenNumber }) ?? content.displays.first else {
-            return nil
-        }
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
-        let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
+        guard let filter = try await ensureFilter(for: screen) else { return nil }
         let config = SCStreamConfiguration()
         config.width = Int(screen.frame.width * screen.backingScaleFactor)
         config.height = Int(screen.frame.height * screen.backingScaleFactor)
@@ -185,12 +199,15 @@ final class RegionWatchTranslateService: NSObject {
     private func showSubtitleBar(on screen: NSScreen) {
         let width = max(280, regionPoints.width)
         let height: CGFloat = 64
+        let vis = screen.visibleFrame
         var originX = screen.frame.minX + regionPoints.minX + (regionPoints.width - width) / 2
-        originX = max(screen.frame.minX + 8, min(originX, screen.frame.maxX - width - 8))
+        originX = max(vis.minX + 8, min(originX, vis.maxX - width - 8))
         var originY = screen.frame.minY + regionPoints.minY - height - 8
-        if originY < screen.visibleFrame.minY + 4 {
+        if originY < vis.minY + 8 {
             originY = screen.frame.minY + regionPoints.maxY + 8
         }
+        originY = max(vis.minY + 8, min(originY, vis.maxY - height - 8))
+
         let panel = NSPanel(
             contentRect: NSRect(x: originX, y: originY, width: width, height: height),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -201,6 +218,7 @@ final class RegionWatchTranslateService: NSObject {
         panel.backgroundColor = .clear
         panel.level = .statusBar
         panel.hasShadow = true
+        panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let container = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
@@ -210,12 +228,12 @@ final class RegionWatchTranslateService: NSObject {
         container.layer?.cornerRadius = 10
         container.layer?.masksToBounds = true
 
-        let label = NSTextField(wrappingLabelWithString: OmniL10n.loc("区域持续翻译已启动，等待字幕…（Esc 停止）"))
+        let label = NSTextField(wrappingLabelWithString: OmniL10n.loc("区域持续翻译已启动，等待字幕…"))
         label.font = .systemFont(ofSize: 14, weight: .medium)
         label.textColor = .white
         label.alignment = .center
         label.maximumNumberOfLines = 3
-        label.frame = NSRect(x: 12, y: 8, width: width - 24, height: height - 16)
+        label.frame = NSRect(x: 12, y: 8, width: max(120, width - 42), height: height - 16)
         container.addSubview(label)
         subtitleLabel = label
 

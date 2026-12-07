@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import AppKit
 import OmniKitCore
 import SwiftUI
@@ -21,11 +22,23 @@ struct ScreenRecorderView: View {
             HStack(spacing: 10) {
                 if recorder.isRecording {
                     OmniBadge(
-                        text: appState.t(String(format: OmniL10n.loc("录制中 %.1fs · %d 帧"), recorder.elapsedSeconds, recorder.capturedFrameCount),
+                        text: recorder.isPaused
+                            ? appState.t("已暂停", "Paused")
+                            : appState.t(String(format: OmniL10n.loc("录制中 %.1fs · %d 帧"), recorder.elapsedSeconds, recorder.capturedFrameCount),
                                          String(format: "REC %.1fs · %d frames", recorder.elapsedSeconds, recorder.capturedFrameCount)),
-                        color: .red,
-                        showDot: true
+                        color: recorder.isPaused ? .orange : .red,
+                        showDot: !recorder.isPaused
                     )
+                    OmniActionButton(
+                        title: recorder.isPaused ? appState.t("继续", "Resume") : appState.t("暂停", "Pause"),
+                        systemImage: recorder.isPaused ? "play.fill" : "pause.fill",
+                        role: .secondary
+                    ) {
+                        recorder.togglePause()
+                    }
+                    OmniActionButton(title: appState.t("放弃", "Discard"), systemImage: "xmark", role: .secondary) {
+                        recorder.cancelRecording()
+                    }
                     OmniActionButton(title: appState.t("停止并导出", "Stop & Export"), systemImage: "stop.circle.fill", role: .destructive) {
                         recorder.stopRecording()
                     }
@@ -71,7 +84,7 @@ struct ScreenRecorderView: View {
                         }
                     }
 
-                    if recorder.config.format == .mp4 && recorder.config.recordMicrophone && AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
+                    if recorder.config.format == .mp4 && recorder.config.recordMicrophone && !appState.permissionManager.hasMicrophone {
                         OmniCard(padding: 12, highlightBorder: .yellow.opacity(0.45)) {
                             HStack(spacing: 10) {
                                 Image(systemName: "mic.badge.plus")
@@ -81,9 +94,7 @@ struct ScreenRecorderView: View {
                                     .font(.system(size: 12.5))
                                 Spacer()
                                 OmniActionButton(title: OmniL10n.loc("请求麦克风权限"), role: .secondary, height: 26) {
-                                    AVCaptureDevice.requestAccess(for: .audio) { _ in
-                                        Task { @MainActor in appState.permissionManager.refresh() }
-                                    }
+                                    appState.permissionManager.request(.microphone)
                                 }
                             }
                         }
@@ -104,7 +115,7 @@ struct ScreenRecorderView: View {
                                         .font(.system(size: 12))
                                         .foregroundStyle(.secondary)
                                     OmniSegmentedControl(
-                                        options: [(8, "8"), (10, "10"), (15, "15"), (24, "24")],
+                                        options: [(10, "10"), (15, "15"), (24, "24"), (30, "30"), (60, "60")],
                                         selection: $bindableRecorder.config.fps
                                     )
                                 }
@@ -114,7 +125,7 @@ struct ScreenRecorderView: View {
                                         .font(.system(size: 12))
                                         .foregroundStyle(.secondary)
                                     OmniSegmentedControl(
-                                        options: [(720, "720p"), (960, "960p"), (1280, "1280p")],
+                                        options: [(720, "720px"), (1280, "1280px"), (1920, "1920px"), (0, appState.t("原画", "Original"))],
                                         selection: $bindableRecorder.config.maxWidth
                                     )
                                 }
@@ -142,7 +153,11 @@ struct ScreenRecorderView: View {
 
                             Toggle(appState.t("同时叠加麦克风解说人声（MP4 / macOS 15+）", "Mix microphone narration track (MP4 / macOS 15+)"), isOn: $bindableRecorder.config.recordMicrophone)
                                 .font(.system(size: 12.5))
-                                .disabled(recorder.config.format == .gif || recorder.isRecording)
+                                .disabled({
+                                    let unsupportedOS: Bool
+                                    if #available(macOS 15.0, *) { unsupportedOS = false } else { unsupportedOS = true }
+                                    return unsupportedOS || recorder.config.format == .gif || recorder.isRecording
+                                }())
 
                             Toggle(appState.t("导出完成后自动将文件复制到剪贴板（可直接粘贴到 GitHub / 聊天窗）", "Copy exported file URL to clipboard on finish"), isOn: $bindableRecorder.config.copyToClipboardOnFinish)
                                 .font(.system(size: 12.5))
@@ -242,6 +257,11 @@ private struct RecordingTrimSheet: View {
 
     @State private var startSeconds: Double = 0
     @State private var endSeconds: Double = 0
+    @State private var player: AVPlayer?
+
+    private var maxDuration: Double {
+        max(0.2, record.durationSeconds)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -251,11 +271,27 @@ private struct RecordingTrimSheet: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
 
+            if let player {
+                VideoPlayer(player: player)
+                    .frame(width: 520, height: 270)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.8)
+                    )
+            }
+
             HStack {
                 Text(OmniL10n.loc("开始"))
                     .font(.system(size: 12))
                     .frame(width: 36, alignment: .leading)
-                Slider(value: $startSeconds, in: 0...max(0.1, record.durationSeconds - 0.1), step: 0.1)
+                Slider(value: $startSeconds, in: 0...max(0.1, maxDuration - 0.1), step: 0.1)
+                    .onChange(of: startSeconds) { _, next in
+                        if next > endSeconds - 0.1 {
+                            endSeconds = min(maxDuration, next + 0.1)
+                        }
+                        seekPreview(to: next)
+                    }
                 Text(String(format: "%.1fs", startSeconds))
                     .font(.system(size: 12, design: .monospaced))
                     .frame(width: 52, alignment: .trailing)
@@ -264,7 +300,13 @@ private struct RecordingTrimSheet: View {
                 Text(OmniL10n.loc("结束"))
                     .font(.system(size: 12))
                     .frame(width: 36, alignment: .leading)
-                Slider(value: $endSeconds, in: 0.1...max(0.2, record.durationSeconds), step: 0.1)
+                Slider(value: $endSeconds, in: 0.1...maxDuration, step: 0.1)
+                    .onChange(of: endSeconds) { _, next in
+                        if next < startSeconds + 0.1 {
+                            startSeconds = max(0, next - 0.1)
+                        }
+                        seekPreview(to: next)
+                    }
                 Text(String(format: "%.1fs", endSeconds))
                     .font(.system(size: 12, design: .monospaced))
                     .frame(width: 52, alignment: .trailing)
@@ -282,10 +324,20 @@ private struct RecordingTrimSheet: View {
             }
         }
         .padding(18)
-        .frame(width: 440)
+        .frame(width: 556)
         .onAppear {
             startSeconds = 0
-            endSeconds = record.durationSeconds
+            endSeconds = maxDuration
+            player = AVPlayer(url: record.url)
         }
+        .onDisappear {
+            player?.pause()
+            player = nil
+        }
+    }
+
+    private func seekPreview(to seconds: Double) {
+        let time = CMTime(seconds: seconds, preferredTimescale: 600)
+        player?.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
     }
 }

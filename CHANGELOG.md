@@ -5,6 +5,24 @@ All notable changes to **OmniKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-07
+
+### Added
+- **Long Capture v2 & Complete Entry Points**: Built a two-stage coarse/fine SAD/MAD stitching engine (`ScrollStitchEngine` with gutter/scrollbar masking and sticky header/footer stripping), dual **Auto / Manual** scroll modes with live toggle & auto-fallback on stall, and a scrollable zoomable result window (`LongCaptureResultWindowController`: `50% / Fit / 100%`, Copy, Save PNG, Pin, OCR, Translate). Added Long Capture and Region Watch entry points to Screenshot Overlay (`L`), Menu Bar Popover tiles, Menu Bar right-click menu, Command Palette (`cmd.scrollingCapture`, `cmd.regionWatchTranslate`), and global shortcuts (`⌃⌥L`, `⌃⌥T`).
+- **Visual Screen Recorder Upgrades**: Added live `AVKit` `VideoPlayer` trim preview with non-crossing seek sliders and non-overwriting output filenames, up to `60fps` MP4 & `Original` resolution, Pause/Resume & Discard controls, real VFR GIF frame timing (`SCFrameStatus.complete`), right-click Camera PiP customization menu (circle/roundedRect, size, horizontal mirror, camera switcher, hide), and `Esc` countdown cancel.
+- **Window Management Multi-Monitor & Undo**: Added **Undo Last Snap** (`cmd.windowUndo` + Window Manager button), bottom-left/bottom-right drag-snap quarters, multi-monitor shared-edge suppression, unfocused window titlebar drag-snap, and per-display `displayID` workspace restore.
+- **Clipboard Privacy & Extension Install Guardrails**: Added user-editable Clipboard privacy bundle exclusions, `⌥⌫` quick delete (freeing `⌘⌫` in search), double-click paste & Plain Text buttons, `ExtensionManifestEngine.inspectExtensionFolder` pre-install permission & source confirmation sheet, uninstall alert confirmation, persistent example seeding guard, and duplicate-click protection while an extension is running.
+
+### Changed
+- **Conflict-Free Default Global Hotkeys**: Replaced colliding `⇧⌘` and bare `⌥+Letter` defaults with conflict-free `⌃⇧` / `⌃⌥` chords across all 29 actions, added live registration conflict tracking (`Conflict` badge in Settings → Shortcuts), and hid disabled shortcut badges across UI views.
+- **Hover & Selection Translation Engine v2**: Pre-enables `AXEnhancedUserInterface` / `AXManualAccessibility`, adds `AXTextMarker` word/line range extraction, UTF-16 surrogate-pair-safe `TranslationEngine.extractTokenAroundCursor`, word-level Vision OCR bounding-box fallback (excluding OmniKit's own windows), Caps Lock/Fn-safe Option modifier mask, Option-up hover reset, `.zhHant` auto-flip to `.en` on Chinese input, and `Esc` dismissal restoring previous external app focus.
+- **Off-Main-Thread Telemetry & Command Palette Caching**: Moved `SystemMetricsSampler` 1.5s IOKit/HID polling off `@MainActor` onto a serial utility queue; cached Command Palette `filteredActions` via `rebuildFilteredActions()` and `batchUpdate(...)` with per-keyword `bestScore` + frecency across all scopes, focus restoration on `Esc`/toggle, Caps Lock-safe `Tab`, stable preview `HStack`, and `⌘1~9` index visibility; surfaced CPU/GPU die temperatures on all Macs (desktop and laptop) in a horizontal scrollable strip.
+- **6-Locale LAN Share Mobile Portal**: Localized mobile portal & PIN verification HTML pages across all 6 languages (`<html lang="...">`), added plain-HTTP `document.execCommand('copy')` fallback with `"Copied ✓"` feedback, replaced mutable index downloads with stable per-file UUIDs, rejected dropped directories with an orange warning toast, and reflowed the top toolbar into 2 tidy rows.
+
+### Fixed
+- Fixed smart `Esc` in standalone tool windows (blurs active text editors before closing), Popover Quit confirmation during active sessions, Pin window right-click `OCR` / `Translate` items & `Esc` responsiveness, `RegionWatchTranslateService` global `Esc` hijacking & OCR jitter suppression, `ClipboardStore` RTF/file overwrite & simultaneous `.png` + `.tiff` pasteboard writing, `LocalSearchEngine` trailing `.app` suffix stripping, `AIAssistantView` duplicate setup cards, false Screen Recording warning banner in Color Picker, `SettingsView` CPU diagnostics percentage (`cpuTotal * 100`) & `.requiresApproval` Launch-at-Login handling, 2-line adaptive Toast HUD with `NSApp.appearance` sync, and `OmniEmptyState` views for 0-match Hub/Settings searches.
+- Completed idiomatic 6-locale `.lproj` catalogs (**2,852** verified keys via `check_i18n.py --strict`, 0 unwrapped UI strings) and expanded the unit suite to **164** passing tests (`V220Batch1Tests`, `V220Batch2ATests`, `V220Batch2BTests`).
+
 ## [2.1.0] - 2026-12-06
 
 ### Added

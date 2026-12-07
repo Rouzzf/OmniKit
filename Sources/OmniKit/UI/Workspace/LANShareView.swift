@@ -20,54 +20,60 @@ struct LANShareView: View {
         @Bindable var bindableShare = appState.lanShareService
 
         VStack(spacing: 0) {
-            // Top bar
-            HStack(spacing: 10) {
-                OmniActionButton(
-                    title: share.isRunning ? appState.t("停止局域网服务", "Stop LAN Server") : appState.t("开启扫码快传服务", "Start QR Share Server"),
-                    systemImage: share.isRunning ? "stop.circle.fill" : "antenna.radiowaves.left.and.right",
-                    role: share.isRunning ? .destructive : .primary
-                ) {
-                    if !share.isRunning, let p = parsedValidPort {
-                        share.port = p
+            // Top bar (2 compact rows so toggles & PIN badge never clip on narrow windows)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    OmniActionButton(
+                        title: share.isRunning ? appState.t("停止局域网服务", "Stop LAN Server") : appState.t("开启扫码快传服务", "Start QR Share Server"),
+                        systemImage: share.isRunning ? "stop.circle.fill" : "antenna.radiowaves.left.and.right",
+                        role: share.isRunning ? .destructive : .primary
+                    ) {
+                        if !share.isRunning, let p = parsedValidPort {
+                            share.port = p
+                        }
+                        share.toggle()
                     }
-                    share.toggle()
-                }
-                .disabled(!share.isRunning && parsedValidPort == nil)
+                    .disabled(!share.isRunning && parsedValidPort == nil)
 
-                HStack(spacing: 5) {
-                    Text(appState.t("端口", "Port"))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                    TextField("18900", text: $portText)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12, design: .monospaced))
-                        .frame(width: 68)
-                        .disabled(share.isRunning)
-                    if parsedValidPort == nil && !share.isRunning {
-                        Text("1024–65535")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(.red)
+                    HStack(spacing: 5) {
+                        Text(appState.t("端口", "Port"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                        TextField("18900", text: $portText)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12, design: .monospaced))
+                            .frame(width: 68)
+                            .disabled(share.isRunning)
+                        if parsedValidPort == nil && !share.isRunning {
+                            Text("1024–65535")
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(.red)
+                        }
                     }
-                }
 
-                Toggle(appState.t("允许手机传回 Mac", "Allow Mobile Upload"), isOn: $bindableShare.allowUpload)
-                    .font(.system(size: 12))
+                    Spacer()
 
-                Toggle(appState.t("4 位 PIN 码保护", "4-Digit PIN"), isOn: $bindableShare.requirePIN)
-                    .font(.system(size: 12))
-
-                if share.requirePIN {
-                    OmniBadge(text: "PIN: \(share.pinCode)", color: .orange, showDot: true)
-                    OmniActionButton(title: OmniL10n.loc("换 PIN"), role: .secondary, height: 24) {
-                        share.regeneratePIN()
+                    OmniActionButton(title: OmniL10n.loc("打开接收文件夹"), systemImage: "folder", role: .secondary, height: 26) {
+                        try? FileManager.default.createDirectory(at: share.downloadDirectory, withIntermediateDirectories: true)
+                        NSWorkspace.shared.activateFileViewerSelecting([share.downloadDirectory])
                     }
                 }
 
-                Spacer()
+                HStack(spacing: 12) {
+                    Toggle(appState.t("允许手机传回 Mac", "Allow Mobile Upload"), isOn: $bindableShare.allowUpload)
+                        .font(.system(size: 12))
 
-                OmniActionButton(title: OmniL10n.loc("打开接收文件夹"), systemImage: "folder", role: .secondary, height: 26) {
-                    try? FileManager.default.createDirectory(at: share.downloadDirectory, withIntermediateDirectories: true)
-                    NSWorkspace.shared.activateFileViewerSelecting([share.downloadDirectory])
+                    Toggle(appState.t("4 位 PIN 码保护", "4-Digit PIN"), isOn: $bindableShare.requirePIN)
+                        .font(.system(size: 12))
+
+                    if share.requirePIN {
+                        OmniBadge(text: "PIN: \(share.pinCode)", color: .orange, showDot: true)
+                        OmniActionButton(title: OmniL10n.loc("换 PIN"), role: .secondary, height: 24) {
+                            share.regeneratePIN()
+                        }
+                    }
+
+                    Spacer()
                 }
             }
             .padding(.horizontal, 14)

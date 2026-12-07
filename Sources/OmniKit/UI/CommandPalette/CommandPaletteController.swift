@@ -27,6 +27,7 @@ final class CommandPaletteState {
         didSet {
             if oldValue != scope {
                 selectedIndex = 0
+                if !suppressRebuild { rebuildFilteredActions() }
             }
         }
     }
@@ -37,35 +38,113 @@ final class CommandPaletteState {
                 cachedGeneratedUUID = UUID().uuidString.lowercased()
                 cachedGeneratedNanoID = DevToolsEngine.generateNanoIDs(count: 1, length: 21).first ?? ""
                 selectedIndex = 0
+                if !suppressRebuild { rebuildFilteredActions() }
             }
         }
     }
     var selectedIndex: Int = 0
-    var actions: [CommandAction] = []
-    var installedApps: [CommandAction] = []
-    var fileResults: [CommandAction] = []
-    var recentFiles: [CommandAction] = []
+    var actions: [CommandAction] = [] {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
+    var installedApps: [CommandAction] = [] {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
+    var fileResults: [CommandAction] = [] {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
+    var recentFiles: [CommandAction] = [] {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
     var isSearchingFiles: Bool = false
-    var clipboardMatches: [SmartMatchResult] = []
+    var clipboardMatches: [SmartMatchResult] = [] {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
     var clipboardPreviewText: String? = nil
     var appearanceMode: AppAppearanceMode = .system
-    var appLanguage: AppLanguage = .system
-    var installedExtensions: [InstalledOmniExtension] = []
-    var isAIEnabled: Bool = true
-    var isAIReady: Bool = false
-    var extensionListTitle: String? = nil
-    var extensionListItems: [ExtensionListItem] = []
-    var topRecentIDs: [String] = []
+    var appLanguage: AppLanguage = .system {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
+    var installedExtensions: [InstalledOmniExtension] = [] {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
+    var isAIEnabled: Bool = true {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
+    var isAIReady: Bool = false {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
+    var extensionListTitle: String? = nil {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
+    var extensionListItems: [ExtensionListItem] = [] {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
+    var topRecentIDs: [String] = [] {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
     var frecencyBoostProvider: ((String) -> Int)?
     var focusToken: Int = 0
-    var listeningPorts: [PortEntry] = []
-    var publicIPInfo: PublicIPInfo? = nil
-    var localIP: String = "—"
+    var listeningPorts: [PortEntry] = [] {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
+    var publicIPInfo: PublicIPInfo? = nil {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
+    var localIP: String = "—" {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
 
-    private var cachedGeneratedUUID: String = UUID().uuidString.lowercased()
-    private var cachedGeneratedNanoID: String = DevToolsEngine.generateNanoIDs(count: 1, length: 21).first ?? ""
+    private(set) var filteredActions: [CommandAction] = []
+    @ObservationIgnored private var suppressRebuild = false
+    @ObservationIgnored private var cachedGeneratedUUID: String = UUID().uuidString.lowercased()
+    @ObservationIgnored private var cachedGeneratedNanoID: String = DevToolsEngine.generateNanoIDs(count: 1, length: 21).first ?? ""
 
-    var filteredActions: [CommandAction] {
+    func batchUpdate(_ block: () -> Void) {
+        let wasSuppressed = suppressRebuild
+        suppressRebuild = true
+        defer { suppressRebuild = wasSuppressed }
+        block()
+        if !wasSuppressed {
+            rebuildFilteredActions()
+        }
+    }
+
+    func rebuildFilteredActions() {
+        let computed = computeFilteredActions()
+        filteredActions = computed
+        if computed.isEmpty {
+            selectedIndex = 0
+        } else if selectedIndex >= computed.count {
+            selectedIndex = computed.count - 1
+        }
+    }
+
+    private func bestScore(query: String, for action: CommandAction, stripAppPrefix: Bool = false) -> Int? {
+        var candidates: [String] = []
+        if stripAppPrefix {
+            let prefix = OmniL10n.loc("打开应用：")
+            candidates.append(action.title.replacingOccurrences(of: prefix, with: ""))
+        } else {
+            candidates.append(action.title)
+        }
+        candidates.append(contentsOf: action.keywords)
+        candidates.append(action.subtitle)
+        candidates.append(action.category)
+
+        var best: Int?
+        for candidate in candidates where !candidate.isEmpty {
+            if let s = FuzzySearch.score(query: query, candidate: candidate) {
+                if let current = best {
+                    if s > current { best = s }
+                } else {
+                    best = s
+                }
+            }
+        }
+        return best
+    }
+
+    private func computeFilteredActions() -> [CommandAction] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if let listTitle = extensionListTitle {
@@ -138,7 +217,7 @@ final class CommandPaletteState {
             guard !term.isEmpty else { return Array(installedApps.prefix(40)) }
             return installedApps
                 .compactMap { action -> (CommandAction, Int)? in
-                    guard let base = FuzzySearch.score(query: term, candidate: "\(action.title) \(action.keywords.joined(separator: " ")) \(action.subtitle)") else {
+                    guard let base = bestScore(query: term, for: action, stripAppPrefix: true) else {
                         return nil
                     }
                     return (action, base + (frecencyBoostProvider?(action.id) ?? 0))
@@ -159,9 +238,14 @@ final class CommandPaletteState {
         let prioritizedLivePrefix: [CommandAction] = dynamicActions.first?.id == "live.ai.ask"
             ? dynamicActions + liveQueryMatches
             : liveQueryMatches + dynamicActions
-        let rankedActions = FuzzySearch.filterAndRank(actions, query: term.isEmpty ? trimmed : term) { action in
-            [action.title, action.keywords.joined(separator: " "), action.subtitle, action.category]
-        }
+        let searchTerm = term.isEmpty ? trimmed : term
+        let rankedActions: [CommandAction] = actions
+            .compactMap { action -> (CommandAction, Int)? in
+                guard let base = bestScore(query: searchTerm, for: action) else { return nil }
+                return (action, base + (frecencyBoostProvider?(action.id) ?? 0))
+            }
+            .sorted { $0.1 > $1.1 }
+            .map(\.0)
 
         if scope == .tools {
             return prioritizedLivePrefix + rankedActions
@@ -173,31 +257,26 @@ final class CommandPaletteState {
             return fileResults + prioritizedLivePrefix
         case .appsOnly(let appTerm):
             if appTerm.isEmpty { return Array(installedApps.prefix(40)) }
-            return FuzzySearch.filterAndRank(installedApps, query: appTerm) { action in
-                [action.title, action.keywords.joined(separator: " "), action.subtitle]
-            }
+            return installedApps
+                .compactMap { action -> (CommandAction, Int)? in
+                    guard let base = bestScore(query: appTerm, for: action, stripAppPrefix: true) else { return nil }
+                    return (action, base + (frecencyBoostProvider?(action.id) ?? 0))
+                }
+                .sorted { $0.1 > $1.1 }
+                .map(\.0)
         case .mixed(let mixedTerm):
-            let appMatches = FuzzySearch.filterAndRank(installedApps, query: mixedTerm) { action in
-                [action.title, action.keywords.joined(separator: " "), action.subtitle]
-            }
-            // Score-merge apps & actions so exact/prefix app hits surface right beside tools
+            let appMatches: [(action: CommandAction, score: Int)] = installedApps
+                .compactMap { action in
+                    guard let base = bestScore(query: mixedTerm, for: action, stripAppPrefix: true) else { return nil }
+                    return (action, base + (frecencyBoostProvider?(action.id) ?? 0))
+                }
+                .sorted { $0.score > $1.score }
             var mergedToolAndApp: [(action: CommandAction, score: Int)] = []
             for action in rankedActions {
-                let s = max(
-                    FuzzySearch.score(query: mixedTerm, candidate: action.title) ?? 1,
-                    FuzzySearch.score(query: mixedTerm, candidate: action.keywords.joined(separator: " ")) ?? 0
-                ) + (frecencyBoostProvider?(action.id) ?? 0)
+                let s = (bestScore(query: mixedTerm, for: action) ?? 1) + (frecencyBoostProvider?(action.id) ?? 0)
                 mergedToolAndApp.append((action, s))
             }
-            for app in appMatches.prefix(10) {
-                let appLaunchPrefix = OmniL10n.loc("打开应用：")
-                let titleClean = app.title.replacingOccurrences(of: appLaunchPrefix, with: "")
-                let s = max(
-                    FuzzySearch.score(query: mixedTerm, candidate: titleClean) ?? 1,
-                    FuzzySearch.score(query: mixedTerm, candidate: app.keywords.joined(separator: " ")) ?? 0
-                ) + (frecencyBoostProvider?(app.id) ?? 0)
-                mergedToolAndApp.append((app, s))
-            }
+            mergedToolAndApp.append(contentsOf: appMatches.prefix(10))
             mergedToolAndApp.sort { $0.score > $1.score }
             return prioritizedLivePrefix + mergedToolAndApp.map(\.action) + Array(fileResults.prefix(10))
         }
@@ -411,6 +490,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     private var lastAppScanAt: Date?
     private var lastAppScanLanguage: AppLanguage?
     private var fileSearchTask: Task<Void, Never>?
+    private var previousExternalApp: NSRunningApplication?
 
     init(appState: AppState) {
         self.appState = appState
@@ -424,16 +504,18 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         if panel?.isVisible != true {
             show()
         }
-        paletteState.extensionListTitle = title
-        paletteState.extensionListItems = items
-        paletteState.query = ""
-        paletteState.selectedIndex = 0
+        paletteState.batchUpdate {
+            paletteState.extensionListTitle = title
+            paletteState.extensionListItems = items
+            paletteState.query = ""
+            paletteState.selectedIndex = 0
+        }
         updatePanelHeightIfNeeded(forceReposition: true)
     }
 
     func toggle() {
         if let panel, panel.isVisible {
-            hide()
+            hide(restoreFocus: true)
         } else {
             show()
         }
@@ -441,26 +523,35 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
 
     func show(initialQuery: String = "") {
         fileSearchTask?.cancel()
-        paletteState.extensionListTitle = nil
-        paletteState.extensionListItems = []
-        paletteState.scope = .all
-        paletteState.query = initialQuery
-        paletteState.fileResults = []
-        paletteState.isSearchingFiles = false
-        paletteState.selectedIndex = 0
-        paletteState.appearanceMode = appState.appearanceMode
-        paletteState.appLanguage = appState.appLanguage
-        paletteState.isAIEnabled = appState.isEnabled(.aiAssistant)
-        paletteState.isAIReady = appState.isAIReady
-        paletteState.installedExtensions = appState.installedExtensions
-        paletteState.topRecentIDs = appState.commandFrecencyStore.topIDs(limit: 5)
-        paletteState.frecencyBoostProvider = { [weak store = appState.commandFrecencyStore] id in
-            store?.frecencyBoost(for: id) ?? 0
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            previousExternalApp = front
+        } else {
+            previousExternalApp = nil
         }
-        paletteState.actions = appState.buildCommandActions()
-        paletteState.listeningPorts = appState.listeningPorts
-        paletteState.publicIPInfo = appState.trafficService.publicIPInfo
-        paletteState.localIP = appState.metrics.localIPAddress
+
+        paletteState.batchUpdate {
+            paletteState.extensionListTitle = nil
+            paletteState.extensionListItems = []
+            paletteState.scope = .all
+            paletteState.query = initialQuery
+            paletteState.fileResults = []
+            paletteState.isSearchingFiles = false
+            paletteState.selectedIndex = 0
+            paletteState.appearanceMode = appState.appearanceMode
+            paletteState.appLanguage = appState.appLanguage
+            paletteState.isAIEnabled = appState.isEnabled(.aiAssistant)
+            paletteState.isAIReady = appState.isAIReady
+            paletteState.installedExtensions = appState.installedExtensions
+            paletteState.topRecentIDs = appState.commandFrecencyStore.topIDs(limit: 5)
+            paletteState.frecencyBoostProvider = { [weak store = appState.commandFrecencyStore] id in
+                store?.frecencyBoost(for: id) ?? 0
+            }
+            paletteState.actions = appState.buildCommandActions()
+            paletteState.listeningPorts = appState.listeningPorts
+            paletteState.publicIPInfo = appState.trafficService.publicIPInfo
+            paletteState.localIP = appState.metrics.localIPAddress
+        }
 
         let shouldScanApps = paletteState.installedApps.isEmpty
             || lastAppScanLanguage != appState.appLanguage
@@ -528,11 +619,15 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         }
     }
 
-    func hide() {
+    func hide(restoreFocus: Bool = false) {
         fileSearchTask?.cancel()
         appState.aiService.cancelInlinePaletteQuery()
         removeKeyMonitor()
         panel?.orderOut(nil)
+        if restoreFocus, let prev = previousExternalApp, !prev.isTerminated {
+            prev.activate()
+        }
+        previousExternalApp = nil
     }
 
     private func scheduleLocalFileSearch() {
@@ -817,12 +912,13 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
                 return nil
             }
 
-            // Tab / Shift+Tab cycles search scope (disabled inside extension list mode)
-            if event.keyCode == 48 && (mods.isEmpty || mods == .shift) {
+            // Tab / Shift+Tab cycles search scope (disabled inside extension list mode; ignores Caps Lock / Fn)
+            let relevantMods = mods.intersection([.shift, .command, .option, .control])
+            if event.keyCode == 48 && (relevantMods.isEmpty || relevantMods == .shift) {
                 guard self.paletteState.extensionListTitle == nil else { return event }
                 let allScopes = CommandPaletteState.SearchScope.allCases
                 if let idx = allScopes.firstIndex(of: self.paletteState.scope) {
-                    let delta = mods.contains(.shift) ? -1 : 1
+                    let delta = relevantMods.contains(.shift) ? -1 : 1
                     self.paletteState.scope = allScopes[(idx + delta + allScopes.count) % allScopes.count]
                     self.scheduleLocalFileSearch()
                     self.updatePanelHeightIfNeeded()
@@ -845,13 +941,15 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
                 if self.appState.aiService.inlineIsRunning {
                     self.appState.aiService.cancelInlinePaletteQuery()
                 } else if self.paletteState.extensionListTitle != nil {
-                    self.paletteState.extensionListTitle = nil
-                    self.paletteState.extensionListItems = []
-                    self.paletteState.query = ""
-                    self.paletteState.selectedIndex = 0
+                    self.paletteState.batchUpdate {
+                        self.paletteState.extensionListTitle = nil
+                        self.paletteState.extensionListItems = []
+                        self.paletteState.query = ""
+                        self.paletteState.selectedIndex = 0
+                    }
                     self.updatePanelHeightIfNeeded()
                 } else {
-                    self.hide()
+                    self.hide(restoreFocus: true)
                 }
                 return nil
             case 125: // Down arrow

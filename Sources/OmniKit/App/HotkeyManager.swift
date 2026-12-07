@@ -133,25 +133,27 @@ enum HotkeyAction: UInt32, CaseIterable {
     case toggleKeystrokeHUD = 26
     case miniCalendar = 27
     case aiAssistant = 28
+    case scrollingCapture = 29
+    case regionWatchTranslate = 30
 
     var requiredModule: ModuleID? {
         switch self {
-        case .commandPalette, .screenRuler, .windowSwitcher, .shortcutCheatsheet, .toggleKeystrokeHUD: return nil
-        case .screenRecorder: return .screenRecorder
-        case .screenshotInteractive, .screenshotOCR: return .screenshot
+        case .commandPalette, .shortcutCheatsheet: return nil
+        case .screenRecorder, .toggleKeystrokeHUD: return .screenRecorder
+        case .screenshotInteractive, .screenshotOCR, .screenRuler, .scrollingCapture: return .screenshot
         case .clipboardPicker: return .clipboard
         case .colorPicker: return .colorPicker
         case .dropShelf: return .dropShelf
         case .trafficMonitor: return .trafficMonitor
         case .packetCapture: return .packetCapture
-        case .translateSelection, .screenshotTranslate: return .translator
+        case .translateSelection, .screenshotTranslate, .regionWatchTranslate: return .translator
         case .rightClickMenu: return .rightClickHelper
         case .tunnelManager: return .tunnelManager
         case .scratchpad: return .scratchpad
         case .focusTimer: return .focusTimer
         case .miniCalendar: return .miniCalendar
         case .aiAssistant: return .aiAssistant
-        case .windowLeftHalf, .windowRightHalf, .windowTopHalf, .windowBottomHalf, .windowMaximize, .windowCenter:
+        case .windowLeftHalf, .windowRightHalf, .windowTopHalf, .windowBottomHalf, .windowMaximize, .windowCenter, .windowSwitcher:
             return .windowManager
         }
     }
@@ -161,45 +163,49 @@ enum HotkeyAction: UInt32, CaseIterable {
         case .commandPalette:
             return HotkeyCombo(keyCode: UInt32(kVK_Space), carbonModifiers: UInt32(optionKey))
         case .screenshotInteractive:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_A), carbonModifiers: UInt32(cmdKey | shiftKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_A), carbonModifiers: UInt32(controlKey | shiftKey))
         case .screenshotOCR:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_O), carbonModifiers: UInt32(cmdKey | shiftKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_O), carbonModifiers: UInt32(controlKey | shiftKey))
         case .clipboardPicker:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_V), carbonModifiers: UInt32(cmdKey | shiftKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_V), carbonModifiers: UInt32(controlKey | shiftKey))
         case .colorPicker:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_P), carbonModifiers: UInt32(cmdKey | shiftKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_P), carbonModifiers: UInt32(controlKey | shiftKey))
         case .dropShelf:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_D), carbonModifiers: UInt32(cmdKey | shiftKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_D), carbonModifiers: UInt32(controlKey | shiftKey))
         case .trafficMonitor:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_N), carbonModifiers: UInt32(cmdKey | shiftKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_N), carbonModifiers: UInt32(controlKey | shiftKey))
         case .packetCapture:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_X), carbonModifiers: UInt32(cmdKey | shiftKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_X), carbonModifiers: UInt32(controlKey | shiftKey))
         case .translateSelection:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_D), carbonModifiers: UInt32(optionKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_D), carbonModifiers: UInt32(controlKey | optionKey))
         case .screenshotTranslate:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_S), carbonModifiers: UInt32(optionKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_S), carbonModifiers: UInt32(controlKey | optionKey))
         case .rightClickMenu:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_R), carbonModifiers: UInt32(optionKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_R), carbonModifiers: UInt32(controlKey | optionKey))
         case .tunnelManager:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_T), carbonModifiers: UInt32(cmdKey | shiftKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_T), carbonModifiers: UInt32(controlKey | shiftKey))
         case .scratchpad:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_N), carbonModifiers: UInt32(optionKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_N), carbonModifiers: UInt32(controlKey | optionKey))
         case .focusTimer:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_F), carbonModifiers: UInt32(optionKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_F), carbonModifiers: UInt32(controlKey | optionKey))
         case .screenRuler:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_L), carbonModifiers: UInt32(optionKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_M), carbonModifiers: UInt32(controlKey | optionKey))
         case .windowSwitcher:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_W), carbonModifiers: UInt32(optionKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_W), carbonModifiers: UInt32(controlKey | optionKey))
         case .shortcutCheatsheet:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_Slash), carbonModifiers: UInt32(optionKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_Slash), carbonModifiers: UInt32(controlKey | optionKey))
         case .screenRecorder:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_G), carbonModifiers: UInt32(cmdKey | shiftKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_R), carbonModifiers: UInt32(controlKey | shiftKey))
         case .toggleKeystrokeHUD:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_K), carbonModifiers: UInt32(optionKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_K), carbonModifiers: UInt32(controlKey | optionKey))
         case .miniCalendar:
             return HotkeyCombo(keyCode: UInt32(kVK_ANSI_C), carbonModifiers: UInt32(optionKey | cmdKey))
         case .aiAssistant:
-            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_I), carbonModifiers: UInt32(cmdKey | shiftKey))
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_I), carbonModifiers: UInt32(controlKey | shiftKey))
+        case .scrollingCapture:
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_L), carbonModifiers: UInt32(controlKey | optionKey))
+        case .regionWatchTranslate:
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_T), carbonModifiers: UInt32(controlKey | optionKey))
         case .windowLeftHalf:
             return HotkeyCombo(keyCode: UInt32(kVK_LeftArrow), carbonModifiers: UInt32(controlKey | optionKey))
         case .windowRightHalf:
@@ -244,6 +250,8 @@ enum HotkeyAction: UInt32, CaseIterable {
         case .toggleKeystrokeHUD: return OmniL10n.loc("屏幕按键回显开关 (KeyCastr)")
         case .miniCalendar: return OmniL10n.loc("极简日历 & 会议提醒")
         case .aiAssistant: return OmniL10n.loc("AI 智能助手")
+        case .scrollingCapture: return OmniL10n.loc("滚动长截图")
+        case .regionWatchTranslate: return OmniL10n.loc("区域持续翻译")
         }
     }
 }
@@ -272,6 +280,7 @@ final class HotkeyManager {
 
     private(set) var customOverrides: [UInt32: HotkeyCombo] = [:]
     private(set) var disabledActions: Set<UInt32> = []
+    private(set) var failedActions: Set<UInt32> = []
     var onTrigger: ((HotkeyAction) -> Void)?
 
     init() {
@@ -300,6 +309,10 @@ final class HotkeyManager {
 
     func displayLabel(for action: HotkeyAction) -> String {
         combo(for: action).displayLabel
+    }
+
+    func activeDisplayLabel(for action: HotkeyAction) -> String? {
+        isDisabled(action) ? nil : combo(for: action).displayLabel
     }
 
     @discardableResult
@@ -354,6 +367,7 @@ final class HotkeyManager {
                 failed.append(action)
             }
         }
+        failedActions = Set(failed.map(\.rawValue))
         return failed
     }
 

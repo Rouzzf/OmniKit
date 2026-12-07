@@ -37,6 +37,10 @@ final class AppState {
         let sampler = ProcessTelemetrySampler()
     }
 
+    private final class MetricsSamplerBox: @unchecked Sendable {
+        let sampler = SystemMetricsSampler()
+    }
+
     // MARK: - Storage
     let appSupportDirectory: URL
 
@@ -68,7 +72,9 @@ final class AppState {
     let aiService: AIAssistantService
 
     // MARK: - Live Telemetry
-    private let sampler = SystemMetricsSampler()
+    @ObservationIgnored private let metricsSamplerBox = MetricsSamplerBox()
+    @ObservationIgnored private let metricsSampleQueue = DispatchQueue(label: "com.omnikit.metricstelemetry", qos: .utility)
+    @ObservationIgnored private var isSamplingMetrics = false
     @ObservationIgnored private let processSamplerBox = ProcessSamplerBox()
     @ObservationIgnored private let processSampleQueue = DispatchQueue(label: "com.omnikit.processtelemetry", qos: .utility)
     @ObservationIgnored private var isSamplingProcesses = false
@@ -91,6 +97,7 @@ final class AppState {
     private(set) var scratchpadNotes: [ScratchpadNote] = []
     private(set) var customScripts: [CustomScriptCommand] = []
     private(set) var installedExtensions: [InstalledOmniExtension] = []
+    private(set) var runningExtensionIDs: Set<String> = []
     private(set) var windowWorkspaces: [WindowWorkspacePreset] = []
     private(set) var isPowerPaused: Bool = false
     @ObservationIgnored private var sleepObservers: [NSObjectProtocol] = []
@@ -323,6 +330,7 @@ final class AppState {
         static let showNextMeetingInMenuBar = "omnikit.menuBar.showNextMeeting"
         static let syncDirectoryPath = "omnikit.syncDirectoryPath"
         static let disabledExtensions = "omnikit.disabledExtensions"
+        static let didSeedExampleExtensions = "omnikit.extensions.didSeedExamples"
         static let dragSnapEnabled = "omnikit.windowManager.dragSnap"
     }
 
@@ -482,7 +490,9 @@ final class AppState {
             let decoded = savedTiles.compactMap(PopoverTileID.init(rawValue:))
             self.popoverTileIDs = decoded.isEmpty ? PopoverTileID.defaultEight : Array(decoded.prefix(8))
         } else {
-            self.popoverTileIDs = PopoverTileID.defaultEight
+            self.popoverTileIDs = hasCompletedWelcome
+                ? PopoverTileID.defaultEight
+                : RolePresetEngine.spec(for: .minimalDaily).popoverTiles
         }
         self.pinnedHubToolIDs = defaults.stringArray(forKey: Keys.pinnedHubTools) ?? []
         self.recentHubToolIDs = defaults.stringArray(forKey: Keys.recentHubTools) ?? []
@@ -519,7 +529,7 @@ final class AppState {
             reloadExtensions()
             installSleepWakeObservers()
         } else {
-            sampleOnce()
+            sampleOnce(sync: true)
         }
     }
 
@@ -597,6 +607,9 @@ final class AppState {
         windowManager.setAXWarmupEnabled(isEnabled(.windowManager) || isEnabled(.translator))
         windowManager.setDragSnapEnabled(isEnabled(.windowManager) && dragSnapEnabled, permissionManager: permissionManager)
         translationService.setModuleEnabled(isEnabled(.translator))
+        if !isEnabled(.translator) && regionWatchTranslateService.isActive {
+            regionWatchTranslateService.stop()
+        }
         screenshotService.onTranslateText = { [weak self] text, sourceLabel in
             self?.presentTranslation(text: text, sourceLabel: sourceLabel)
         }
@@ -630,7 +643,7 @@ final class AppState {
 
     private func startMonitorTimer() {
         guard monitorTimer == nil else { return }
-        sampler.startGPUSubSampling()
+        metricsSamplerBox.sampler.startGPUSubSampling()
         sampleOnce()
         // Immediate 0.35s follow-up tick populates delta-based CPU% & per-process CPU right at launch
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
@@ -647,11 +660,31 @@ final class AppState {
     private func stopMonitorTimer() {
         monitorTimer?.invalidate()
         monitorTimer = nil
-        sampler.stopGPUSubSampling()
+        metricsSamplerBox.sampler.stopGPUSubSampling()
     }
 
-    func sampleOnce() {
-        let snap = sampler.sample()
+    func sampleOnce(sync: Bool = false) {
+        if sync {
+            let snap = metricsSampleQueue.sync {
+                metricsSamplerBox.sampler.sample()
+            }
+            applySampledMetrics(snap)
+            return
+        }
+        guard !isSamplingMetrics else { return }
+        isSamplingMetrics = true
+        let samplerBox = metricsSamplerBox
+        metricsSampleQueue.async { [weak self] in
+            let snap = samplerBox.sampler.sample()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isSamplingMetrics = false
+                self.applySampledMetrics(snap)
+            }
+        }
+    }
+
+    private func applySampledMetrics(_ snap: SystemMetricsSnapshot) {
         metrics = snap
         let point = MetricPoint(
             timestamp: snap.timestamp,
@@ -792,6 +825,10 @@ final class AppState {
             openStandaloneTool(.miniCalendar)
         case .aiAssistant:
             openAIAssistant(openSetup: !isAIReady)
+        case .scrollingCapture:
+            triggerScrollingScreenshot()
+        case .regionWatchTranslate:
+            triggerRegionWatchTranslate()
         case .windowLeftHalf:
             triggerWindowSnap(.leftHalf)
         case .windowRightHalf:
@@ -879,6 +916,8 @@ final class AppState {
         case .diskLens: openStandaloneTool(.diskLens)
         case .miniCalendar: openStandaloneTool(.miniCalendar)
         case .aiAssistant: openAIAssistant(openSetup: !isAIReady)
+        case .scrollingCapture: triggerScrollingScreenshot()
+        case .regionWatchTranslate: triggerRegionWatchTranslate()
         }
     }
 
@@ -933,25 +972,27 @@ final class AppState {
 
     func shortcutLabel(for tile: PopoverTileID) -> String? {
         switch tile {
-        case .screenshot: return hotkeyManager.displayLabel(for: .screenshotInteractive)
-        case .screenshotOCR: return hotkeyManager.displayLabel(for: .screenshotOCR)
-        case .screenshotTranslate: return hotkeyManager.displayLabel(for: .screenshotTranslate)
-        case .translateSelection: return hotkeyManager.displayLabel(for: .translateSelection)
-        case .tunnelManager: return hotkeyManager.displayLabel(for: .tunnelManager)
-        case .rightClickMenu: return hotkeyManager.displayLabel(for: .rightClickMenu)
-        case .colorPicker: return hotkeyManager.displayLabel(for: .colorPicker)
-        case .clipboard: return hotkeyManager.displayLabel(for: .clipboardPicker)
-        case .packetCapture: return hotkeyManager.displayLabel(for: .packetCapture)
-        case .trafficMonitor: return hotkeyManager.displayLabel(for: .trafficMonitor)
-        case .dropShelf: return hotkeyManager.displayLabel(for: .dropShelf)
-        case .focusTimer: return hotkeyManager.displayLabel(for: .focusTimer)
-        case .scratchpad: return hotkeyManager.displayLabel(for: .scratchpad)
-        case .screenRuler: return hotkeyManager.displayLabel(for: .screenRuler)
-        case .screenRecorder: return hotkeyManager.displayLabel(for: .screenRecorder)
-        case .windowSwitcher: return hotkeyManager.displayLabel(for: .windowSwitcher)
-        case .shortcutCheatsheet: return hotkeyManager.displayLabel(for: .shortcutCheatsheet)
-        case .aiAssistant: return hotkeyManager.displayLabel(for: .aiAssistant)
-        case .miniCalendar: return hotkeyManager.displayLabel(for: .miniCalendar)
+        case .screenshot: return hotkeyManager.activeDisplayLabel(for: .screenshotInteractive)
+        case .screenshotOCR: return hotkeyManager.activeDisplayLabel(for: .screenshotOCR)
+        case .screenshotTranslate: return hotkeyManager.activeDisplayLabel(for: .screenshotTranslate)
+        case .translateSelection: return hotkeyManager.activeDisplayLabel(for: .translateSelection)
+        case .tunnelManager: return hotkeyManager.activeDisplayLabel(for: .tunnelManager)
+        case .rightClickMenu: return hotkeyManager.activeDisplayLabel(for: .rightClickMenu)
+        case .colorPicker: return hotkeyManager.activeDisplayLabel(for: .colorPicker)
+        case .clipboard: return hotkeyManager.activeDisplayLabel(for: .clipboardPicker)
+        case .packetCapture: return hotkeyManager.activeDisplayLabel(for: .packetCapture)
+        case .trafficMonitor: return hotkeyManager.activeDisplayLabel(for: .trafficMonitor)
+        case .dropShelf: return hotkeyManager.activeDisplayLabel(for: .dropShelf)
+        case .focusTimer: return hotkeyManager.activeDisplayLabel(for: .focusTimer)
+        case .scratchpad: return hotkeyManager.activeDisplayLabel(for: .scratchpad)
+        case .screenRuler: return hotkeyManager.activeDisplayLabel(for: .screenRuler)
+        case .screenRecorder: return hotkeyManager.activeDisplayLabel(for: .screenRecorder)
+        case .windowSwitcher: return hotkeyManager.activeDisplayLabel(for: .windowSwitcher)
+        case .shortcutCheatsheet: return hotkeyManager.activeDisplayLabel(for: .shortcutCheatsheet)
+        case .aiAssistant: return hotkeyManager.activeDisplayLabel(for: .aiAssistant)
+        case .miniCalendar: return hotkeyManager.activeDisplayLabel(for: .miniCalendar)
+        case .scrollingCapture: return hotkeyManager.activeDisplayLabel(for: .scrollingCapture)
+        case .regionWatchTranslate: return hotkeyManager.activeDisplayLabel(for: .regionWatchTranslate)
         case .portManager: return t("快查", "Quick")
         default: return t("独立窗", "Window")
         }
@@ -1030,6 +1071,11 @@ final class AppState {
     func triggerWindowSnap(_ action: WindowSnapAction) {
         onClosePopover?()
         windowManager.snapFrontmostWindow(action, permissionManager: permissionManager)
+    }
+
+    func triggerWindowUndo() {
+        onClosePopover?()
+        windowManager.undoLastSnap(permissionManager: permissionManager)
     }
 
     // MARK: - Ports
@@ -1198,9 +1244,19 @@ final class AppState {
                 subtitle: OmniL10n.loc("冻结屏幕选区、标注（矩形/椭圆/荧光笔/序号）、可拖拽贴图"),
                 category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "camera.viewfinder",
-                shortcutLabel: hotkeyManager.displayLabel(for: .screenshotInteractive),
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .screenshotInteractive),
                 keywords: ["screenshot", "ishot", "snipaste", "jietu", "capture"],
                 payload: "action:screenshot"
+            ))
+            actions.append(CommandAction(
+                id: "cmd.scrollingCapture",
+                title: OmniL10n.loc("滚动长截图"),
+                subtitle: OmniL10n.loc("框选长网页/对话区自动或手动滚动拼接，生成可预览长图"),
+                category: OmniL10n.loc("快捷动作"),
+                sfSymbol: "rectangle.expand.vertical",
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .scrollingCapture),
+                keywords: ["long", "scroll", "stitch", "capture", "changjietu", "gundongjietu"],
+                payload: "action:scrollingCapture"
             ))
             actions.append(CommandAction(
                 id: "cmd.screenshotDelay3",
@@ -1217,7 +1273,7 @@ final class AppState {
                 subtitle: OmniL10n.loc("框选区域立即识别中英文并复制到剪贴板"),
                 category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "text.viewfinder",
-                shortcutLabel: hotkeyManager.displayLabel(for: .screenshotOCR),
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .screenshotOCR),
                 keywords: ["ocr", "text", "recognize", "wenzi"],
                 payload: "action:ocr"
             ))
@@ -1230,7 +1286,7 @@ final class AppState {
                 subtitle: OmniL10n.locf("拾取屏幕任意像素颜色并复制 %@", "\(colorPickerService.preferredFormat.rawValue)"),
                 category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "eyedropper.halffull",
-                shortcutLabel: hotkeyManager.displayLabel(for: .colorPicker),
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .colorPicker),
                 keywords: ["color", "eyedropper", "hex", "rgb", "quse"],
                 payload: "action:colorPicker"
             ))
@@ -1242,7 +1298,7 @@ final class AppState {
             subtitle: OmniL10n.loc("全屏十字准线与拖拽测量 W×H 像素尺寸（无需录屏权限）"),
             category: OmniL10n.loc("快捷动作"),
             sfSymbol: "ruler",
-            shortcutLabel: hotkeyManager.displayLabel(for: .screenRuler),
+            shortcutLabel: hotkeyManager.activeDisplayLabel(for: .screenRuler),
             keywords: ["ruler", "measure", "px", "pixel", "biaochi", "celiang", "xscope"],
             payload: "action:screenRuler"
         ))
@@ -1254,7 +1310,7 @@ final class AppState {
                 subtitle: OmniL10n.loc("搜索最近复制的文本、链接、颜色和图片 (⌘1~9 秒贴)"),
                 category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "clipboard",
-                shortcutLabel: hotkeyManager.displayLabel(for: .clipboardPicker),
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .clipboardPicker),
                 keywords: ["clipboard", "paste", "maccy", "jiantieban"],
                 payload: "action:clipboardPicker"
             ))
@@ -1267,7 +1323,7 @@ final class AppState {
                 subtitle: OmniL10n.loc("一键启停本地抓包代理并捕获请求"),
                 category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "dot.radiowaves.left.and.right",
-                shortcutLabel: hotkeyManager.displayLabel(for: .packetCapture),
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .packetCapture),
                 keywords: ["proxy", "charles", "proxyman", "http", "capture", "zhuabao"],
                 payload: "action:togglePacketCapture"
             ))
@@ -1289,7 +1345,7 @@ final class AppState {
                 subtitle: OmniL10n.loc("悬浮窗口暂存文件并跨应用拖出"),
                 category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "tray.and.arrow.down.fill",
-                shortcutLabel: hotkeyManager.displayLabel(for: .dropShelf),
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .dropShelf),
                 keywords: ["drop", "shelf", "yoink", "dropover", "file"],
                 payload: "action:dropShelf"
             ))
@@ -1314,7 +1370,7 @@ final class AppState {
                 subtitle: OmniL10n.loc("读取当前选中文本或剪贴板并弹出迷你翻译卡片"),
                 category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "character.book.closed.fill",
-                shortcutLabel: hotkeyManager.displayLabel(for: .translateSelection),
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .translateSelection),
                 keywords: ["translate", "fanyi", "dict", "bob", "english", "chinese", "ocr"],
                 payload: "action:translateSelection"
             ))
@@ -1324,9 +1380,19 @@ final class AppState {
                 subtitle: OmniL10n.loc("框选屏幕上无法复制的图片/字幕/外文区域，直接 OCR 并弹出译文"),
                 category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "text.viewfinder",
-                shortcutLabel: hotkeyManager.displayLabel(for: .screenshotTranslate),
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .screenshotTranslate),
                 keywords: ["ocr", "translate", "screenshot", "jietufanyi", "bob"],
                 payload: "action:screenshotTranslate"
+            ))
+            actions.append(CommandAction(
+                id: "cmd.regionWatchTranslate",
+                title: regionWatchTranslateService.isActive ? OmniL10n.loc("停止区域持续翻译") : OmniL10n.loc("区域持续翻译（字幕实时追翻）"),
+                subtitle: OmniL10n.loc("框选视频字幕等固定区域，文字变化自动实时翻译"),
+                category: OmniL10n.loc("快捷动作"),
+                sfSymbol: "captions.bubble",
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .regionWatchTranslate),
+                keywords: ["region", "watch", "subtitle", "translate", "quyufanyi", "zimufanyi"],
+                payload: "action:regionWatchTranslate"
             ))
         }
 
@@ -1337,7 +1403,7 @@ final class AppState {
                 subtitle: OmniL10n.loc("在当前 Finder 目录快速新建文件、打开终端 / VS Code / 拷贝路径"),
                 category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "cursorarrow.click.2",
-                shortcutLabel: hotkeyManager.displayLabel(for: .rightClickMenu),
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .rightClickMenu),
                 keywords: ["finder", "rightclick", "newfile", "terminal", "vscode", "youjian"],
                 payload: "action:rightClickMenu"
             ))
@@ -1350,7 +1416,7 @@ final class AppState {
                 subtitle: OmniL10n.loc("管理 SSH 反向/正向/SOCKS 端口转发及 Cloudflare Tunnel 临时公网域名"),
                 category: OmniL10n.loc("快捷动作"),
                 sfSymbol: "point.3.filled.connected.trianglepath.dotted",
-                shortcutLabel: hotkeyManager.displayLabel(for: .tunnelManager),
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .tunnelManager),
                 keywords: ["tunnel", "ssh", "frp", "cloudflare", "nat", "chuantou", "forward"],
                 payload: "action:tunnelManager"
             ))
@@ -1413,6 +1479,15 @@ final class AppState {
         }
 
         if isEnabled(.windowManager) {
+            actions.append(CommandAction(
+                id: "cmd.windowUndo",
+                title: OmniL10n.loc("撤销上次窗口分屏"),
+                subtitle: OmniL10n.loc("恢复窗口在最近一次分屏/吸附前的位置与尺寸"),
+                category: OmniL10n.loc("窗口管理"),
+                sfSymbol: "arrow.uturn.backward",
+                keywords: ["window", "undo", "restore", "chexiao", "chuangkou"],
+                payload: "action:windowUndo"
+            ))
             for snap in WindowSnapAction.allCases {
                 actions.append(CommandAction(
                     id: "snap.\(snap.rawValue)",
@@ -1464,7 +1539,7 @@ final class AppState {
                 subtitle: OmniL10n.loc("接入 Ollama 本地模型或自带 API Key 问答、排错与总结", lang: appLanguage),
                 category: OmniL10n.loc("AI 助手", lang: appLanguage),
                 sfSymbol: "sparkles",
-                shortcutLabel: hotkeyManager.displayLabel(for: .aiAssistant),
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .aiAssistant),
                 keywords: ["ai", "ollama", "gpt", "deepseek", "llm", "chat", "ask", "assistant"],
                 payload: "module:aiAssistant"
             ))
@@ -1596,7 +1671,7 @@ final class AppState {
             subtitle: OmniL10n.loc("跨多开应用精准检索并切换到任意独立窗口"),
             category: OmniL10n.loc("快捷动作"),
             sfSymbol: "rectangle.stack",
-            shortcutLabel: hotkeyManager.displayLabel(for: .windowSwitcher),
+            shortcutLabel: hotkeyManager.activeDisplayLabel(for: .windowSwitcher),
             keywords: ["alttab", "window", "switch", "chuangkou"],
             payload: "action:windowSwitcher"
         ))
@@ -1607,7 +1682,7 @@ final class AppState {
             subtitle: OmniL10n.loc("扫描当前活动软件的全部菜单快捷键并支持检索"),
             category: OmniL10n.loc("快捷动作"),
             sfSymbol: "command",
-            shortcutLabel: hotkeyManager.displayLabel(for: .shortcutCheatsheet),
+            shortcutLabel: hotkeyManager.activeDisplayLabel(for: .shortcutCheatsheet),
             keywords: ["keyclu", "cheatsheet", "shortcut", "menu", "kuaijiejian"],
             payload: "action:shortcutCheatsheet"
         ))
@@ -1618,7 +1693,7 @@ final class AppState {
             subtitle: OmniL10n.loc("录屏或投屏演示时实时浮现按键组合"),
             category: OmniL10n.loc("快捷动作"),
             sfSymbol: "keyboard.badge.eye",
-            shortcutLabel: hotkeyManager.displayLabel(for: .toggleKeystrokeHUD),
+            shortcutLabel: hotkeyManager.activeDisplayLabel(for: .toggleKeystrokeHUD),
             keywords: ["keycastr", "keystroke", "hud", "anjin"],
             payload: "action:keystrokeHUD"
         ))
@@ -1671,32 +1746,32 @@ final class AppState {
 
     func shortcutLabel(for snap: WindowSnapAction) -> String? {
         switch snap {
-        case .leftHalf: return hotkeyManager.displayLabel(for: .windowLeftHalf)
-        case .rightHalf: return hotkeyManager.displayLabel(for: .windowRightHalf)
-        case .topHalf: return hotkeyManager.displayLabel(for: .windowTopHalf)
-        case .bottomHalf: return hotkeyManager.displayLabel(for: .windowBottomHalf)
-        case .maximize: return hotkeyManager.displayLabel(for: .windowMaximize)
-        case .center: return hotkeyManager.displayLabel(for: .windowCenter)
+        case .leftHalf: return hotkeyManager.activeDisplayLabel(for: .windowLeftHalf)
+        case .rightHalf: return hotkeyManager.activeDisplayLabel(for: .windowRightHalf)
+        case .topHalf: return hotkeyManager.activeDisplayLabel(for: .windowTopHalf)
+        case .bottomHalf: return hotkeyManager.activeDisplayLabel(for: .windowBottomHalf)
+        case .maximize: return hotkeyManager.activeDisplayLabel(for: .windowMaximize)
+        case .center: return hotkeyManager.activeDisplayLabel(for: .windowCenter)
         default: return snap.defaultShortcutLabel
         }
     }
 
     func shortcutLabel(for desc: OmniModuleDescriptor) -> String? {
         switch desc.id {
-        case .aiAssistant: return hotkeyManager.displayLabel(for: .aiAssistant)
-        case .screenshot: return hotkeyManager.displayLabel(for: .screenshotInteractive)
-        case .colorPicker: return hotkeyManager.displayLabel(for: .colorPicker)
-        case .clipboard: return hotkeyManager.displayLabel(for: .clipboardPicker)
-        case .dropShelf: return hotkeyManager.displayLabel(for: .dropShelf)
-        case .trafficMonitor: return hotkeyManager.displayLabel(for: .trafficMonitor)
-        case .packetCapture: return hotkeyManager.displayLabel(for: .packetCapture)
-        case .tunnelManager: return hotkeyManager.displayLabel(for: .tunnelManager)
-        case .translator: return hotkeyManager.displayLabel(for: .translateSelection)
-        case .rightClickHelper: return hotkeyManager.displayLabel(for: .rightClickMenu)
-        case .scratchpad: return hotkeyManager.displayLabel(for: .scratchpad)
-        case .focusTimer: return hotkeyManager.displayLabel(for: .focusTimer)
-        case .miniCalendar: return hotkeyManager.displayLabel(for: .miniCalendar)
-        case .screenRecorder: return hotkeyManager.displayLabel(for: .screenRecorder)
+        case .aiAssistant: return hotkeyManager.activeDisplayLabel(for: .aiAssistant)
+        case .screenshot: return hotkeyManager.activeDisplayLabel(for: .screenshotInteractive)
+        case .colorPicker: return hotkeyManager.activeDisplayLabel(for: .colorPicker)
+        case .clipboard: return hotkeyManager.activeDisplayLabel(for: .clipboardPicker)
+        case .dropShelf: return hotkeyManager.activeDisplayLabel(for: .dropShelf)
+        case .trafficMonitor: return hotkeyManager.activeDisplayLabel(for: .trafficMonitor)
+        case .packetCapture: return hotkeyManager.activeDisplayLabel(for: .packetCapture)
+        case .tunnelManager: return hotkeyManager.activeDisplayLabel(for: .tunnelManager)
+        case .translator: return hotkeyManager.activeDisplayLabel(for: .translateSelection)
+        case .rightClickHelper: return hotkeyManager.activeDisplayLabel(for: .rightClickMenu)
+        case .scratchpad: return hotkeyManager.activeDisplayLabel(for: .scratchpad)
+        case .focusTimer: return hotkeyManager.activeDisplayLabel(for: .focusTimer)
+        case .miniCalendar: return hotkeyManager.activeDisplayLabel(for: .miniCalendar)
+        case .screenRecorder: return hotkeyManager.activeDisplayLabel(for: .screenRecorder)
         default: return desc.defaultShortcutLabel
         }
     }
@@ -1744,6 +1819,8 @@ final class AppState {
             }
         } else if payload == "action:screenshot" {
             triggerScreenshot(mode: .interactive)
+        } else if payload == "action:scrollingCapture" {
+            triggerScrollingScreenshot()
         } else if payload == "action:screenshotDelay3" {
             triggerScreenshot(mode: .interactive, delaySeconds: 3)
         } else if payload == "action:ocr" {
@@ -1767,6 +1844,12 @@ final class AppState {
             onTriggerTranslateSelection?()
         } else if payload == "action:screenshotTranslate" {
             triggerScreenshot(mode: .ocrTranslate)
+        } else if payload == "action:regionWatchTranslate" {
+            if regionWatchTranslateService.isActive {
+                regionWatchTranslateService.stop()
+            } else {
+                triggerRegionWatchTranslate()
+            }
         } else if payload == "action:rightClickMenu" {
             onTriggerRightClickMenu?()
         } else if payload.hasPrefix("openapp:") {
@@ -1832,6 +1915,8 @@ final class AppState {
                     openWorkspace(destination: .module(moduleId))
                 }
             }
+        } else if payload == "action:windowUndo" {
+            triggerWindowUndo()
         } else if payload.hasPrefix("snap:") {
             let raw = String(payload.dropFirst("snap:".count))
             if let snap = WindowSnapAction(rawValue: raw) {
@@ -1881,11 +1966,15 @@ final class AppState {
     }
 
     func reloadExtensions() {
+        let shouldSeed = !UserDefaults.standard.bool(forKey: Keys.didSeedExampleExtensions)
         installedExtensions = ExtensionManifestEngine.discoverExtensions(
             in: extensionsDirectory,
             disabledIDs: disabledExtensionIDs,
-            seedExamplesIfEmpty: true
+            seedExamplesIfEmpty: shouldSeed
         )
+        if shouldSeed {
+            UserDefaults.standard.set(true, forKey: Keys.didSeedExampleExtensions)
+        }
     }
 
     func toggleExtension(id: String) {
@@ -1922,6 +2011,7 @@ final class AppState {
     }
 
     func runExtension(id: String, argument: String = "") {
+        guard !runningExtensionIDs.contains(id) else { return }
         guard let ext = installedExtensions.first(where: { $0.id == id }) else { return }
         guard ext.isEnabled else {
             ToastHUDController.shared.show(
@@ -1933,7 +2023,9 @@ final class AppState {
         }
         let extSnapshot = ext
         let argCopy = argument
+        runningExtensionIDs.insert(id)
         Task { @MainActor [weak self] in
+            defer { self?.runningExtensionIDs.remove(id) }
             let res: ExtensionRunResult = await Task.detached(priority: .userInitiated) {
                 ExtensionManifestEngine.runExtension(extSnapshot, argument: argCopy)
             }.value

@@ -119,7 +119,14 @@ struct TranslatorView: View {
                         OmniActionButton(title: appState.t("截图直译", "OCR Translate"), systemImage: "text.viewfinder", role: .secondary, height: 26) {
                             appState.triggerScreenshot(mode: .ocrTranslate)
                         }
-                        .help(OmniL10n.locf("%@ 划词 · %@ 截图直译", "\(appState.hotkeyManager.displayLabel(for: .translateSelection))", "\(appState.hotkeyManager.displayLabel(for: .screenshotTranslate))"))
+                        .help({
+                            let a = appState.hotkeyManager.activeDisplayLabel(for: .translateSelection)
+                            let b = appState.hotkeyManager.activeDisplayLabel(for: .screenshotTranslate)
+                            if let a, let b {
+                                return OmniL10n.locf("%@ 划词 · %@ 截图直译", "\(a)", "\(b)")
+                            }
+                            return OmniL10n.loc("框选屏幕上无法复制的图片/字幕/外文区域，直接 OCR 并弹出译文")
+                        }())
 
                         OmniActionButton(title: appState.t("区域持续翻译", "Watch Region"), systemImage: "captions.bubble", role: .secondary, height: 26) {
                             appState.triggerRegionWatchTranslate()
@@ -267,7 +274,12 @@ struct TranslatorView: View {
                                                 .textSelection(.enabled)
                                                 .frame(maxWidth: .infinity, alignment: .leading)
                                         } else {
-                                            Text(OmniL10n.locf("在左侧输入或粘贴内容，按右侧「立即翻译」或使用全局快捷键 %@ / %@", "\(appState.hotkeyManager.displayLabel(for: .translateSelection))", "\(appState.hotkeyManager.displayLabel(for: .screenshotTranslate))"))
+                                            let a = appState.hotkeyManager.activeDisplayLabel(for: .translateSelection)
+                                            let b = appState.hotkeyManager.activeDisplayLabel(for: .screenshotTranslate)
+                                            let placeholder = (a != nil && b != nil)
+                                                ? OmniL10n.locf("在左侧输入或粘贴内容，按右侧「立即翻译」或使用全局快捷键 %@ / %@", "\(a!)", "\(b!)")
+                                                : OmniL10n.loc("在左侧输入或粘贴内容，按右侧「立即翻译」开始翻译")
+                                            Text(placeholder)
                                                 .font(.system(size: 13))
                                                 .foregroundStyle(.tertiary)
                                         }

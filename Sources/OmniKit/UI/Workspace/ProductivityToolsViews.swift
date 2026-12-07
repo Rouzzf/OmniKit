@@ -452,9 +452,15 @@ struct ScratchpadView: View {
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text(OmniL10n.locf("自动本地持久化 · 快捷键 %@", "\(appState.hotkeyManager.displayLabel(for: .scratchpad))"))
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
+                    if let shortcut = appState.hotkeyManager.activeDisplayLabel(for: .scratchpad) {
+                        Text(OmniL10n.locf("自动本地持久化 · 快捷键 %@", "\(shortcut)"))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.tertiary)
+                    } else {
+                        Text(OmniL10n.loc("自动本地持久化"))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.tertiary)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 7)

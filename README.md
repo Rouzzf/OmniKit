@@ -20,13 +20,13 @@
 
 ---
 
-**OmniKit v2.1.0** brings **57 native macOS tools** into one interconnected productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
+**OmniKit v2.2.0** brings **57 native macOS tools** into one interconnected productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
 
-## What's New in v2.1.0
+## What's New in v2.2.0
 
-- **Scrolling Long Capture, In-Place & Region Subtitle Translation**: Auto-scroll stitching capture with Accessibility check & global `Esc` stop, batched in-place OCR translation overlay (hover source tooltip + side-by-side compare list), continuous **Watch Region** live subtitle translation across 12 languages, and throttled Accessibility guidance when selection translate lacks permission.
-- **Frame-Accurate Video Trim, Camera PiP & Die Temperatures**: Non-destructive re-encoded MP4 trim in Screen Recorder, draggable webcam PiP bubble composited directly into recorded frames, opt-in drag-to-edge window snapping (browser-tab safe), and CPU/GPU die temperature telemetry via retained HID IOKit polling.
-- **Richer Clipboard, Security Hardening & Polish**: Clipboard `.file` & `.richText` RTF preservation (500-item history + Floating Picker file filter), zero-URL-PIN `POST /auth` LAN Share cookies with 8-attempt lockout, extension `permissions` disclosure, **2,753** verified 6-locale keys, and **147** passing unit tests.
+- **Hover Translate v2, Long Capture v2 & Conflict-Free Hotkeys**: Pre-enabled `AXEnhancedUserInterface` + `AXTextMarker` cursor resolution, UTF-16-safe token extraction, Vision word-box fallback, two-stage SAD/MAD **Long Capture v2** with Auto/Manual scroll toggle & zoomable result viewer (accessible from Overlay, Popover, Menu Bar & `⌃⌥L`), smart editor-first `Esc`, and conflict-free `⌃⇧` / `⌃⌥` default shortcuts with live conflict badges.
+- **Visual Video Trimmer, Camera PiP Menu, Multi-Monitor Snap & Rich Clipboard**: Live `AVKit` trimmer with non-crossing sliders, up to `60fps` MP4 + VFR GIF timing, right-click Camera PiP controls, **Undo Last Snap** + bottom corners + multi-monitor workspace `displayID` persistence, and PNG+TIFF / editable privacy exclusions / `⌥⌫` quick delete in Clipboard History.
+- **Off-Main-Thread Telemetry, Cached Command Palette & 6-Locale LAN Share**: Serialized background telemetry + Desktop Mac chip temperatures, cached `⌥Space` ranking with focus restoration & stable preview pane, plain-HTTP mobile copy fallback + localized portal + UUID download links, pre-install extension permission review, **2,852** verified 6-locale keys, and **164** passing unit tests.
 
 ## Screenshots
 
@@ -63,14 +63,14 @@
     </td>
     <td align="center" width="50%">
       <img src="docs/images/recorder-dark.png" alt="Streaming Screen Recorder" /><br />
-      <b>Streaming Screen Recorder (<code>⇧⌘G</code>)</b><br />
-      H.264 MP4 with system audio + macOS 15+ mic, bounded GIF, countdown & KeyCastr HUD
+      <b>Streaming Screen Recorder (<code>⌃⇧R</code>)</b><br />
+      H.264 MP4 (up to 60fps) with system audio + macOS 15+ mic, live trim preview, VFR GIF & KeyCastr HUD
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
       <img src="docs/images/ai-assistant-dark.png" alt="AI Workbench 2.0" /><br />
-      <b>AI Workbench 2.0 (<code>⇧⌘I</code> & Inline <code>⌥Space</code>)</b><br />
+      <b>AI Workbench 2.0 (<code>⌃⇧I</code> & Inline <code>⌥Space</code>)</b><br />
       Multi-turn Markdown & code blocks, Vision capture, Keychain keys & Ollama/BYOK SSE
     </td>
     <td align="center" width="50%">
@@ -113,7 +113,7 @@ On first launch (or anytime in **Settings → Module Toggles**), choose a preset
 
 ### Monitor, Network & System Maintenance
 - **System Telemetry & Process Inspector**: CPU load, smoothed Apple Silicon GPU utilization, CPU/GPU die temperatures (best-effort HID), memory breakdown, Disk I/O MB/s + IOPS curves, battery health/cycle/wattage, and sortable Top Processes with full-dimension drill-down.
-- **Traffic & Network Diagnostics (`⇧⌘N`)**: Real-time upload/download throughput, exit & direct IP geo/ISP/ASN detection, per-process bandwidth, active TCP connections (with proxy/TUN route badges), TCP Ping, and DNS lookup.
+- **Traffic & Network Diagnostics (`⌃⇧N`)**: Real-time upload/download throughput, exit & direct IP geo/ISP/ASN detection, per-process bandwidth, active TCP connections (with proxy/TUN route badges), TCP Ping, and DNS lookup.
 - **Menu Bar Folding (Ice / Hidden Bar style)**: Collapsible `< |` separator with persisted fold state and configurable auto-rehide timer.
 - **System Cache Cleaner & Deep Uninstaller**: Inspect and safely trash Xcode DerivedData, Homebrew/npm/SwiftPM caches, app bundle leftovers in `~/Library` containers/preferences, and orphaned remnants.
 - **App & Brew Updater**: Outdated Homebrew formula/cask detection and local app Sparkle feed update checks.
@@ -122,25 +122,25 @@ On first launch (or anytime in **Settings → Module Toggles**), choose a preset
 - **Keep Awake (Caffeine)**: Prevent display/system sleep indefinitely or on preset countdown timers, with automatic `<20%` low-battery pause protection.
 
 ### Visual, Capture & Recording
-- **Screenshot, Annotation, Long Capture & Floating Pins (`⇧⌘A` / `⇧⌘O`)**: Smart window highlight + pixel magnifier (`#HEX`, press `C` to pick color), 8 annotation tools, wheel-zoomable desktop pins, **Scrolling Long Capture** with auto-scroll & row-signature stitching, offline Apple Vision OCR, and one-key AI Vision / OCR analysis (`A`).
-- **Streaming Screen Recorder (`⇧⌘G`)**: Optional 3-2-1 countdown, real-time disk streaming to **H.264 MP4 with system internal audio** + **macOS 15+ microphone narration**, draggable **Camera PiP bubble** recorded into video, **frame-accurate MP4 trim**, bounded **GIF** export, KeyCastr keystroke overlay (`⌥K`), and CleanShot-style thumbnail card.
-- **Color Picker (`⇧⌘P`) & Pixel Screen Ruler (`⌥L`)**: Precision eyedropper + Tailwind shade/WCAG contrast lab and full-screen crosshair dimension ruler.
+- **Screenshot, Annotation, Long Capture & Floating Pins (`⌃⇧A` / `⌃⇧O` / `⌃⌥L`)**: Smart window highlight + pixel magnifier (`#HEX`, press `C` to pick color), 8 annotation tools, wheel-zoomable desktop pins, **Scrolling Long Capture v2** (coarse/fine SAD stitching, Auto/Manual scroll, zoomable result viewer), offline Apple Vision OCR, and one-key AI Vision / OCR analysis (`A`).
+- **Streaming Screen Recorder (`⌃⇧R`)**: Optional 3-2-1 countdown (`Esc` cancel), real-time disk streaming to **H.264 MP4 (up to 60fps) with system internal audio** + **macOS 15+ microphone narration**, Pause/Resume & Discard, customizable **Camera PiP bubble** recorded into video, **live `AVKit` visual MP4 trim**, true **VFR GIF** export, KeyCastr keystroke overlay (`⌃⌥K`), and CleanShot-style thumbnail card.
+- **Color Picker (`⌃⇧P`) & Pixel Screen Ruler (`⌃⌥M`)**: Precision eyedropper + Tailwind shade/WCAG contrast lab and full-screen crosshair dimension ruler.
 
 ### Productivity, Calendar, AI & Workspace
-- **AI Workbench & Unified AI Service (`⇧⌘I`, Settings → AI Service, Inline `⌥Space` `ai `/`?`, OCR & Multimodal Vision)**: Zero-dependency SSE streaming client (with reasoning-process support and macOS Keychain storage) for local **Ollama** / **LM Studio** or BYOK **DeepSeek**, **OpenAI**, **OpenRouter**, and custom endpoints. Includes a 30s Guided Setup wizard, bidirectional Translator AI unification with free-engine fallback, multi-turn Markdown threads + interactive checklist/code copy, and strictly AI-ready-gated contextual triggers across **Screenshot OCR/Vision, Clipboard, Translator HUD, Mini Calendar, Scratchpad, Batch Rename, PDF Tools, Disk Lens, Cleaner/Uninstaller, System Monitor, USB/Traffic/Tunnels/Services, API Client/Packet Capture, and DevTools (JSON/JWT/Cert/Regex/Diff/Cron/SQL)**.
-- **Smart Command Palette (`⌥Space`)**: Adaptive **Frecency** memory, smart clipboard parsing (JSON, timestamps, `0x` hex, JWT, Cron, colors, Base64, URLs, math), app launcher, Spotlight file search (`~ /` path & `f` file prefix), `:3000` port kill, inline streaming `ai ` / `?` answers, interactive `list` extensions, and split live preview.
+- **AI Workbench & Unified AI Service (`⌃⇧I`, Settings → AI Service, Inline `⌥Space` `ai `/`?`, OCR & Multimodal Vision)**: Zero-dependency SSE streaming client (with reasoning-process support and macOS Keychain storage) for local **Ollama** / **LM Studio** or BYOK **DeepSeek**, **OpenAI**, **OpenRouter**, and custom endpoints. Includes a 30s Guided Setup wizard, bidirectional Translator AI unification with free-engine fallback, multi-turn Markdown threads + interactive checklist/code copy, and strictly AI-ready-gated contextual triggers across **Screenshot OCR/Vision, Clipboard, Translator HUD, Mini Calendar, Scratchpad, Batch Rename, PDF Tools, Disk Lens, Cleaner/Uninstaller, System Monitor, USB/Traffic/Tunnels/Services, API Client/Packet Capture, and DevTools (JSON/JWT/Cert/Regex/Diff/Cron/SQL)**.
+- **Smart Command Palette (`⌥Space`)**: Cached **Frecency** memory, per-keyword fuzzy scoring, smart clipboard parsing (JSON, timestamps, `0x` hex, JWT, Cron, colors, Base64, URLs, math), app launcher, Spotlight file search (`~ /` path & `f` file prefix), `:3000` port kill, inline streaming `ai ` / `?` answers, interactive `list` extensions, `⌘1~9` quick jump, focus restoration on `Esc`, and split live preview.
 - **Mini Calendar & Meeting Join (`⌥⌘C`)**: 6×7 month grid with week numbers, built-in **Chinese Lunar calendar & festivals**, EventKit agenda sync, 30s live menu bar countdown badge, **3-minute pre-meeting floating join card**, and 1-click links for Zoom, Google Meet, Teams, Tencent Meeting, Feishu, DingTalk, and Webex.
-- **Quick Translator (`⌥D` / `⌥S`) & Watch Region**: 12 languages, opt-in selection translate & Option-hover word lookup (`0.6s`), macOS offline dictionary, **batched In-Place Screenshot Translation**, live **Watch Region** video subtitle overlay (`Esc` global stop), and optional Unified AI engine with automatic free-engine fallback.
-- **Clipboard History (`⇧⌘V`)**: Text, `.url`, `.color`, `.image`, **`.file` references**, and **`.richText` RTF** support (`500` items), deduplication, privacy denylist, thumbnail previews, pinning, `⌘1~9` paste, `⇧↩` plain-text paste, stack-trace AI debug, and `⌘I` image Vision inspection.
-- **Window Manager (`⌃⌥Arrows`), AltTab Switcher (`⌥W`) & Shortcut Cheatsheet (`⌥/`)**: Screen snapping, opt-in **Drag-to-Edge Snapping** with live preview, multi-app window workspaces, per-window switcher, and foreground app shortcut inspector.
-- **Focus Timer (`⌥F`) & Floating Scratchpad (`⌥N`)**: Pomodoro countdown synced with menu bar + Keep Awake, plus Tot-style multi-color notes with `⌘E` inline math evaluation and interactive Markdown `- [ ]` checklists.
+- **Quick Translator (`⌃⌥D` / `⌃⌥S`) & Watch Region (`⌃⌥T`)**: 12 languages, opt-in selection translate & AXTextMarker/Vision Option-hover word lookup (`0.6s`), macOS offline dictionary, **batched In-Place Screenshot Translation**, live **Watch Region** video subtitle overlay, and optional Unified AI engine with automatic free-engine fallback.
+- **Clipboard History (`⌃⇧V`)**: Text, `.url`, `.color`, `.image`, **`.file` references**, and **`.richText` RTF** support (`500` items), deduplication, editable privacy app denylist, thumbnail previews, pinning, `⌘1~9` / double-click paste, `⇧↩` plain-text paste, `⌥⌫` delete, stack-trace AI debug, and `⌘I` image Vision inspection.
+- **Window Manager (`⌃⌥Arrows`), AltTab Switcher (`⌃⌥W`) & Shortcut Cheatsheet (`⌃⌥/`)**: Multi-monitor screen snapping + **Undo Last Snap**, opt-in **Drag-to-Edge Snapping** (bottom corners, shared-edge safe, background titlebars) with live preview, multi-display window workspaces, per-window switcher, and foreground app shortcut inspector.
+- **Focus Timer (`⌃⌥F`) & Floating Scratchpad (`⌃⌥N`)**: Pomodoro countdown synced with menu bar + Keep Awake, plus Tot-style multi-color notes with `⌘E` inline math evaluation and interactive Markdown `- [ ]` checklists.
 - **Input & Peripherals**: Per-app automatic input source switching, independent external mouse wheel direction/speed, and Chinese-IME-safe text expander snippets.
 
 ### Developer, DevOps & File Workflows
-- **HTTP/HTTPS Packet Proxy (`⇧⌘X`)**: Loopback `Network.framework` proxy with automatic orphan-proxy cleanup on relaunch if interrupted unexpectedly, JSON inspect, replay, and cURL export.
-- **API Client, Port Manager, Hosts Switcher, Local Services & SSH Tunnels (`⇧⌘T`)**: Edit/send requests, scan/kill TCP listeners, switch grouped `/etc/hosts`, control Brew Services & Docker/OrbStack containers, and manage SSH (`-L` / `-R` / `-D`) or Cloudflare quick tunnels.
+- **HTTP/HTTPS Packet Proxy (`⌃⇧X`)**: Loopback `Network.framework` proxy with automatic orphan-proxy cleanup on relaunch if interrupted unexpectedly, JSON inspect, replay, and cURL export.
+- **API Client, Port Manager, Hosts Switcher, Local Services & SSH Tunnels (`⌃⇧T`)**: Edit/send requests, scan/kill TCP listeners, switch grouped `/etc/hosts`, control Brew Services & Docker/OrbStack containers, and manage SSH (`-L` / `-R` / `-D`) or Cloudflare quick tunnels.
 - **20 Standalone Developer Micro-Tools**: JSON Formatter, JSONPath, Format Converter (`JSON ↔ YAML ↔ Properties`), JWT Decoder, Hash & File Checksum, UUID/NanoID/Password Generator, Unix `chmod`, Timestamp, Cron, Base Converter, IPv4 CIDR Subnet, SQL Formatter, Regex Lab, Text Diff, Encoders, Offline QR Generator & Decoder, WCAG Color Lab, Chinese Mock Data Generator, SSL/PEM Cert Inspector, and Text Inspector.
-- **Files & Transfer**: Drop Shelf (`⇧⌘D`, shake-to-reveal), Image Optimizer (`PNG`/`JPG`/`HEIC`), PDF Merge/Split/Image-to-PDF, Batch Rename with conflict-safe undo, Code Snippets, Finder Right-Click Action Menu (`⌥R`), LAN QR Web Transfer, and Disk Lens treemap drill-down.
+- **Files & Transfer**: Drop Shelf (`⌃⇧D`, shake-to-reveal), Image Optimizer (`PNG`/`JPG`/`HEIC`), PDF Merge/Split/Image-to-PDF, Batch Rename with conflict-safe undo, Code Snippets, Finder Right-Click Action Menu (`⌃⌥R`), 6-locale LAN QR Web Transfer (stable UUID links + HTTP copy fallback), and Disk Lens treemap drill-down.
 
 </details>
 
@@ -163,7 +163,7 @@ On first launch (or anytime in **Settings → Module Toggles**), choose a preset
 
 ### Option 1: Universal DMG or Homebrew Tap (macOS 14.0+ Sonoma / Sequoia, $0 Open-Source Builds)
 
-Download `OmniKit-v2.1.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
+Download `OmniKit-v2.2.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
 
 Or install via Homebrew by tapping this repository directly:
 
@@ -196,7 +196,7 @@ bash scripts/setup_local_codesign.sh
 python3 scripts/check_i18n.py --strict
 ruby -c Casks/omnikit.rb
 
-# Run unit tests (147 tests)
+# Run unit tests (164 tests)
 swift test
 
 # Build native .app bundle (add --universal for arm64 + x86_64 fat binary)
@@ -243,7 +243,7 @@ OmniKit/
 │       ├── App/                  # AppDelegate (single-instance), AppState (sleep/wake), Hotkeys, MenuBar
 │       ├── Services/             # Unified AI, ScreenRecorder, MeetingReminder, Clipboard, Proxy, Tunnels, Privacy...
 │       └── UI/                   # Popover, Command Palette, Onboarding, Settings (6 tabs), Mini Calendar, 57 Tool Views
-├── Tests/OmniKitTests/           # 147 unit tests covering OmniKitCore engines
+├── Tests/OmniKitTests/           # 164 unit tests covering OmniKitCore engines
 ├── examples/extensions/          # Community omnikit-extension.json starter extensions
 ├── docs/EXTENSIONS.md            # Community extension manifest specification
 └── scripts/                      # build_app.sh (--universal), build_dmg.sh, check_i18n.py, setup_local_codesign.sh, update_cask.sh
@@ -271,6 +271,10 @@ OmniKit/
   - [x] **Long Capture, Batch In-Place & Watch Region Translate**: Auto-scroll stitching screenshots, 12 translation languages, batched in-place OCR overlay + side-by-side drawer, and region-only `SCStreamConfiguration.sourceRect` subtitle watcher with global `Esc` stop
   - [x] **Recorder Trim, Camera PiP, Die Temps & Rich Clipboard**: Re-encoded frame-accurate MP4 trim, draggable camera PiP recorded into video, opt-in drag-to-edge snapping, CPU/GPU die temperatures, and File/RTF clipboard history (`500` items)
   - [x] **Security, Polish & Test Coverage**: Zero-URL-PIN `POST /auth` LAN Share cookies + 8-attempt lockout, extension `permissions` disclosure, matched character highlighting in `⌥Space`, **2,753** verified 6-locale keys, and **147** unit tests
+- [x] **v2.2.0**:
+  - [x] **Hover Translate v2, Long Capture v2 & Conflict-Free Hotkeys**: `AXEnhancedUserInterface` + `AXTextMarker` cursor resolution, Vision word-box fallback, two-stage SAD/MAD Long Capture + Auto/Manual scroll + zoomable preview viewer, editor-first smart `Esc`, and conflict-free `⌃⇧` / `⌃⌥` default shortcuts
+  - [x] **Visual Recorder Trim, Multi-Monitor Snap & Rich Clipboard**: Live `AVKit` video trimmer, up to `60fps` MP4 & VFR GIF, Camera PiP context menu, Undo Last Snap + multi-display workspaces, editable Clipboard privacy denylist, and PNG+TIFF writes
+  - [x] **Off-Main-Thread Telemetry, Cached Palette & Portal Polish**: Background `SystemMetricsSampler`, Desktop Mac chip temps, cached `⌥Space` ranking + focus restore, 6-locale LAN Share HTML + HTTP copy fallback + UUID downloads, pre-install extension review, **2,852** 6-locale keys, and **164** unit tests
 
 ---
 

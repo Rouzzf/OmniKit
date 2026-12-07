@@ -46,7 +46,10 @@ final class PermissionManager {
         case .accessibility:
             let key = "AXTrustedCheckOptionPrompt" as CFString
             let options = [key: true] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(options)
+            let trusted = AXIsProcessTrustedWithOptions(options)
+            if !trusted {
+                openSystemSettings(for: .accessibility)
+            }
         case .calendar:
             Task { @MainActor [weak self] in
                 let granted = await CalendarMeetingEngine.requestAccess()

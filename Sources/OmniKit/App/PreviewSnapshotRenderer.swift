@@ -16,9 +16,9 @@ enum PreviewSnapshotRenderer {
             appState.appLanguage = savedLanguage
         }
         appState.appLanguage = .zhHans
-        appState.sampleOnce()
-        appState.sampleOnce()
-        appState.sampleOnce()
+        appState.sampleOnce(sync: true)
+        appState.sampleOnce(sync: true)
+        appState.sampleOnce(sync: true)
         appState.applySanitizedPreviewNetwork()
         appState.refreshProcessTopLists()
         appState.trafficService.sampleInterfacesNow()

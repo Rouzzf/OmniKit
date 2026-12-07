@@ -31,6 +31,7 @@ final class ExtensionResultPanelController {
         p.isMovableByWindowBackground = true
         p.level = .floating
         p.isReleasedWhenClosed = false
+        p.appearance = NSApp?.appearance
         p.contentViewController = NSHostingController(
             rootView: ExtensionResultPanelView(
                 title: title,
@@ -71,7 +72,7 @@ private struct ExtensionResultPanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Spacer().frame(width: 66)
+                Spacer().frame(width: 72)
                 Image(systemName: "puzzlepiece.extension.fill")
                     .foregroundStyle(.cyan)
                 Text(title)

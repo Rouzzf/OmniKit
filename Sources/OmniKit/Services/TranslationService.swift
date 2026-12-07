@@ -14,6 +14,8 @@ private final class TranslationMonitorBag {
     var mouseUpMonitor: Any?
     var mouseMovedMonitor: Any?
     var flagsChangedMonitor: Any?
+    var localMouseMovedMonitor: Any?
+    var localFlagsChangedMonitor: Any?
     var hoverTimer: Timer?
 
     deinit {
@@ -21,6 +23,8 @@ private final class TranslationMonitorBag {
         if let mouseUpMonitor { NSEvent.removeMonitor(mouseUpMonitor) }
         if let mouseMovedMonitor { NSEvent.removeMonitor(mouseMovedMonitor) }
         if let flagsChangedMonitor { NSEvent.removeMonitor(flagsChangedMonitor) }
+        if let localMouseMovedMonitor { NSEvent.removeMonitor(localMouseMovedMonitor) }
+        if let localFlagsChangedMonitor { NSEvent.removeMonitor(localFlagsChangedMonitor) }
         hoverTimer?.invalidate()
     }
 }
@@ -403,8 +407,10 @@ final class TranslationService {
 
     private func readHoverWordAsync(at screenLocation: NSPoint) async -> String? {
         let primaryMaxY = NSScreen.screens.first?.frame.maxY
+        let front = NSWorkspace.shared.frontmostApplication
+        let frontPID: pid_t? = (front?.bundleIdentifier != Bundle.main.bundleIdentifier) ? front?.processIdentifier : nil
         return await Task.detached(priority: .userInitiated) {
-            Self.readHoverWordOffMain(at: screenLocation, primaryMaxY: primaryMaxY)
+            Self.readHoverWordOffMain(at: screenLocation, primaryMaxY: primaryMaxY, frontmostPID: frontPID)
         }.value
     }
 
@@ -447,28 +453,53 @@ final class TranslationService {
         return clean.isEmpty ? nil : clean
     }
 
-    nonisolated private static func readHoverWordOffMain(at screenLocation: NSPoint, primaryMaxY: CGFloat?) -> String? {
+    nonisolated private static func enableAXTreeAccessibility(for pid: pid_t) {
+        guard pid > 0 else { return }
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    }
+
+    nonisolated private static func readAXRole(of element: AXUIElement) -> String? {
+        var roleObj: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleObj) == .success else {
+            return nil
+        }
+        return roleObj as? String
+    }
+
+    nonisolated private static func readHoverWordOffMain(
+        at screenLocation: NSPoint,
+        primaryMaxY: CGFloat?,
+        frontmostPID: pid_t?
+    ) -> String? {
         guard AXIsProcessTrusted(), let primaryMaxY else { return nil }
         let axY = primaryMaxY - screenLocation.y
+
+        if let frontmostPID {
+            enableAXTreeAccessibility(for: frontmostPID)
+        }
+
         let systemWide = AXUIElementCreateSystemWide()
         var hitElement: AXUIElement?
         guard AXUIElementCopyElementAtPosition(systemWide, Float(screenLocation.x), Float(axY), &hitElement) == .success,
-              let element = hitElement else {
+              var element = hitElement else {
             return nil
         }
 
         var pid: pid_t = 0
         if AXUIElementGetPid(element, &pid) == .success, pid > 0 {
-            let appEl = AXUIElementCreateApplication(pid)
-            AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        }
-
-        var selectedObj: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selectedObj) == .success,
-           let selected = selectedObj as? String {
-            let clean = selected.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !clean.isEmpty {
-                return clean.count <= 320 ? clean : String(clean.prefix(320))
+            let role = readAXRole(of: element)
+            let containerRoles: Set<String> = [
+                kAXWindowRole, "AXWebArea", kAXGroupRole, kAXScrollAreaRole, kAXSplitGroupRole, kAXApplicationRole
+            ]
+            if pid != frontmostPID || (role.map { containerRoles.contains($0) } ?? false) {
+                enableAXTreeAccessibility(for: pid)
+                var rehit: AXUIElement?
+                if AXUIElementCopyElementAtPosition(systemWide, Float(screenLocation.x), Float(axY), &rehit) == .success,
+                   let better = rehit {
+                    element = better
+                }
             }
         }
 
@@ -476,16 +507,20 @@ final class TranslationService {
             return cursorToken
         }
 
-        for attr in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
-            var val: CFTypeRef?
-            if AXUIElementCopyAttributeValue(element, attr as CFString, &val) == .success,
-               let text = val as? String {
-                let firstLine = text
-                    .components(separatedBy: .newlines)
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .first { !$0.isEmpty } ?? ""
-                if !firstLine.isEmpty && firstLine.count <= 220 {
-                    return firstLine
+        // Only allow title/description fallback on discrete controls; never dump window titles or whole lines
+        // on text/web containers so Visual OCR fallback can inspect the exact hovered word cleanly.
+        let discreteControlRoles: Set<String> = [
+            kAXButtonRole, kAXMenuItemRole, "AXTab", kAXCheckBoxRole, kAXRadioButtonRole, kAXPopUpButtonRole
+        ]
+        if let role = readAXRole(of: element), discreteControlRoles.contains(role) {
+            for attr in [kAXTitleAttribute, kAXDescriptionAttribute] {
+                var val: CFTypeRef?
+                if AXUIElementCopyAttributeValue(element, attr as CFString, &val) == .success,
+                   let text = val as? String {
+                    let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !clean.isEmpty && !clean.contains("\n") && clean.count <= 40 {
+                        return clean
+                    }
                 }
             }
         }
@@ -495,6 +530,13 @@ final class TranslationService {
     nonisolated private static func extractWordAtPoint(screenPoint: CGPoint, element: AXUIElement) -> String? {
         var pt = screenPoint
         guard let axPoint = AXValueCreate(.cgPoint, &pt) else { return nil }
+
+        // Path A: AXTextMarker (Safari / WebKit / Preview PDF / Chromium AXWebArea)
+        if let markerToken = extractWordViaTextMarker(axPoint: axPoint, element: element) {
+            return markerToken
+        }
+
+        // Path B: CFRange parameterized attributes (AppKit NSTextView / Xcode / native editors)
         var rangeRef: CFTypeRef?
         guard AXUIElementCopyParameterizedAttributeValue(
             element,
@@ -540,44 +582,97 @@ final class TranslationService {
         }
 
         let relOffset = max(0, min(snippet.utf16.count, charRange.location - windowStart))
-        return Self.extractTokenAroundCursor(in: snippet, utf16Offset: relOffset)
+        return TranslationEngine.extractTokenAroundCursor(in: snippet, utf16Offset: relOffset)
     }
 
-    nonisolated static func extractTokenAroundCursor(in snippet: String, utf16Offset: Int) -> String? {
-        let ns = snippet as NSString
-        guard ns.length > 0 else { return nil }
-        let clampedOffset = max(0, min(ns.length - 1, utf16Offset))
+    nonisolated private static func extractWordViaTextMarker(axPoint: AXValue, element: AXUIElement) -> String? {
+        var markerRef: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(
+            element,
+            "AXTextMarkerForPosition" as CFString,
+            axPoint,
+            &markerRef
+        ) == .success, let marker = markerRef else {
+            return nil
+        }
 
-        // Trim to the line containing clampedOffset
-        let lineRange = ns.lineRange(for: NSRange(location: clampedOffset, length: 0))
-        let lineStr = ns.substring(with: lineRange)
-        let inLineOffset = max(0, min((lineStr as NSString).length, clampedOffset - lineRange.location))
-
-        if !TranslationEngine.containsCJK(lineStr) {
-            let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_'’"))
-            let lineNS = lineStr as NSString
-            var start = inLineOffset
-            while start > 0 {
-                let code = lineNS.character(at: start - 1)
-                guard let scalar = UnicodeScalar(code), allowed.contains(scalar) else { break }
-                start -= 1
-            }
-            var end = inLineOffset
-            while end < lineNS.length {
-                let code = lineNS.character(at: end)
-                guard let scalar = UnicodeScalar(code), allowed.contains(scalar) else { break }
-                end += 1
-            }
-            if end > start {
-                let token = lineNS.substring(with: NSRange(location: start, length: end - start))
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if !token.isEmpty { return token }
+        // Prefer extracting the full line containing the marker plus the prefix before the marker,
+        // then running our multilingual tokenizer so mixed CJK+English resolves identically to AppKit.
+        var lineRangeRef: CFTypeRef?
+        if AXUIElementCopyParameterizedAttributeValue(
+            element,
+            "AXLineTextMarkerRangeForTextMarker" as CFString,
+            marker,
+            &lineRangeRef
+        ) == .success, let lineRange = lineRangeRef {
+            var lineStrRef: CFTypeRef?
+            var lineStartRef: CFTypeRef?
+            if AXUIElementCopyParameterizedAttributeValue(
+                element,
+                "AXStringForTextMarkerRange" as CFString,
+                lineRange,
+                &lineStrRef
+            ) == .success,
+               let lineStr = lineStrRef as? String,
+               !lineStr.isEmpty,
+               AXUIElementCopyParameterizedAttributeValue(
+                element,
+                "AXStartTextMarkerForTextMarkerRange" as CFString,
+                lineRange,
+                &lineStartRef
+               ) == .success,
+               let lineStart = lineStartRef {
+                let pair = [lineStart, marker] as CFArray
+                var prefixRangeRef: CFTypeRef?
+                if AXUIElementCopyParameterizedAttributeValue(
+                    element,
+                    "AXTextMarkerRangeForUnorderedTextMarkers" as CFString,
+                    pair,
+                    &prefixRangeRef
+                ) == .success, let prefixRange = prefixRangeRef {
+                    var prefixStrRef: CFTypeRef?
+                    if AXUIElementCopyParameterizedAttributeValue(
+                        element,
+                        "AXStringForTextMarkerRange" as CFString,
+                        prefixRange,
+                        &prefixStrRef
+                    ) == .success, let prefixStr = prefixStrRef as? String {
+                        if let token = TranslationEngine.extractTokenAroundCursor(
+                            in: lineStr,
+                            utf16Offset: prefixStr.utf16.count
+                        ) {
+                            return token
+                        }
+                        return nil
+                    }
+                }
             }
         }
 
-        let trimmedLine = lineStr.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedLine.isEmpty else { return nil }
-        return trimmedLine.count <= 140 ? trimmedLine : String(trimmedLine.prefix(140))
+        for rangeAttr in ["AXLeftWordTextMarkerRangeForTextMarker", "AXRightWordTextMarkerRangeForTextMarker"] {
+            var wordRangeRef: CFTypeRef?
+            if AXUIElementCopyParameterizedAttributeValue(
+                element,
+                rangeAttr as CFString,
+                marker,
+                &wordRangeRef
+            ) == .success, let wordRange = wordRangeRef {
+                var strRef: CFTypeRef?
+                if AXUIElementCopyParameterizedAttributeValue(
+                    element,
+                    "AXStringForTextMarkerRange" as CFString,
+                    wordRange,
+                    &strRef
+                ) == .success,
+                   let str = strRef as? String {
+                    let clean = str.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !clean.isEmpty && clean.count <= 80 {
+                        return clean
+                    }
+                }
+            }
+        }
+        return nil
     }
 
     private func captureVisualOCRHover(at screenLocation: NSPoint) async -> String? {
@@ -600,7 +695,9 @@ final class TranslationService {
             guard let display = content.displays.first(where: { $0.displayID == screenNumber }) ?? content.displays.first else {
                 return nil
             }
-            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
+            let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
             let config = SCStreamConfiguration()
             config.sourceRect = sourceRect
             config.width = Int(boxW * screen.backingScaleFactor)
@@ -628,32 +725,77 @@ final class TranslationService {
                 do {
                     try handler.perform([request])
                     let observations = request.results ?? []
+                    var matchedObs: VNRecognizedTextObservation?
                     if let hit = observations.first(where: {
-                        $0.boundingBox.insetBy(dx: -0.025, dy: -0.04).contains(normalizedPoint)
+                        $0.boundingBox.insetBy(dx: -0.015, dy: -0.025).contains(normalizedPoint)
                     }) {
-                        let text = hit.topCandidates(1).first?.string.trimmingCharacters(in: .whitespacesAndNewlines)
-                        continuation.resume(returning: text?.isEmpty == false ? text : nil)
+                        matchedObs = hit
+                    } else {
+                        var bestObs: VNRecognizedTextObservation?
+                        var bestDist: CGFloat = 0.06
+                        for obs in observations {
+                            let dist = hypot(obs.boundingBox.midX - normalizedPoint.x, obs.boundingBox.midY - normalizedPoint.y)
+                            if dist < bestDist {
+                                bestDist = dist
+                                bestObs = obs
+                            }
+                        }
+                        matchedObs = bestObs
+                    }
+
+                    guard let obs = matchedObs, let top = obs.topCandidates(1).first else {
+                        continuation.resume(returning: nil)
                         return
                     }
 
-                    // Otherwise nearest observation center within threshold
-                    var bestText: String?
-                    var bestDist: CGFloat = 0.28
-                    for obs in observations {
-                        let cx = obs.boundingBox.midX
-                        let cy = obs.boundingBox.midY
-                        let dist = hypot(cx - normalizedPoint.x, cy - normalizedPoint.y)
-                        if dist < bestDist, let str = obs.topCandidates(1).first?.string.trimmingCharacters(in: .whitespacesAndNewlines), !str.isEmpty {
-                            bestDist = dist
-                            bestText = str
-                        }
+                    let candidateStr = top.string
+                    if let wordToken = extractWordAtOCRPoint(candidate: top, normalizedPoint: normalizedPoint) {
+                        continuation.resume(returning: wordToken)
+                        return
                     }
-                    continuation.resume(returning: bestText)
+                    let clean = candidateStr.trimmingCharacters(in: .whitespacesAndNewlines)
+                    continuation.resume(returning: (!clean.isEmpty && clean.count <= 40) ? clean : nil)
                 } catch {
                     continuation.resume(returning: nil)
                 }
             }
         }
+    }
+
+    nonisolated private static func extractWordAtOCRPoint(
+        candidate: VNRecognizedText,
+        normalizedPoint: CGPoint
+    ) -> String? {
+        let str = candidate.string
+        guard !str.isEmpty else { return nil }
+
+        // Enumerate NLTokenizer words + contiguous ASCII word runs
+        var wordRanges: [Range<String.Index>] = []
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = str
+        tokenizer.enumerateTokens(in: str.startIndex..<str.endIndex) { range, _ in
+            let sub = String(str[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !sub.isEmpty { wordRanges.append(range) }
+            return true
+        }
+        guard !wordRanges.isEmpty else { return nil }
+
+        var nearestToken: String?
+        var nearestDist: CGFloat = 0.06
+        for range in wordRanges {
+            guard let box = try? candidate.boundingBox(for: range)?.boundingBox else { continue }
+            if box.insetBy(dx: -0.01, dy: -0.02).contains(normalizedPoint) {
+                return String(str[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let dy = abs(box.midY - normalizedPoint.y)
+            let dx = normalizedPoint.x < box.minX ? (box.minX - normalizedPoint.x) : (normalizedPoint.x > box.maxX ? (normalizedPoint.x - box.maxX) : 0)
+            let dist = hypot(dx, dy)
+            if dist < nearestDist {
+                nearestDist = dist
+                nearestToken = String(str[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return nearestToken
     }
 
     private func synthesizeCmdC() {
@@ -674,6 +816,8 @@ final class TranslationService {
         if let m = monitorBag.mouseUpMonitor { NSEvent.removeMonitor(m); monitorBag.mouseUpMonitor = nil }
         if let m = monitorBag.mouseMovedMonitor { NSEvent.removeMonitor(m); monitorBag.mouseMovedMonitor = nil }
         if let m = monitorBag.flagsChangedMonitor { NSEvent.removeMonitor(m); monitorBag.flagsChangedMonitor = nil }
+        if let m = monitorBag.localMouseMovedMonitor { NSEvent.removeMonitor(m); monitorBag.localMouseMovedMonitor = nil }
+        if let m = monitorBag.localFlagsChangedMonitor { NSEvent.removeMonitor(m); monitorBag.localFlagsChangedMonitor = nil }
         monitorBag.hoverTimer?.invalidate()
         monitorBag.hoverTimer = nil
 
@@ -707,17 +851,27 @@ final class TranslationService {
         }
 
         if enableHoverTranslate {
+            let isOnlyOptionHeld: () -> Bool = {
+                NSEvent.modifierFlags.intersection([.command, .option, .control, .shift]) == .option
+            }
             let scheduleHover: @MainActor () -> Void = { [weak self] in
                 guard let self else { return }
                 self.monitorBag.hoverTimer?.invalidate()
-                guard NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask) == .option else { return }
-                let loc = NSEvent.mouseLocation
+                guard isOnlyOptionHeld() else {
+                    self.lastHoverWord = ""
+                    return
+                }
+                let scheduledLoc = NSEvent.mouseLocation
                 self.monitorBag.hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { [weak self] _ in
                     Task { @MainActor [weak self] in
                         guard let self,
                               !self.isResolvingHover,
                               self.enableHoverTranslate,
-                              NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask) == .option else {
+                              isOnlyOptionHeld() else {
+                            return
+                        }
+                        let loc = NSEvent.mouseLocation
+                        guard hypot(loc.x - scheduledLoc.x, loc.y - scheduledLoc.y) <= 14 else {
                             return
                         }
                         self.isResolvingHover = true
@@ -725,7 +879,7 @@ final class TranslationService {
 
                         if let axText = await self.readHoverWordAsync(at: loc) {
                             guard self.enableHoverTranslate,
-                                  NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask) == .option,
+                                  isOnlyOptionHeld(),
                                   hypot(NSEvent.mouseLocation.x - loc.x, NSEvent.mouseLocation.y - loc.y) <= 14 else {
                                 return
                             }
@@ -740,7 +894,7 @@ final class TranslationService {
                         if self.enableVisualOCRHover,
                            let ocrText = await self.captureVisualOCRHover(at: loc) {
                             guard self.enableHoverTranslate,
-                                  NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask) == .option,
+                                  isOnlyOptionHeld(),
                                   hypot(NSEvent.mouseLocation.x - loc.x, NSEvent.mouseLocation.y - loc.y) <= 14 else {
                                 return
                             }
@@ -759,6 +913,14 @@ final class TranslationService {
             }
             monitorBag.flagsChangedMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { _ in
                 Task { @MainActor in scheduleHover() }
+            }
+            monitorBag.localMouseMovedMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { event in
+                Task { @MainActor in scheduleHover() }
+                return event
+            }
+            monitorBag.localFlagsChangedMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+                Task { @MainActor in scheduleHover() }
+                return event
             }
         }
     }

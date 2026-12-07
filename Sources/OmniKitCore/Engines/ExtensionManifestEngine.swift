@@ -314,6 +314,37 @@ public enum ExtensionManifestEngine {
         return loaded
     }
 
+    /// Validates an extension folder and reads its script source preview without copying or installing it.
+    public static func inspectExtensionFolder(at sourceDirectory: URL) throws -> InstalledOmniExtension {
+        let fm = FileManager.default
+        let stdSource = sourceDirectory.standardizedFileURL
+        let manifestURL = stdSource.appendingPathComponent(manifestFileName)
+        guard fm.fileExists(atPath: manifestURL.path) else {
+            throw ExtensionManifestError.invalidManifest(OmniL10n.locf("目录中缺少 %@", "\(manifestFileName)"))
+        }
+        let data = try Data(contentsOf: manifestURL)
+        let manifest = try parseManifest(from: data)
+
+        let sourceScriptURL = stdSource.appendingPathComponent(manifest.entryScript)
+        guard fm.fileExists(atPath: sourceScriptURL.path) else {
+            throw ExtensionManifestError.missingEntryScript(manifest.entryScript)
+        }
+        let resolvedRoot = stdSource.resolvingSymlinksInPath().path
+        let resolvedScript = sourceScriptURL.resolvingSymlinksInPath().path
+        guard resolvedScript.hasPrefix(resolvedRoot + "/") else {
+            throw ExtensionManifestError.unsafeEntryScript(manifest.entryScript)
+        }
+
+        let preview = (try? String(contentsOf: sourceScriptURL, encoding: .utf8)) ?? ""
+        return InstalledOmniExtension(
+            manifest: manifest,
+            directoryPath: stdSource.path,
+            scriptPath: sourceScriptURL.path,
+            isEnabled: true,
+            scriptSourcePreview: preview
+        )
+    }
+
     @discardableResult
     public static func installExtension(from sourceDirectory: URL, into rootDirectory: URL) throws -> InstalledOmniExtension {
         let fm = FileManager.default

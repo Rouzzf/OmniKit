@@ -13,9 +13,9 @@ if CommandLine.arguments.contains("--smoke-test") {
     }
     MainActor.assumeIsolated {
         let state = AppState(smokeTestMode: true)
-        state.sampleOnce()
-        state.sampleOnce()
-        state.sampleOnce()
+        state.sampleOnce(sync: true)
+        state.sampleOnce(sync: true)
+        state.sampleOnce(sync: true)
         state.refreshProcessTopLists()
         state.trafficService.sampleInterfacesNow()
         if !isHeadlessCI {

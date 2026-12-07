@@ -1,3 +1,4 @@
+import AppKit
 import OmniKitCore
 import SwiftUI
 
@@ -8,6 +9,8 @@ struct ClipboardHistoryView: View {
     @State private var pinnedOnly = false
     @State private var selectedItemID: UUID?
     @State private var showClearUnpinnedConfirm = false
+    @State private var showPrivacyPopover = false
+    @State private var newExcludedBundleInput = ""
     @State private var decodedImage: NSImage?
     @State private var decodedCGImage: CGImage?
     @State private var primaryDetectedMatch: SmartMatchResult?
@@ -35,6 +38,13 @@ struct ClipboardHistoryView: View {
 
                 OmniActionButton(title: appState.t("悬浮拾取器", "Floating Picker"), systemImage: "rectangle.stack", role: .secondary) {
                     appState.onToggleClipboardPicker?()
+                }
+
+                OmniActionButton(title: appState.t("隐私排除", "Privacy"), systemImage: "hand.raised.shield", role: .secondary) {
+                    showPrivacyPopover.toggle()
+                }
+                .popover(isPresented: $showPrivacyPopover, arrowEdge: .bottom) {
+                    privacyExclusionsPopover
                 }
 
                 OmniActionButton(title: appState.t("清空未置顶", "Clear Unpinned"), systemImage: "trash", role: .destructive) {
@@ -112,6 +122,20 @@ struct ClipboardHistoryView: View {
                                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 }
                             }
+                        } else if current.kind == .file {
+                            OmniCard(padding: 12) {
+                                ClipboardFilePathsPreview(paths: current.filePaths, compact: false)
+                            }
+                        } else if current.kind == .richText,
+                                  let rtfURL = appState.clipboardService.richTextURL(for: current),
+                                  let attr = ClipboardRichTextHelper.attributedString(from: rtfURL) {
+                            OmniCard(padding: 12) {
+                                ScrollView {
+                                    Text(attr)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .textSelection(.enabled)
+                                }
+                            }
                         } else {
                             if current.kind == .color, let hex = current.hexColor {
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -187,6 +211,12 @@ struct ClipboardHistoryView: View {
                                 }
                             }
 
+                            if let plain = current.text ?? current.hexColor {
+                                OmniActionButton(title: OmniL10n.loc("纯文本复制"), role: .secondary) {
+                                    appState.clipboardService.copyPlainText(plain, toastMessage: OmniL10n.loc("已复制纯文本"))
+                                }
+                            }
+
                             OmniActionButton(title: OmniL10n.loc("复制此项"), systemImage: "doc.on.doc", role: .primary) {
                                 appState.clipboardService.copyToPasteboard(current, autoPaste: false)
                             }
@@ -229,6 +259,55 @@ struct ClipboardHistoryView: View {
         } message: {
             Text(OmniL10n.loc("置顶的剪贴板记录将被保留，其余历史记录与图片缓存将被移除。"))
         }
+    }
+
+    private var privacyExclusionsPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(OmniL10n.loc("自定义隐私排除应用 (Bundle ID)"))
+                .font(.system(size: 13, weight: .semibold))
+            Text(OmniL10n.loc("内置已排除主流密码管理器；下方可追加任意应用或终端标识符，记录时将自动跳过"))
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                TextField("com.example.secretapp", text: $newExcludedBundleInput)
+                    .textFieldStyle(.roundedBorder)
+                OmniActionButton(title: OmniL10n.loc("添加"), role: .primary, height: 24) {
+                    appState.clipboardService.addExcludedBundleID(newExcludedBundleInput)
+                    newExcludedBundleInput = ""
+                }
+            }
+            if appState.clipboardService.customExcludedBundleIDs.isEmpty {
+                Text(OmniL10n.loc("暂无自定义排除项"))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.tertiary)
+                    .padding(.vertical, 4)
+            } else {
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(appState.clipboardService.customExcludedBundleIDs, id: \.self) { bid in
+                            HStack {
+                                Text(bid)
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                Spacer()
+                                Button {
+                                    appState.clipboardService.removeExcludedBundleID(bid)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
+                        }
+                    }
+                }
+                .frame(maxHeight: 140)
+            }
+        }
+        .padding(14)
+        .frame(width: 320)
     }
 
     private func standaloneTool(for kind: DetectedIntentKind) -> StandaloneToolID? {
@@ -352,10 +431,13 @@ struct WindowManagerView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    OmniActionButton(title: OmniL10n.loc("窗口级切换器 (⌥W)"), systemImage: "rectangle.stack", role: .secondary, height: 26) {
+                    OmniActionButton(title: OmniL10n.loc("撤销分屏"), systemImage: "arrow.uturn.backward", role: .secondary, height: 26) {
+                        appState.triggerWindowUndo()
+                    }
+                    OmniActionButton(title: OmniL10n.loc("窗口切换器"), systemImage: "rectangle.stack", role: .secondary, height: 26) {
                         appState.onToggleWindowSwitcher?()
                     }
-                    OmniActionButton(title: OmniL10n.loc("当前 App 快捷键 (⌥/)"), systemImage: "command", role: .secondary, height: 26) {
+                    OmniActionButton(title: OmniL10n.loc("App 快捷键"), systemImage: "command", role: .secondary, height: 26) {
                         appState.onToggleShortcutCheatsheet?()
                     }
                 }

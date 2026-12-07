@@ -249,6 +249,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if let textView = win.firstResponder as? NSTextView, textView.hasMarkedText() {
                     return event
                 }
+                if win.firstResponder is NSTextView || win.firstResponder is NSText {
+                    win.makeFirstResponder(nil)
+                    return nil
+                }
                 win.orderOut(nil)
                 return nil
             }

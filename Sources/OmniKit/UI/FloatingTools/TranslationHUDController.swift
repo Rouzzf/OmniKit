@@ -6,11 +6,13 @@ private final class HUDMonitorBag {
     var localKeyMonitor: Any?
     var localMouseDownMonitor: Any?
     var globalMouseDownMonitor: Any?
+    var globalKeyDownMonitor: Any?
 
     deinit {
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
         if let localMouseDownMonitor { NSEvent.removeMonitor(localMouseDownMonitor) }
         if let globalMouseDownMonitor { NSEvent.removeMonitor(globalMouseDownMonitor) }
+        if let globalKeyDownMonitor { NSEvent.removeMonitor(globalKeyDownMonitor) }
     }
 }
 
@@ -37,6 +39,7 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
     private var badgeAutoHideTask: Task<Void, Never>?
     private var translationTask: Task<Void, Never>?
     private var activeRequestID: Int = 0
+    private var previousExternalApp: NSRunningApplication?
 
     init(appState: AppState) {
         self.appState = appState
@@ -81,6 +84,13 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
         let reqID = activeRequestID
 
         let initialTarget = appState.translationService.targetLanguage
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.bundleIdentifier != Bundle.main.bundleIdentifier {
+            previousExternalApp = front
+        } else if let ext = appState.windowManager.lastExternalApplication, !ext.isTerminated {
+            previousExternalApp = ext
+        }
+
         hudState.sourceText = text
         hudState.sourceBadge = sourceLabel
         hudState.activeTargetLanguage = initialTarget
@@ -88,11 +98,13 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
         hudState.result = nil
         hudState.isLoading = true
 
+        let hudHeight: CGFloat = text.count <= 50 ? 236 : 320
         ensureHUDWindow()
-        positionWindow(hudWindow, near: anchorPoint, width: 416, height: 320)
+        positionWindow(hudWindow, near: anchorPoint, width: 416, height: hudHeight)
         if let hudWindow {
             hudWindow.alphaValue = 0
             hudWindow.orderFrontRegardless()
+            installGlobalEscMonitor()
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.12
                 hudWindow.animator().alphaValue = 1
@@ -115,8 +127,37 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
         translationTask?.cancel()
         translationTask = nil
         activeRequestID &+= 1
+        if let m = monitorBag.globalKeyDownMonitor {
+            NSEvent.removeMonitor(m)
+            monitorBag.globalKeyDownMonitor = nil
+        }
         hudWindow?.orderOut(nil)
         appState.translationService.resetLastHoverWord()
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier,
+           let prev = previousExternalApp,
+           !prev.isTerminated {
+            prev.activate(options: [])
+        }
+        previousExternalApp = nil
+    }
+
+    private func installGlobalEscMonitor() {
+        if let m = monitorBag.globalKeyDownMonitor {
+            NSEvent.removeMonitor(m)
+            monitorBag.globalKeyDownMonitor = nil
+        }
+        monitorBag.globalKeyDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53 else { return }
+            Task { @MainActor [weak self] in
+                guard let self,
+                      let win = self.hudWindow,
+                      win.isVisible,
+                      !self.hudState.isPinned else {
+                    return
+                }
+                self.hideHUD()
+            }
+        }
     }
 
     func showSelectionBadge(at point: NSPoint, text: String) {
@@ -161,7 +202,7 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
             badgeWindow = win
         }
 
-        positionWindow(badgeWindow, near: NSPoint(x: point.x + 8, y: point.y - 12), width: 34, height: 30)
+        positionWindow(badgeWindow, near: point, width: 38, height: 28)
         badgeWindow?.orderFrontRegardless()
 
         badgeAutoHideTask = Task { @MainActor [weak self] in
@@ -238,10 +279,10 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
 
         if let m = monitorBag.localKeyMonitor { NSEvent.removeMonitor(m) }
         monitorBag.localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let win = self.hudWindow, win.isVisible, event.window === win else {
+            guard let self, let win = self.hudWindow, win.isVisible else {
                 return event
             }
-            if event.keyCode == 53 {
+            if event.keyCode == 53 && !self.hudState.isPinned {
                 self.hideHUD()
                 return nil
             }
@@ -393,7 +434,7 @@ private struct TranslationHUDView: View {
                             Text(state.sourceText)
                                 .font(.system(size: 12.5))
                                 .textSelection(.enabled)
-                                .lineLimit(4)
+                                .lineLimit(6)
                         }
                     }
 
@@ -453,7 +494,6 @@ private struct TranslationHUDView: View {
                                 Text(OmniL10n.locf("系统词典：%@", "\(dict)"))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(3)
                                     .textSelection(.enabled)
                             }
                         }

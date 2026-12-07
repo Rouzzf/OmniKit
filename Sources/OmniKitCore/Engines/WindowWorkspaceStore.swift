@@ -8,6 +8,7 @@ public struct WindowLayoutEntry: Identifiable, Codable, Sendable, Equatable {
     public let relY: Double
     public let relWidth: Double
     public let relHeight: Double
+    public let displayID: UInt32?
 
     public init(
         id: UUID = UUID(),
@@ -16,7 +17,8 @@ public struct WindowLayoutEntry: Identifiable, Codable, Sendable, Equatable {
         relX: Double,
         relY: Double,
         relWidth: Double,
-        relHeight: Double
+        relHeight: Double,
+        displayID: UInt32? = nil
     ) {
         self.id = id
         self.bundleID = bundleID
@@ -25,6 +27,7 @@ public struct WindowLayoutEntry: Identifiable, Codable, Sendable, Equatable {
         self.relY = relY
         self.relWidth = relWidth
         self.relHeight = relHeight
+        self.displayID = displayID
     }
 }
 

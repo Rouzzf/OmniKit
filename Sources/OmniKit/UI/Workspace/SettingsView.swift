@@ -11,9 +11,17 @@ struct SettingsView: View {
     @State private var recordingWindow: NSWindow?
     @State private var recorderMonitor: Any?
     @State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
+    private struct PendingExtensionInstall: Identifiable {
+        let id = UUID()
+        let folderURL: URL
+        let preview: InstalledOmniExtension
+    }
+
     @State private var inspectedExtension: InstalledOmniExtension?
     @State private var runExtensionTarget: InstalledOmniExtension?
     @State private var runExtensionArgInput = ""
+    @State private var pendingUninstallExtension: InstalledOmniExtension?
+    @State private var pendingInstallExtension: PendingExtensionInstall?
     @State private var showCreateExtensionSheet = false
     @State private var newExtID = ""
     @State private var newExtName = ""
@@ -157,6 +165,70 @@ struct SettingsView: View {
         }
         .onDisappear {
             stopRecording()
+        }
+        .sheet(item: $pendingInstallExtension) { pending in
+            let ext = pending.preview
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: ext.manifest.sfSymbol ?? "puzzlepiece.extension.fill")
+                        .font(.title3)
+                        .foregroundStyle(.cyan)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(OmniL10n.locf("确认安装扩展「%@」？", lang: appState.appLanguage, ext.manifest.name))
+                            .font(.system(size: 15, weight: .bold))
+                        Text("v\(ext.manifest.version) · \(ext.manifest.author) · \(ext.manifest.entryScript)")
+                            .font(OmniFont.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                Label(ext.manifest.permissionDisclosure, systemImage: "exclamationmark.shield.fill")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    Text(ext.scriptSourcePreview.isEmpty ? appState.t("(脚本为空)", "(Empty script)") : ext.scriptSourcePreview)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
+                }
+                HStack {
+                    Spacer()
+                    OmniActionButton(title: appState.t("取消", "Cancel"), role: .secondary, height: 28) {
+                        pendingInstallExtension = nil
+                    }
+                    OmniActionButton(title: OmniL10n.loc("确认安装并启用", lang: appState.appLanguage), systemImage: "checkmark.circle.fill", role: .primary, height: 28) {
+                        let url = pending.folderURL
+                        pendingInstallExtension = nil
+                        _ = appState.installExtension(from: url)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(width: 560, height: 420)
+        }
+        .alert(
+            OmniL10n.loc("确认卸载扩展？", lang: appState.appLanguage),
+            isPresented: Binding(
+                get: { pendingUninstallExtension != nil },
+                set: { if !$0 { pendingUninstallExtension = nil } }
+            )
+        ) {
+            Button(OmniL10n.loc("取消", lang: appState.appLanguage), role: .cancel) {
+                pendingUninstallExtension = nil
+            }
+            Button(OmniL10n.loc("卸载", lang: appState.appLanguage), role: .destructive) {
+                if let target = pendingUninstallExtension {
+                    pendingUninstallExtension = nil
+                    appState.uninstallExtension(id: target.id)
+                }
+            }
+        } message: {
+            if let target = pendingUninstallExtension {
+                Text(OmniL10n.locf("将从本地移除扩展「%@」及其脚本文件。", lang: appState.appLanguage, target.manifest.name))
+            }
         }
         .sheet(item: $inspectedExtension) { ext in
             VStack(alignment: .leading, spacing: 12) {
@@ -367,40 +439,48 @@ struct SettingsView: View {
                     || mod.id.rawValue.lowercased().contains(trimmedModQ)
             }
 
-            ForEach(visibleModules) { mod in
-                OmniCard(padding: 12) {
-                    HStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                                .fill(Color(hex: mod.accentHex).opacity(0.15))
-                                .frame(width: 34, height: 34)
-                            Image(systemName: mod.sfSymbol)
-                                .font(.system(size: 14.5, weight: .semibold))
-                                .foregroundStyle(Color(hex: mod.accentHex))
-                        }
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(OmniL10n.moduleName(mod, lang: appState.appLanguage))
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                if let shortcut = appState.shortcutLabel(for: mod) {
-                                    ShortcutBadge(text: shortcut)
-                                }
+            if visibleModules.isEmpty {
+                OmniEmptyState(
+                    icon: "square.grid.2x2",
+                    title: OmniL10n.loc("没有匹配的模块", lang: appState.appLanguage),
+                    subtitle: OmniL10n.loc("请尝试其他模块名或功能关键词", lang: appState.appLanguage)
+                )
+            } else {
+                ForEach(visibleModules) { mod in
+                    OmniCard(padding: 12) {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                                    .fill(Color(hex: mod.accentHex).opacity(0.15))
+                                    .frame(width: 34, height: 34)
+                                Image(systemName: mod.sfSymbol)
+                                    .font(.system(size: 14.5, weight: .semibold))
+                                    .foregroundStyle(Color(hex: mod.accentHex))
                             }
-                            Text(OmniL10n.moduleSubtitle(mod, lang: appState.appLanguage))
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(OmniL10n.moduleName(mod, lang: appState.appLanguage))
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                    if let shortcut = appState.shortcutLabel(for: mod) {
+                                        ShortcutBadge(text: shortcut)
+                                    }
+                                }
+                                Text(OmniL10n.moduleSubtitle(mod, lang: appState.appLanguage))
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            Spacer()
+
+                            Toggle("", isOn: Binding(
+                                get: { appState.isEnabled(mod.id) },
+                                set: { appState.setModule(mod.id, enabled: $0) }
+                            ))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .tint(.green)
                         }
-
-                        Spacer()
-
-                        Toggle("", isOn: Binding(
-                            get: { appState.isEnabled(mod.id) },
-                            set: { appState.setModule(mod.id, enabled: $0) }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .tint(.green)
                     }
                 }
             }
@@ -926,7 +1006,12 @@ struct SettingsView: View {
                             OmniActionButton(title: appState.t("源码", "Source"), role: .secondary, height: 22) {
                                 inspectedExtension = ext
                             }
-                            OmniActionButton(title: appState.t("运行", "Run"), role: .secondary, height: 22) {
+                            let isRunningExt = appState.runningExtensionIDs.contains(ext.id)
+                            OmniActionButton(
+                                title: isRunningExt ? appState.t("运行中…", "Running…") : appState.t("运行", "Run"),
+                                role: .secondary,
+                                height: 22
+                            ) {
                                 if ext.manifest.argument != nil {
                                     runExtensionArgInput = ""
                                     runExtensionTarget = ext
@@ -934,8 +1019,8 @@ struct SettingsView: View {
                                     appState.runExtension(id: ext.id)
                                 }
                             }
-                            .disabled(!ext.isEnabled)
-                            .opacity(ext.isEnabled ? 1.0 : 0.45)
+                            .disabled(!ext.isEnabled || isRunningExt)
+                            .opacity(ext.isEnabled && !isRunningExt ? 1.0 : 0.45)
                             .help(ext.isEnabled ? OmniL10n.loc("测试运行此扩展", lang: appState.appLanguage) : OmniL10n.loc("请先启用此扩展", lang: appState.appLanguage))
                             Toggle("", isOn: Binding(
                                 get: { ext.isEnabled },
@@ -945,7 +1030,7 @@ struct SettingsView: View {
                             .toggleStyle(.switch)
                             .controlSize(.small)
                             Button {
-                                appState.uninstallExtension(id: ext.id)
+                                pendingUninstallExtension = ext
                             } label: {
                                 Image(systemName: "trash")
                                     .font(.system(size: 11))
@@ -1009,9 +1094,14 @@ struct SettingsView: View {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.prompt = appState.t("安装扩展", "Install Extension")
+        panel.prompt = appState.t("检查并安装扩展", "Review & Install")
         if panel.runModal() == .OK, let url = panel.url {
-            _ = appState.installExtension(from: url)
+            do {
+                let preview = try ExtensionManifestEngine.inspectExtensionFolder(at: url)
+                pendingInstallExtension = PendingExtensionInstall(folderURL: url, preview: preview)
+            } catch {
+                ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+            }
         }
     }
 
@@ -1076,44 +1166,54 @@ struct SettingsView: View {
                 }
             }
 
-            ForEach(visibleShortcuts, id: \.rawValue) { action in
-                let isRecording = recordingAction == action
-                let isHotkeyDisabled = appState.hotkeyManager.isDisabled(action)
-                OmniCard(padding: 11, highlightBorder: isRecording ? .accentColor : nil) {
-                    HStack(spacing: 10) {
-                        Text(action.title)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(isHotkeyDisabled ? .secondary : .primary)
-                        Spacer()
-                        if let mod = action.requiredModule, !appState.isEnabled(mod) {
-                            OmniBadge(text: appState.t("模块已停用", "Module Off"), color: .secondary)
-                        }
-                        Button {
-                            if isRecording {
-                                stopRecording()
-                            } else {
-                                startRecording(for: action)
+            if visibleShortcuts.isEmpty {
+                OmniEmptyState(
+                    icon: "keyboard",
+                    title: OmniL10n.loc("没有匹配的快捷键", lang: appState.appLanguage),
+                    subtitle: OmniL10n.loc("请尝试搜索动作名称或修饰键符号", lang: appState.appLanguage)
+                )
+            } else {
+                ForEach(visibleShortcuts, id: \.rawValue) { action in
+                    let isRecording = recordingAction == action
+                    let isHotkeyDisabled = appState.hotkeyManager.isDisabled(action)
+                    OmniCard(padding: 11, highlightBorder: isRecording ? .accentColor : nil) {
+                        HStack(spacing: 10) {
+                            Text(action.title)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(isHotkeyDisabled ? .secondary : .primary)
+                            Spacer()
+                            if let mod = action.requiredModule, !appState.isEnabled(mod) {
+                                OmniBadge(text: appState.t("模块已停用", "Module Off"), color: .secondary)
+                            } else if !isHotkeyDisabled && appState.hotkeyManager.failedActions.contains(action.rawValue) {
+                                OmniBadge(text: appState.t("冲突", "Conflict"), color: .orange)
                             }
-                        } label: {
-                            if isRecording {
-                                OmniBadge(text: OmniL10n.loc("请按下新快捷键…"), color: .accentColor, showDot: true)
-                            } else {
-                                ShortcutBadge(text: appState.hotkeyManager.displayLabel(for: action))
-                                    .opacity(isHotkeyDisabled ? 0.45 : 1.0)
+                            Button {
+                                if isRecording {
+                                    stopRecording()
+                                } else {
+                                    startRecording(for: action)
+                                }
+                            } label: {
+                                if isRecording {
+                                    OmniBadge(text: OmniL10n.loc("请按下新快捷键…"), color: .accentColor, showDot: true)
+                                } else {
+                                    ShortcutBadge(text: appState.hotkeyManager.displayLabel(for: action))
+                                        .opacity(isHotkeyDisabled ? 0.45 : 1.0)
+                                }
                             }
-                        }
-                        .buttonStyle(.plain)
+                            .buttonStyle(.plain)
 
-                        Toggle("", isOn: Binding(
-                            get: { !isHotkeyDisabled },
-                            set: { enabled in
-                                appState.hotkeyManager.setDisabled(!enabled, for: action) { appState.isEnabled($0) }
-                            }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .help(isHotkeyDisabled ? OmniL10n.loc("已禁用此快捷键（不与 IDE/设计软件冲突）") : OmniL10n.loc("已启用此快捷键"))
+                            Toggle("", isOn: Binding(
+                                get: { !isHotkeyDisabled },
+                                set: { enabled in
+                                    appState.hotkeyManager.setDisabled(!enabled, for: action) { appState.isEnabled($0) }
+                                }
+                            ))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .help(isHotkeyDisabled ? OmniL10n.loc("已禁用此快捷键（不与 IDE/设计软件冲突）") : OmniL10n.loc("已启用此快捷键"))
+                        }
                     }
                 }
             }
@@ -1162,7 +1262,11 @@ struct SettingsView: View {
                             role: granted ? .secondary : .primary,
                             height: 28
                         ) {
-                            appState.permissionManager.request(perm)
+                            if granted {
+                                appState.permissionManager.openSystemSettings(for: perm)
+                            } else {
+                                appState.permissionManager.request(perm)
+                            }
                         }
                     }
                 }
@@ -1216,7 +1320,7 @@ struct SettingsView: View {
             "- \(OmniL10n.loc("生成时间")): \(ISO8601DateFormatter().string(from: Date()))",
             "- \(OmniL10n.loc("macOS 版本")): \(osVersion)",
             "- \(OmniL10n.loc("机型 / 芯片")): \(metrics.modelIdentifier) / \(metrics.cpuBrand)",
-            "- CPU / GPU / \(OmniL10n.loc("内存")) / \(OmniL10n.loc("磁盘")): \(String(format: "%.1f%%", metrics.cpuTotal)) / \(String(format: "%.1f%%", metrics.gpuUtilizationPercent)) / \(SystemMetricsFormatter.formatBytes(metrics.memoryUsedBytes))/\(SystemMetricsFormatter.formatBytes(metrics.memoryTotalBytes)) / \(SystemMetricsFormatter.formatBytes(metrics.diskUsedBytes))/\(SystemMetricsFormatter.formatBytes(metrics.diskTotalBytes))",
+            "- CPU / GPU / \(OmniL10n.loc("内存")) / \(OmniL10n.loc("磁盘")): \(String(format: "%.1f%%", metrics.cpuTotal * 100.0)) / \(String(format: "%.1f%%", metrics.gpuUtilizationPercent)) / \(SystemMetricsFormatter.formatBytes(metrics.memoryUsedBytes))/\(SystemMetricsFormatter.formatBytes(metrics.memoryTotalBytes)) / \(SystemMetricsFormatter.formatBytes(metrics.diskUsedBytes))/\(SystemMetricsFormatter.formatBytes(metrics.diskTotalBytes))",
             "- \(OmniL10n.loc("主网卡 / 内网 IP")): \(metrics.primaryInterface) (\(metrics.localIPAddress))",
             "- \(OmniL10n.loc("活跃内网穿透")): \(appState.tunnelService.activeTunnelCount)",
             "- \(OmniL10n.loc("抓包代理状态")): \(captureStatus)",
@@ -1236,12 +1340,24 @@ struct SettingsView: View {
             } else {
                 try SMAppService.mainApp.unregister()
             }
-            launchAtLogin = (SMAppService.mainApp.status == .enabled) || enabled
-            ToastHUDController.shared.show(
-                message: enabled ? OmniL10n.loc("已启用开机自动启动") : OmniL10n.loc("已关闭开机自动启动"),
-                symbol: "power.circle.fill",
-                accent: enabled ? .green : .secondary
-            )
+            let status = SMAppService.mainApp.status
+            launchAtLogin = (status == .enabled)
+            if enabled && status == .requiresApproval {
+                ToastHUDController.shared.show(
+                    message: OmniL10n.loc("请在「系统设置 → 登录项」中允许 OmniKit 开机自启"),
+                    symbol: "exclamationmark.triangle",
+                    accent: .orange
+                )
+                SMAppService.openSystemSettingsLoginItems()
+            } else {
+                ToastHUDController.shared.show(
+                    message: (enabled && status == .enabled)
+                        ? OmniL10n.loc("已启用开机自动启动")
+                        : OmniL10n.loc("已关闭开机自动启动"),
+                    symbol: "power.circle.fill",
+                    accent: (enabled && status == .enabled) ? .green : .secondary
+                )
+            }
         } catch {
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
             ToastHUDController.shared.show(
