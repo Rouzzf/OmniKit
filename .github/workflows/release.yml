@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release version tag (e.g. v2.0.0)"
+        description: "Release version tag (e.g. v2.3.0)"
         required: true
-        default: "v2.0.0"
+        default: "v2.3.0"
 
 permissions:
   contents: write
@@ -33,6 +33,9 @@ jobs:
 
       - name: Validate 6-language i18n catalogs
         run: python3 scripts/check_i18n.py --strict
+
+      - name: Validate Homebrew Cask syntax
+        run: ruby -c Casks/omnikit.rb
 
       - name: Run unit tests
         run: swift test
