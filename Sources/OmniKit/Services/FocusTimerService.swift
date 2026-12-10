@@ -24,20 +24,31 @@ final class FocusTimerService {
             UserDefaults.standard.set(autoKeepAwake, forKey: Keys.autoKeepAwake)
         }
     }
+    var pauseTranslatorOverlays: Bool {
+        didSet {
+            UserDefaults.standard.set(pauseTranslatorOverlays, forKey: Keys.pauseTranslatorOverlays)
+            if isRunning {
+                translationService?.isFocusDNDActive = pauseTranslatorOverlays
+            }
+        }
+    }
 
     private(set) var sessions: [FocusSessionRecord] = []
     private(set) var todayCompletedCount: Int = 0
     private(set) var todayTotalSeconds: TimeInterval = 0
 
     weak var keepAwakeService: KeepAwakeService?
+    weak var translationService: TranslationService?
 
     private enum Keys {
         static let autoKeepAwake = "omnikit.focus.autoKeepAwake"
+        static let pauseTranslatorOverlays = "omnikit.focus.pauseTranslatorOverlays"
     }
 
     init(storageDirectory: URL) {
         self.store = FocusSessionStore(storageDirectory: storageDirectory)
         self.autoKeepAwake = UserDefaults.standard.object(forKey: Keys.autoKeepAwake) as? Bool ?? true
+        self.pauseTranslatorOverlays = UserDefaults.standard.object(forKey: Keys.pauseTranslatorOverlays) as? Bool ?? false
         refreshStats()
     }
 
@@ -109,6 +120,9 @@ final class FocusTimerService {
         if autoKeepAwake, let keepAwakeService, !keepAwakeService.isActive {
             keepAwakeService.activate(preset: .indefinite)
         }
+        if pauseTranslatorOverlays {
+            translationService?.isFocusDNDActive = true
+        }
 
         timer?.invalidate()
         let interval: TimeInterval = (preset == .stopwatch) ? 0.1 : 0.5
@@ -126,6 +140,7 @@ final class FocusTimerService {
         timer = nil
         isRunning = false
         isPaused = true
+        translationService?.isFocusDNDActive = false
     }
 
     func stop() {
@@ -133,6 +148,7 @@ final class FocusTimerService {
         timer = nil
         isRunning = false
         isPaused = false
+        translationService?.isFocusDNDActive = false
         elapsedSeconds = 0
         laps.removeAll()
         if preset == .stopwatch {

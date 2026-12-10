@@ -4,6 +4,7 @@ import Carbon.HIToolbox
 import Foundation
 import Observation
 import OmniKitCore
+@preconcurrency import Vision
 
 @Observable
 @MainActor
@@ -85,7 +86,7 @@ final class ClipboardMonitorService {
             if pinnedOnly && !item.isPinned { return false }
             if let kind, item.kind != kind { return false }
             if trimmed.isEmpty { return true }
-            let haystack = [item.text, item.hexColor, item.sourceApp]
+            let haystack = [item.text, item.ocrText, item.hexColor, item.sourceApp]
                 .compactMap { $0?.lowercased() }
                 .joined(separator: " ")
             return haystack.contains(trimmed)
@@ -251,9 +252,11 @@ final class ClipboardMonitorService {
         }
 
         if let pngData = pb.data(forType: .png) {
-            store.addImageData(pngData, sourceApp: sourceApp)
-            items = store.items
-            onDidChange?()
+            if let inserted = store.addImageData(pngData, sourceApp: sourceApp) {
+                items = store.items
+                onDidChange?()
+                indexImageOCRInBackground(itemID: inserted.id, pngData: pngData)
+            }
             return
         }
 
@@ -265,10 +268,34 @@ final class ClipboardMonitorService {
                 }
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    self.store.addImageData(pngData, sourceApp: sourceApp)
-                    self.items = self.store.items
-                    self.onDidChange?()
+                    if let inserted = self.store.addImageData(pngData, sourceApp: sourceApp) {
+                        self.items = self.store.items
+                        self.onDidChange?()
+                        self.indexImageOCRInBackground(itemID: inserted.id, pngData: pngData)
+                    }
                 }
+            }
+        }
+    }
+
+    private func indexImageOCRInBackground(itemID: UUID, pngData: Data) {
+        Task.detached(priority: .utility) { [weak self] in
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+            request.usesLanguageCorrection = true
+            let handler = VNImageRequestHandler(data: pngData, options: [:])
+            try? handler.perform([request])
+            let recognized = (request.results ?? [])
+                .compactMap { $0.topCandidates(1).first?.string }
+                .joined(separator: "\n")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !recognized.isEmpty else { return }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.store.updateOCRText(recognized, for: itemID)
+                self.items = self.store.items
+                self.onDidChange?()
             }
         }
     }

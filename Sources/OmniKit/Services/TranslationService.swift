@@ -35,6 +35,7 @@ final class TranslationService {
     @ObservationIgnored private let synthesizer = AVSpeechSynthesizer()
     @ObservationIgnored private let monitorBag = TranslationMonitorBag()
     private let historyURL: URL
+    private let vocabularyStore: TranslationVocabularyStore
 
     var sourceLanguage: TranslationLanguage {
         didSet { UserDefaults.standard.set(sourceLanguage.rawValue, forKey: Keys.sourceLang) }
@@ -105,9 +106,13 @@ final class TranslationService {
     }
 
     private(set) var isModuleEnabled: Bool = true
+    var isFocusDNDActive: Bool = false {
+        didSet { syncPassiveMonitors() }
+    }
     private(set) var isTranslating: Bool = false
     private(set) var latestResult: TranslationResult?
     private(set) var history: [TranslationResult] = []
+    private(set) var vocabulary: [VocabularyEntry] = []
 
     var onSelectionBadgeReady: ((NSPoint, String) -> Void)?
     /// Fired when a drag-selection ends but no text could be read because Accessibility is not granted.
@@ -135,6 +140,7 @@ final class TranslationService {
 
     init(storageDirectory: URL) {
         self.historyURL = storageDirectory.appendingPathComponent("translations.json")
+        self.vocabularyStore = TranslationVocabularyStore(storageDirectory: storageDirectory)
         let defaults = UserDefaults.standard
 
         self.sourceLanguage = defaults.string(forKey: Keys.sourceLang)
@@ -174,6 +180,33 @@ final class TranslationService {
         self.enableVisualOCRHover = defaults.object(forKey: Keys.visualOCRHover) as? Bool ?? true
 
         loadHistory()
+        self.vocabulary = vocabularyStore.entries
+    }
+
+    func isInVocabulary(_ result: TranslationResult) -> Bool {
+        vocabularyStore.contains(sourceText: result.sourceText, targetLanguage: result.targetLanguage)
+    }
+
+    @discardableResult
+    func toggleVocabulary(_ result: TranslationResult) -> Bool {
+        let added = vocabularyStore.toggle(
+            sourceText: result.sourceText,
+            translatedText: result.translatedText,
+            phonetic: result.phonetic,
+            sourceLanguage: result.sourceLanguage,
+            targetLanguage: result.targetLanguage
+        )
+        vocabulary = vocabularyStore.entries
+        return added
+    }
+
+    func removeVocabulary(id: UUID) {
+        vocabularyStore.remove(id: id)
+        vocabulary = vocabularyStore.entries
+    }
+
+    func exportVocabularyCSV() -> String {
+        vocabularyStore.exportCSV()
     }
 
     func setModuleEnabled(_ enabled: Bool) {
@@ -821,7 +854,7 @@ final class TranslationService {
         monitorBag.hoverTimer?.invalidate()
         monitorBag.hoverTimer = nil
 
-        guard isModuleEnabled else { return }
+        guard isModuleEnabled, !isFocusDNDActive else { return }
 
         if enableSelectionBadge {
             monitorBag.mouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in

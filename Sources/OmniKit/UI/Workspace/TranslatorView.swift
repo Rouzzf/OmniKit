@@ -1,6 +1,7 @@
 import AppKit
 import OmniKitCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct TranslatorView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -15,6 +16,9 @@ struct TranslatorView: View {
     @State private var translationTask: Task<Void, Never>?
     @State private var suppressNextTargetChange = false
     @State private var showClearHistoryConfirm = false
+    @State private var sidebarTab = 0 // 0 = History, 1 = Vocabulary
+    @State private var vocabQuery = ""
+    @State private var isImageDropTargeted = false
 
     private var service: TranslationService {
         appState.translationService
@@ -242,7 +246,22 @@ struct TranslatorView: View {
                                             .foregroundStyle(.tertiary)
                                     }
                                     Spacer()
-                                    if let translated = result?.translatedText, !translated.isEmpty {
+                                    if let translated = result?.translatedText, !translated.isEmpty, let res = result {
+                                        let isSaved = service.isInVocabulary(res)
+                                        Button {
+                                            let added = service.toggleVocabulary(res)
+                                            ToastHUDController.shared.show(
+                                                message: added ? OmniL10n.loc("已加入生词本") : OmniL10n.loc("已从生词本移除"),
+                                                symbol: added ? "star.fill" : "star.slash",
+                                                accent: .yellow
+                                            )
+                                        } label: {
+                                            Image(systemName: isSaved ? "star.fill" : "star")
+                                                .font(.system(size: 13))
+                                                .foregroundStyle(isSaved ? Color.yellow : Color.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help(isSaved ? OmniL10n.loc("移出生词本") : OmniL10n.loc("收藏到生词本"))
                                         CopyActionButton(title: OmniL10n.loc("复制译文"), valueToCopy: translated, toastMessage: OmniL10n.loc("已复制译文"), compact: true)
                                     }
                                 }
@@ -327,66 +346,166 @@ struct TranslatorView: View {
                 }
             }
             .padding(16)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        isImageDropTargeted ? Color.indigo : Color.clear,
+                        style: StrokeStyle(lineWidth: 2, dash: [6, 4])
+                    )
+                    .padding(6)
+            )
+            .onDrop(of: [.fileURL], isTargeted: $isImageDropTargeted) { providers in
+                handleImageFileDrop(providers)
+            }
 
             Divider().opacity(0.5)
 
-            // Right Translation History Sidebar
+            // Right Sidebar: History & Vocabulary Wordbook
             VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    OmniSegmentedControl(
+                        options: [
+                            (0, OmniL10n.locf("记录 (%@)", "\(service.history.count)")),
+                            (1, OmniL10n.locf("生词本 (%@)", "\(service.vocabulary.count)"))
+                        ],
+                        selection: $sidebarTab
+                    )
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+
                 HStack {
-                    Text(OmniL10n.locf("翻译记录 (%@)", "\(service.history.count)"))
-                        .font(OmniFont.secondaryMedium)
-                    Spacer()
-                    if !service.history.isEmpty {
-                        OmniActionButton(title: OmniL10n.loc("清空"), role: .destructive, height: 24) {
-                            showClearHistoryConfirm = true
+                    if sidebarTab == 0 {
+                        Text(OmniL10n.locf("翻译记录 (%@)", "\(service.history.count)"))
+                            .font(OmniFont.secondaryMedium)
+                        Spacer()
+                        if !service.history.isEmpty {
+                            OmniActionButton(title: OmniL10n.loc("清空"), role: .destructive, height: 22) {
+                                showClearHistoryConfirm = true
+                            }
+                        }
+                    } else {
+                        Text(OmniL10n.loc("生词本"))
+                            .font(OmniFont.secondaryMedium)
+                        Spacer()
+                        if !service.vocabulary.isEmpty {
+                            OmniActionButton(title: OmniL10n.loc("导出 CSV"), systemImage: "square.and.arrow.down", role: .secondary, height: 22) {
+                                exportVocabularyCSVPanel()
+                            }
                         }
                     }
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+                .padding(.bottom, 8)
 
                 Divider().opacity(0.45)
 
-                if service.history.isEmpty {
-                    OmniEmptyState(
-                        icon: "clock.arrow.circlepath",
-                        title: OmniL10n.loc("暂无翻译历史"),
-                        subtitle: OmniL10n.loc("翻译过的词汇与段落将自动归档到这里")
-                    )
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 6) {
-                            ForEach(service.history) { item in
-                                OmniCard(padding: 9, cornerRadius: 9) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(item.sourceText)
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .lineLimit(2)
-                                        Text(item.translatedText)
-                                            .font(.system(size: 11.5))
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(2)
-                                        HStack {
-                                            OmniBadge(text: item.engineName, color: .indigo)
-                                            Spacer()
-                                            Text(item.createdAt, style: .time)
-                                                .font(.system(size: 10))
-                                                .foregroundStyle(.tertiary)
+                if sidebarTab == 0 {
+                    if service.history.isEmpty {
+                        OmniEmptyState(
+                            icon: "clock.arrow.circlepath",
+                            title: OmniL10n.loc("暂无翻译历史"),
+                            subtitle: OmniL10n.loc("翻译过的词汇与段落将自动归档到这里（支持拖入图片直接 OCR 翻译）")
+                        )
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 6) {
+                                ForEach(service.history) { item in
+                                    OmniCard(padding: 9, cornerRadius: 9) {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(item.sourceText)
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .lineLimit(2)
+                                            Text(item.translatedText)
+                                                .font(.system(size: 11.5))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(2)
+                                            HStack {
+                                                OmniBadge(text: item.engineName, color: .indigo)
+                                                Spacer()
+                                                Text(item.createdAt, style: .time)
+                                                    .font(.system(size: 10))
+                                                    .foregroundStyle(.tertiary)
+                                            }
                                         }
                                     }
-                                }
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    inputText = item.sourceText
-                                    result = item
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        inputText = item.sourceText
+                                        result = item
+                                    }
                                 }
                             }
+                            .padding(10)
                         }
-                        .padding(10)
+                    }
+                } else {
+                    OmniSearchField(placeholder: OmniL10n.loc("筛选生词本…"), text: $vocabQuery)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+
+                    let vocabItems: [VocabularyEntry] = {
+                        let q = vocabQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        guard !q.isEmpty else { return service.vocabulary }
+                        return service.vocabulary.filter {
+                            $0.sourceText.lowercased().contains(q)
+                                || $0.translatedText.lowercased().contains(q)
+                                || ($0.phonetic?.lowercased().contains(q) ?? false)
+                        }
+                    }()
+
+                    if vocabItems.isEmpty {
+                        OmniEmptyState(
+                            icon: "star.circle",
+                            title: OmniL10n.loc("暂无收藏生词"),
+                            subtitle: OmniL10n.loc("在划词弹窗或翻译结果右上角点星标即可加入生词本")
+                        )
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 6) {
+                                ForEach(vocabItems) { entry in
+                                    OmniCard(padding: 9, cornerRadius: 9) {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            HStack(spacing: 6) {
+                                                Text(entry.sourceText)
+                                                    .font(.system(size: 12, weight: .semibold))
+                                                    .lineLimit(2)
+                                                Spacer()
+                                                Button {
+                                                    service.removeVocabulary(id: entry.id)
+                                                } label: {
+                                                    Image(systemName: "trash")
+                                                        .font(.system(size: 10))
+                                                        .foregroundStyle(.tertiary)
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                            Text(entry.translatedText)
+                                                .font(.system(size: 11.5))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(2)
+                                            if let ph = entry.phonetic, !ph.isEmpty {
+                                                Text("[\(ph)]")
+                                                    .font(.system(size: 10, design: .monospaced))
+                                                    .foregroundStyle(.tertiary)
+                                            }
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        inputText = entry.sourceText
+                                        runTranslate()
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.bottom, 10)
+                        }
                     }
                 }
             }
-            .frame(width: 240)
+            .frame(width: 264)
             .background(OmniPalette.subtleSurface(colorScheme))
         }
         .onAppear {
@@ -422,6 +541,39 @@ struct TranslatorView: View {
         } message: {
             Text(OmniL10n.loc("历史翻译记录将全部清除。"))
         }
+    }
+
+    private func exportVocabularyCSVPanel() {
+        let csv = service.exportVocabularyCSV()
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = "OmniKit_Vocabulary.csv"
+        panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try Data(csv.utf8).write(to: url, options: .atomic)
+                ToastHUDController.shared.show(message: OmniL10n.locf("已导出生词本至 %@", url.lastPathComponent), symbol: "square.and.arrow.down", accent: .green)
+            } catch {
+                ToastHUDController.shared.show(message: OmniL10n.locf("导出失败：%@", error.localizedDescription), symbol: "exclamationmark.triangle.fill", accent: .red)
+            }
+        }
+    }
+
+    private func handleImageFileDrop(_ providers: [NSItemProvider]) -> Bool {
+        let allowedExts: Set<String> = ["png", "jpg", "jpeg", "webp", "tiff", "tif", "heic", "bmp", "gif"]
+        for provider in providers {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url, allowedExts.contains(url.pathExtension.lowercased()) else { return }
+                guard let nsImg = NSImage(contentsOf: url),
+                      let cgImg = nsImg.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                    return
+                }
+                Task { @MainActor in
+                    appState.screenshotService.performOCRTranslate(on: cgImg)
+                }
+            }
+        }
+        return true
     }
 
     private func runTranslate() {

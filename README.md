@@ -20,13 +20,13 @@
 
 ---
 
-**OmniKit v2.2.0** brings **57 native macOS tools** into one interconnected productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
+**OmniKit v2.3.0** brings **57 native macOS tools** into one interconnected productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
 
-## What's New in v2.2.0
+## What's New in v2.3.0
 
-- **Hover Translate v2, Long Capture v2 & Conflict-Free Hotkeys**: Pre-enabled `AXEnhancedUserInterface` + `AXTextMarker` cursor resolution, UTF-16-safe token extraction, Vision word-box fallback, two-stage SAD/MAD **Long Capture v2** with Auto/Manual scroll toggle & zoomable result viewer (accessible from Overlay, Popover, Menu Bar & `⌃⌥L`), smart editor-first `Esc`, and conflict-free `⌃⇧` / `⌃⌥` default shortcuts with live conflict badges.
-- **Visual Video Trimmer, Camera PiP Menu, Multi-Monitor Snap & Rich Clipboard**: Live `AVKit` trimmer with non-crossing sliders, up to `60fps` MP4 + VFR GIF timing, right-click Camera PiP controls, **Undo Last Snap** + bottom corners + multi-monitor workspace `displayID` persistence, and PNG+TIFF / editable privacy exclusions / `⌥⌫` quick delete in Clipboard History.
-- **Off-Main-Thread Telemetry, Cached Command Palette & 6-Locale LAN Share**: Serialized background telemetry + Desktop Mac chip temperatures, cached `⌥Space` ranking with focus restoration & stable preview pane, plain-HTTP mobile copy fallback + localized portal + UUID download links, pre-install extension permission review, **2,852** verified 6-locale keys, and **164** passing unit tests.
+- **Screenshot Beautifier Studio & Smart Auto-Redact**: Live CoreGraphics canvas studio (`B` from Overlay, `Beautify` from Long Capture, context menu from Pin) with 7 gradient presets, padding/corner-radius/shadow/aspect-ratio controls, Light/Dark window chrome, full-resolution Copy/Save/Pin, plus one-click Vision `Smart Auto-Redact` (`M`, powered by `SensitiveDataDetector` for API keys, JWTs, emails, phones, IPv4 & Luhn-checked cards) and single-`⌘Z` batch undo.
+- **Clipboard 3.0 Image OCR & Translator 3.0 Vocabulary**: Background Vision OCR indexing on copied PNG/TIFF screenshots (`ocrText`) with inline extract copy and instant `cb `/`clip ` + `sn `/`snip ` search prefixes in Command Palette (`⌥Space`); persistent Vocabulary Book with Star save in HUD/Workspace + RFC-4180 CSV export, drag-and-drop Finder image OCR translation, and **Pause Translation Overlays During Focus**.
+- **AI Multi-Profile Keychain Switcher, Verified Updater & Modularization**: Save/switch multiple Keychain-backed AI configurations (`Profiles` menu & `aiprofile:` Command Palette entries), verify GitHub Release DMG downloads via `SHA256SUMS.txt` (`CryptoKit`), modular `AppState` extensions, **2,910** verified 6-locale keys, and **169** passing unit tests.
 
 ## Screenshots
 
@@ -163,7 +163,7 @@ On first launch (or anytime in **Settings → Module Toggles**), choose a preset
 
 ### Option 1: Universal DMG or Homebrew Tap (macOS 14.0+ Sonoma / Sequoia, $0 Open-Source Builds)
 
-Download `OmniKit-v2.2.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
+Download `OmniKit-v2.3.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
 
 Or install via Homebrew by tapping this repository directly:
 
@@ -196,7 +196,7 @@ bash scripts/setup_local_codesign.sh
 python3 scripts/check_i18n.py --strict
 ruby -c Casks/omnikit.rb
 
-# Run unit tests (164 tests)
+# Run unit tests (169 tests)
 swift test
 
 # Build native .app bundle (add --universal for arm64 + x86_64 fat binary)
@@ -243,7 +243,7 @@ OmniKit/
 │       ├── App/                  # AppDelegate (single-instance), AppState (sleep/wake), Hotkeys, MenuBar
 │       ├── Services/             # Unified AI, ScreenRecorder, MeetingReminder, Clipboard, Proxy, Tunnels, Privacy...
 │       └── UI/                   # Popover, Command Palette, Onboarding, Settings (6 tabs), Mini Calendar, 57 Tool Views
-├── Tests/OmniKitTests/           # 164 unit tests covering OmniKitCore engines
+├── Tests/OmniKitTests/           # 169 unit tests covering OmniKitCore engines
 ├── examples/extensions/          # Community omnikit-extension.json starter extensions
 ├── docs/EXTENSIONS.md            # Community extension manifest specification
 └── scripts/                      # build_app.sh (--universal), build_dmg.sh, check_i18n.py, setup_local_codesign.sh, update_cask.sh
@@ -275,6 +275,10 @@ OmniKit/
   - [x] **Hover Translate v2, Long Capture v2 & Conflict-Free Hotkeys**: `AXEnhancedUserInterface` + `AXTextMarker` cursor resolution, Vision word-box fallback, two-stage SAD/MAD Long Capture + Auto/Manual scroll + zoomable preview viewer, editor-first smart `Esc`, and conflict-free `⌃⇧` / `⌃⌥` default shortcuts
   - [x] **Visual Recorder Trim, Multi-Monitor Snap & Rich Clipboard**: Live `AVKit` video trimmer, up to `60fps` MP4 & VFR GIF, Camera PiP context menu, Undo Last Snap + multi-display workspaces, editable Clipboard privacy denylist, and PNG+TIFF writes
   - [x] **Off-Main-Thread Telemetry, Cached Palette & Portal Polish**: Background `SystemMetricsSampler`, Desktop Mac chip temps, cached `⌥Space` ranking + focus restore, 6-locale LAN Share HTML + HTTP copy fallback + UUID downloads, pre-install extension review, **2,852** 6-locale keys, and **164** unit tests
+- [x] **v2.3.0**:
+  - [x] **Screenshot Beautifier Studio & Smart Auto-Redact**: 7 gradient presets, padding/corner-radius/shadow/aspect-ratio controls, Light/Dark window chrome, full-res Copy/Save/Pin (`B` / Long Capture / Pin), plus Vision `Smart Auto-Redact` (`M`, `SensitiveDataDetector` for secrets & PII) with single-`⌘Z` batch undo
+  - [x] **Clipboard 3.0 Image OCR & Translator 3.0 Vocabulary**: Background Vision OCR indexing + `cb `/`sn ` Command Palette quick scopes, Star Vocabulary Book + CSV export, Finder image drag-drop OCR translate, and Focus Translation DND pause
+  - [x] **AI Multi-Profile Switcher, Verified Updater & Modularization**: Keychain AI profile switcher (`aiprofile:` palette entries), SHA-256 `CryptoKit` GitHub Release DMG verification, modular `AppState` extensions, **2,910** 6-locale keys, and **169** unit tests
 
 ---
 

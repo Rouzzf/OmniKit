@@ -8,6 +8,7 @@ final class PinWindowController {
     private let initialScreenRect: NSRect
     private let onOCR: ((CGImage) -> Void)?
     private let onTranslate: ((CGImage) -> Void)?
+    private let onBeautify: ((CGImage) -> Void)?
     private let onVisionAI: ((CGImage) -> Void)?
     private let canVisionAI: (() -> Bool)?
     private let onClosed: (PinWindowController) -> Void
@@ -19,6 +20,7 @@ final class PinWindowController {
         initialScreenRect: NSRect,
         onOCR: ((CGImage) -> Void)? = nil,
         onTranslate: ((CGImage) -> Void)? = nil,
+        onBeautify: ((CGImage) -> Void)? = nil,
         onVisionAI: ((CGImage) -> Void)? = nil,
         canVisionAI: (() -> Bool)? = nil,
         onClosed: @escaping (PinWindowController) -> Void
@@ -27,6 +29,7 @@ final class PinWindowController {
         self.initialScreenRect = initialScreenRect
         self.onOCR = onOCR
         self.onTranslate = onTranslate
+        self.onBeautify = onBeautify
         self.onVisionAI = onVisionAI
         self.canVisionAI = canVisionAI
         self.onClosed = onClosed
@@ -192,6 +195,12 @@ final class PinWindowController {
             menu.addItem(translateItem)
             addedExtraAction = true
         }
+        if onBeautify != nil {
+            let beautifyItem = NSMenuItem(title: OmniL10n.loc("美化画布…"), action: #selector(PinMenuActionTarget.beautifyAction), keyEquivalent: "")
+            beautifyItem.target = copyItem.target
+            menu.addItem(beautifyItem)
+            addedExtraAction = true
+        }
         let showVisionAI = onVisionAI != nil && (canVisionAI?() ?? true)
         if showVisionAI {
             let aiItem = NSMenuItem(title: OmniL10n.loc("AI 识图分析"), action: #selector(PinMenuActionTarget.visionAIAction), keyEquivalent: "")
@@ -218,6 +227,10 @@ final class PinWindowController {
             target.onTranslate = { [weak self] in
                 guard let self else { return }
                 self.onTranslate?(self.cgImage)
+            }
+            target.onBeautify = { [weak self] in
+                guard let self else { return }
+                self.onBeautify?(self.cgImage)
             }
             target.onVisionAI = { [weak self] in
                 guard let self else { return }
@@ -248,6 +261,7 @@ private final class PinMenuActionTarget: NSObject {
     var onReset: (() -> Void)?
     var onOCR: (() -> Void)?
     var onTranslate: (() -> Void)?
+    var onBeautify: (() -> Void)?
     var onVisionAI: (() -> Void)?
     var onClose: (() -> Void)?
 
@@ -267,6 +281,7 @@ private final class PinMenuActionTarget: NSObject {
     @objc func resetAction() { onReset?() }
     @objc func ocrAction() { onOCR?() }
     @objc func translateAction() { onTranslate?() }
+    @objc func beautifyAction() { onBeautify?() }
     @objc func visionAIAction() { onVisionAI?() }
     @objc func closeAction() { onClose?() }
 }

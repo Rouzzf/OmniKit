@@ -946,8 +946,22 @@ struct SettingsView: View {
                         }
                         if let info = appState.latestUpdateInfo {
                             if info.isUpdateAvailable {
-                                OmniActionButton(title: OmniL10n.locf("下载 v%@", "\(info.latestVersion)"), systemImage: "arrow.down.circle.fill", role: .primary, height: 28) {
-                                    NSWorkspace.shared.open(info.dmgDownloadURL ?? info.htmlURL)
+                                if info.dmgDownloadURL != nil {
+                                    OmniActionButton(
+                                        title: appState.isDownloadingUpdate
+                                            ? OmniL10n.loc("下载校验中…", lang: appState.appLanguage)
+                                            : OmniL10n.locf("下载并校验 v%@", lang: appState.appLanguage, "\(info.latestVersion)"),
+                                        systemImage: "arrow.down.circle.fill",
+                                        role: .primary,
+                                        height: 28
+                                    ) {
+                                        appState.downloadAndVerifyLatestDMG()
+                                    }
+                                    .disabled(appState.isDownloadingUpdate)
+                                } else {
+                                    OmniActionButton(title: OmniL10n.locf("下载 v%@", "\(info.latestVersion)"), systemImage: "arrow.down.circle.fill", role: .primary, height: 28) {
+                                        NSWorkspace.shared.open(info.htmlURL)
+                                    }
                                 }
                             } else {
                                 OmniBadge(text: OmniL10n.locf("已是最新 v%@", "\(info.currentVersion)"), color: .green, showDot: true)
@@ -958,6 +972,12 @@ struct SettingsView: View {
                                 .foregroundStyle(.orange)
                                 .lineLimit(1)
                         }
+                    }
+                    if let info = appState.latestUpdateInfo, info.isUpdateAvailable, !info.releaseNotes.isEmpty {
+                        Text(info.releaseNotes)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

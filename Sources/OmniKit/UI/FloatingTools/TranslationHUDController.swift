@@ -455,7 +455,23 @@ private struct TranslationHUDView: View {
                                         .font(.system(size: 10, design: .monospaced))
                                         .foregroundStyle(.tertiary)
                                 }
-                                if let text = state.result?.translatedText, !text.isEmpty {
+                                if let text = state.result?.translatedText, !text.isEmpty, let res = state.result {
+                                    let isSaved = appState.translationService.isInVocabulary(res)
+                                    Button {
+                                        let added = appState.translationService.toggleVocabulary(res)
+                                        ToastHUDController.shared.show(
+                                            message: added ? OmniL10n.loc("已加入生词本") : OmniL10n.loc("已从生词本移除"),
+                                            symbol: added ? "star.fill" : "star.slash",
+                                            accent: .yellow
+                                        )
+                                    } label: {
+                                        Image(systemName: isSaved ? "star.fill" : "star")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(isSaved ? Color.yellow : Color.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(isSaved ? OmniL10n.loc("移出生词本") : OmniL10n.loc("收藏到生词本"))
+
                                     Button {
                                         appState.translationService.speak(
                                             text,

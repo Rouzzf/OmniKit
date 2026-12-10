@@ -20,6 +20,7 @@ final class ScreenshotService {
     private var pinControllers: [PinWindowController] = []
     private var ocrWindowController: OCRResultWindowController?
     private var longCapturePreviewController: LongCaptureResultWindowController?
+    private var beautifierController: ScreenshotBeautifierWindowController?
     private var isCapturing = false
     private lazy var scrollingCaptureService: ScrollingCaptureService = {
         let service = ScrollingCaptureService()
@@ -175,6 +176,10 @@ final class ScreenshotService {
                 self?.overlayWindow = nil
                 self?.scrollingCaptureService.start(withRegion: regionPoints, on: targetScreen, permissionManager: permissionManager)
             },
+            onBeautify: { [weak self] finalImage in
+                self?.overlayWindow = nil
+                self?.openBeautifier(for: finalImage)
+            },
             onVisionAI: aiReady ? { [weak self] finalImage in
                 self?.overlayWindow = nil
                 self?.onImageToAI?(finalImage)
@@ -255,6 +260,7 @@ final class ScreenshotService {
             onPin: { [weak self] img in self?.pinCenteredImage(img) },
             onOCR: { [weak self] img in self?.performOCR(on: img) },
             onTranslate: { [weak self] img in self?.performOCRTranslate(on: img) },
+            onBeautify: { [weak self] img in self?.openBeautifier(for: img) },
             onClosed: { [weak self] closed in
                 if self?.longCapturePreviewController === closed {
                     self?.longCapturePreviewController = nil
@@ -265,12 +271,31 @@ final class ScreenshotService {
         controller.show()
     }
 
+    func openBeautifier(for cgImage: CGImage) {
+        beautifierController?.close()
+        let controller = ScreenshotBeautifierWindowController(
+            cgImage: cgImage,
+            appearance: NSApp.appearance,
+            onCopy: { [weak self] rendered in self?.copyImageToPasteboard(rendered) },
+            onSave: { [weak self] rendered in self?.saveImagePanel(rendered) },
+            onPin: { [weak self] rendered in self?.pinCenteredImage(rendered) },
+            onClosed: { [weak self] closed in
+                if self?.beautifierController === closed {
+                    self?.beautifierController = nil
+                }
+            }
+        )
+        beautifierController = controller
+        controller.show()
+    }
+
     func pinImage(_ cgImage: CGImage, at screenRect: NSRect) {
         let controller = PinWindowController(
             cgImage: cgImage,
             initialScreenRect: screenRect,
             onOCR: { [weak self] img in self?.performOCR(on: img) },
             onTranslate: { [weak self] img in self?.performOCRTranslate(on: img) },
+            onBeautify: { [weak self] img in self?.openBeautifier(for: img) },
             onVisionAI: { [weak self] img in
                 guard let self, (self.isAIEnabled?() ?? false) else { return }
                 self.onImageToAI?(img)

@@ -37,7 +37,7 @@ struct ClipboardPickerView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.green)
 
-                TextField(OmniL10n.loc("搜索剪贴板历史…"), text: $state.query)
+                TextField(OmniL10n.loc("搜索剪贴板历史（支持搜图片内文字）…"), text: $state.query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
                     .focused($searchFocused)
@@ -167,6 +167,9 @@ struct ClipboardPickerView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     OmniBadge(text: item.kind.title, color: .green)
+                    if item.kind == .image, let ocr = item.ocrText, !ocr.isEmpty {
+                        OmniBadge(text: "OCR", color: .indigo)
+                    }
                     Spacer()
                     Button {
                         appState.clipboardService.togglePin(id: item.id)
@@ -190,9 +193,26 @@ struct ClipboardPickerView: View {
                         .font(.system(size: 15, weight: .semibold, design: .monospaced))
                     Spacer()
                 } else if item.kind == .image, let url = appState.clipboardService.imageURL(for: item) {
-                    CachedClipboardImageView(cacheKey: "\(item.id.uuidString)_preview", url: url, contentMode: .fit)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    VStack(alignment: .leading, spacing: 6) {
+                        CachedClipboardImageView(cacheKey: "\(item.id.uuidString)_preview", url: url, contentMode: .fit)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        if let ocr = item.ocrText, !ocr.isEmpty {
+                            HStack(spacing: 6) {
+                                Text(ocr.replacingOccurrences(of: "\n", with: " "))
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                                Spacer(minLength: 4)
+                                OmniActionButton(title: OmniL10n.loc("复制图中文字"), role: .secondary, height: 22) {
+                                    appState.clipboardService.copyPlainText(ocr)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
+                        }
+                    }
                 } else if item.kind == .file {
                     ClipboardFilePathsPreview(paths: item.filePaths, compact: true)
                 } else if item.kind == .richText,

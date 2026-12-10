@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public struct ReleaseUpdateInfo: Sendable, Equatable {
@@ -7,6 +8,7 @@ public struct ReleaseUpdateInfo: Sendable, Equatable {
     public let releaseNotes: String
     public let htmlURL: URL
     public let dmgDownloadURL: URL?
+    public let checksumsURL: URL?
 
     public init(
         latestVersion: String,
@@ -14,7 +16,8 @@ public struct ReleaseUpdateInfo: Sendable, Equatable {
         isUpdateAvailable: Bool,
         releaseNotes: String,
         htmlURL: URL,
-        dmgDownloadURL: URL?
+        dmgDownloadURL: URL?,
+        checksumsURL: URL? = nil
     ) {
         self.latestVersion = latestVersion
         self.currentVersion = currentVersion
@@ -22,6 +25,7 @@ public struct ReleaseUpdateInfo: Sendable, Equatable {
         self.releaseNotes = releaseNotes
         self.htmlURL = htmlURL
         self.dmgDownloadURL = dmgDownloadURL
+        self.checksumsURL = checksumsURL
     }
 }
 
@@ -64,6 +68,12 @@ public enum ReleaseUpdateChecker {
         let dmgURL = payload.assets?
             .first(where: { $0.name.lowercased().hasSuffix(".dmg") })
             .flatMap { URL(string: $0.browser_download_url) }
+        let checksumsURL = payload.assets?
+            .first(where: {
+                let lower = $0.name.lowercased()
+                return lower == "sha256sums.txt" || lower.contains("sha256")
+            })
+            .flatMap { URL(string: $0.browser_download_url) }
 
         return ReleaseUpdateInfo(
             latestVersion: cleanLatest,
@@ -71,8 +81,31 @@ public enum ReleaseUpdateChecker {
             isUpdateAvailable: isVersion(cleanLatest, newerThan: cleanCurrent),
             releaseNotes: payload.body?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             htmlURL: htmlURL,
-            dmgDownloadURL: dmgURL
+            dmgDownloadURL: dmgURL,
+            checksumsURL: checksumsURL
         )
+    }
+
+    public static func parseSHA256(from checksumsText: String, matchingFileName: String) -> String? {
+        for rawLine in checksumsText.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            let parts = line.split(maxSplits: 1, omittingEmptySubsequences: true, whereSeparator: { $0.isWhitespace })
+            guard parts.count == 2 else { continue }
+            let digest = String(parts[0]).lowercased()
+            guard digest.count == 64, digest.allSatisfy(\.isHexDigit) else { continue }
+            var fileName = String(parts[1]).trimmingCharacters(in: .whitespaces)
+            if fileName.hasPrefix("*") { fileName.removeFirst() }
+            if (fileName as NSString).lastPathComponent.caseInsensitiveCompare(matchingFileName) == .orderedSame {
+                return digest
+            }
+        }
+        return nil
+    }
+
+    public static func sha256Hex(of data: Data) -> String {
+        let digest = SHA256.hash(data: data)
+        return digest.map { String(format: "%02x", $0) }.joined()
     }
 
     public static func isVersion(_ candidate: String, newerThan current: String) -> Bool {

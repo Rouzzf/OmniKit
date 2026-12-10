@@ -20,6 +20,7 @@ final class LongCaptureResultWindowController: NSObject, NSWindowDelegate {
     private let onPin: (CGImage) -> Void
     private let onOCR: (CGImage) -> Void
     private let onTranslate: (CGImage) -> Void
+    private let onBeautify: ((CGImage) -> Void)?
     private let onClosed: (LongCaptureResultWindowController) -> Void
 
     private var window: NSWindow?
@@ -34,6 +35,7 @@ final class LongCaptureResultWindowController: NSObject, NSWindowDelegate {
         onPin: @escaping (CGImage) -> Void,
         onOCR: @escaping (CGImage) -> Void,
         onTranslate: @escaping (CGImage) -> Void,
+        onBeautify: ((CGImage) -> Void)? = nil,
         onClosed: @escaping (LongCaptureResultWindowController) -> Void
     ) {
         self.cgImage = cgImage
@@ -44,6 +46,7 @@ final class LongCaptureResultWindowController: NSObject, NSWindowDelegate {
         self.onPin = onPin
         self.onOCR = onOCR
         self.onTranslate = onTranslate
+        self.onBeautify = onBeautify
         self.onClosed = onClosed
         super.init()
         buildWindow(appearance: appearance)
@@ -121,6 +124,12 @@ final class LongCaptureResultWindowController: NSObject, NSWindowDelegate {
                 guard let self else { return }
                 self.onTranslate(self.cgImage)
             },
+            onBeautify: onBeautify.map { cb in
+                { [weak self] in
+                    guard let self else { return }
+                    cb(self.cgImage)
+                }
+            },
             onClose: { [weak self] in
                 self?.close()
             }
@@ -162,6 +171,7 @@ private struct LongCapturePreviewView: View {
     let onPin: () -> Void
     let onOCR: () -> Void
     let onTranslate: () -> Void
+    let onBeautify: (() -> Void)?
     let onClose: () -> Void
 
     @State private var zoomMode: LongCaptureZoomMode = .fitWidth
@@ -187,6 +197,9 @@ private struct LongCapturePreviewView: View {
                 )
 
                 OmniActionButton(title: OmniL10n.loc("贴图"), systemImage: "pin.fill", role: .secondary, height: 26, action: onPin)
+                if let onBeautify {
+                    OmniActionButton(title: OmniL10n.loc("美化"), systemImage: "photo.artframe", role: .secondary, height: 26, action: onBeautify)
+                }
                 OmniActionButton(title: "OCR", systemImage: "text.viewfinder", role: .secondary, height: 26, action: onOCR)
                 OmniActionButton(title: OmniL10n.loc("翻译"), systemImage: "character.book.closed.fill", role: .secondary, height: 26, action: onTranslate)
                 OmniActionButton(title: OmniL10n.loc("复制"), systemImage: "doc.on.doc", role: .secondary, height: 26, action: onCopy)

@@ -42,6 +42,8 @@ public struct ClipboardItem: Identifiable, Codable, Sendable, Equatable, Hashabl
     public let sourceApp: String?
     public let createdAt: Date
     public var isPinned: Bool
+    /// Recognized text extracted asynchronously from image clipboard items for OCR search.
+    public var ocrText: String?
 
     public init(
         id: UUID = UUID(),
@@ -52,7 +54,8 @@ public struct ClipboardItem: Identifiable, Codable, Sendable, Equatable, Hashabl
         hexColor: String? = nil,
         sourceApp: String? = nil,
         createdAt: Date = Date(),
-        isPinned: Bool = false
+        isPinned: Bool = false,
+        ocrText: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -63,6 +66,25 @@ public struct ClipboardItem: Identifiable, Codable, Sendable, Equatable, Hashabl
         self.sourceApp = sourceApp
         self.createdAt = createdAt
         self.isPinned = isPinned
+        self.ocrText = ocrText
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, text, imageFileName, richTextFileName, hexColor, sourceApp, createdAt, isPinned, ocrText
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(UUID.self, forKey: .id)
+        self.kind = try c.decode(ClipboardKind.self, forKey: .kind)
+        self.text = try c.decodeIfPresent(String.self, forKey: .text)
+        self.imageFileName = try c.decodeIfPresent(String.self, forKey: .imageFileName)
+        self.richTextFileName = try c.decodeIfPresent(String.self, forKey: .richTextFileName)
+        self.hexColor = try c.decodeIfPresent(String.self, forKey: .hexColor)
+        self.sourceApp = try c.decodeIfPresent(String.self, forKey: .sourceApp)
+        self.createdAt = try c.decode(Date.self, forKey: .createdAt)
+        self.isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
+        self.ocrText = try c.decodeIfPresent(String.self, forKey: .ocrText)
     }
 
     /// Paths for `.file` items (one per line in `text`).

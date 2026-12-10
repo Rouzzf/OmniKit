@@ -236,6 +236,18 @@ public final class ClipboardStore {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    public func updateOCRText(_ rawText: String, for id: UUID) {
+        let clean = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty,
+              let idx = items.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        let bounded = clean.count > 1500 ? String(clean.prefix(1500)) : clean
+        guard items[idx].ocrText != bounded else { return }
+        items[idx].ocrText = bounded
+        save()
+    }
+
     public func togglePin(id: UUID) {
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
         items[idx].isPinned.toggle()
@@ -273,7 +285,7 @@ public final class ClipboardStore {
             if pinnedOnly && !item.isPinned { return false }
             if let kind, item.kind != kind { return false }
             if trimmed.isEmpty { return true }
-            let haystack = [item.text, item.hexColor, item.sourceApp]
+            let haystack = [item.text, item.ocrText, item.hexColor, item.sourceApp]
                 .compactMap { $0?.lowercased() }
                 .joined(separator: " ")
             return haystack.contains(trimmed)

@@ -1,6 +1,7 @@
 import AppKit
 import OmniKitCore
 import SwiftUI
+import Vision
 
 enum AnnotationTool: String, CaseIterable {
     case none
@@ -11,6 +12,7 @@ enum AnnotationTool: String, CaseIterable {
     case highlighter
     case stepStamp
     case mosaic
+    case redactRect
     case text
 }
 
@@ -21,6 +23,7 @@ struct DrawnAnnotation {
     var startPoint: CGPoint
     var endPoint: CGPoint
     var pathPoints: [CGPoint] = []
+    var redactRects: [CGRect] = []
     var text: String = ""
     var stepNumber: Int = 1
 }
@@ -38,6 +41,7 @@ final class ScreenshotOverlayWindow {
     private let onOCR: (CGImage) -> Void
     private let onTranslate: (CGImage) -> Void
     private let onScrollCapture: ((CGRect, NSScreen) -> Void)?
+    private let onBeautify: ((CGImage) -> Void)?
     private let onVisionAI: ((CGImage) -> Void)?
     private let onOCRAI: ((CGImage, AIQuickActionKind) -> Void)?
     private let onCopyColorHex: (String) -> Void
@@ -58,6 +62,7 @@ final class ScreenshotOverlayWindow {
         onOCR: @escaping (CGImage) -> Void,
         onTranslate: @escaping (CGImage) -> Void,
         onScrollCapture: ((CGRect, NSScreen) -> Void)? = nil,
+        onBeautify: ((CGImage) -> Void)? = nil,
         onVisionAI: ((CGImage) -> Void)? = nil,
         onOCRAI: ((CGImage, AIQuickActionKind) -> Void)? = nil,
         onCopyColorHex: @escaping (String) -> Void,
@@ -74,6 +79,7 @@ final class ScreenshotOverlayWindow {
         self.onOCR = onOCR
         self.onTranslate = onTranslate
         self.onScrollCapture = onScrollCapture
+        self.onBeautify = onBeautify
         self.onVisionAI = onVisionAI
         self.onOCRAI = onOCRAI
         self.onCopyColorHex = onCopyColorHex
@@ -127,6 +133,12 @@ final class ScreenshotOverlayWindow {
                     guard let self else { return }
                     self.closeOverlay()
                     cb(regionPoints, self.screen)
+                }
+            },
+            onBeautify: onBeautify.map { cb in
+                { [weak self] img in
+                    self?.closeOverlay()
+                    cb(img)
                 }
             },
             onVisionAI: onVisionAI.map { cb in
@@ -193,6 +205,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     private let onOCR: (CGImage) -> Void
     private let onTranslate: (CGImage) -> Void
     private let onScrollCapture: ((CGRect) -> Void)?
+    private let onBeautify: ((CGImage) -> Void)?
     private let onVisionAI: ((CGImage) -> Void)?
     private let onOCRAI: ((CGImage, AIQuickActionKind) -> Void)?
     private let onCopyColorHex: (String) -> Void
@@ -245,6 +258,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         onOCR: @escaping (CGImage) -> Void,
         onTranslate: @escaping (CGImage) -> Void,
         onScrollCapture: ((CGRect) -> Void)?,
+        onBeautify: ((CGImage) -> Void)?,
         onVisionAI: ((CGImage) -> Void)?,
         onOCRAI: ((CGImage, AIQuickActionKind) -> Void)?,
         onCopyColorHex: @escaping (String) -> Void,
@@ -262,6 +276,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         self.onOCR = onOCR
         self.onTranslate = onTranslate
         self.onScrollCapture = onScrollCapture
+        self.onBeautify = onBeautify
         self.onVisionAI = onVisionAI
         self.onOCRAI = onOCRAI
         self.onCopyColorHex = onCopyColorHex
@@ -368,6 +383,15 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         toolbarState.onScrollCapture = { [weak self] in
             self?.commitInlineTextIfNeeded()
             self?.commitScrollCapture()
+        }
+        toolbarState.onAutoRedact = { [weak self] in
+            self?.commitInlineTextIfNeeded()
+            self?.performSmartAutoRedact()
+            self?.window?.makeFirstResponder(self)
+        }
+        toolbarState.onBeautify = { [weak self] in
+            self?.commitInlineTextIfNeeded()
+            self?.commitBeautify()
         }
         toolbarState.onVisionAI = { [weak self] in
             self?.commitInlineTextIfNeeded()
@@ -888,6 +912,10 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             commitTranslate()
         } else if plainKey && chars == "l" && normalizedSelection != nil {
             commitScrollCapture()
+        } else if plainKey && chars == "m" && normalizedSelection != nil {
+            performSmartAutoRedact()
+        } else if plainKey && chars == "b" && normalizedSelection != nil {
+            commitBeautify()
         } else if plainKey && chars == "a" && isAIReady && normalizedSelection != nil {
             commitVisionAI()
         } else if plainKey && chars == "c" && selectionRect == nil, let pt = cursorPoint {
@@ -1065,6 +1093,8 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             attrStr.draw(at: CGPoint(x: circleRect.midX - sz.width / 2, y: circleRect.midY - sz.height / 2))
         case .mosaic:
             drawMosaicBlocks(points: item.pathPoints)
+        case .redactRect:
+            drawRedactionRects(item.redactRects)
         case .text:
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 18, weight: .bold),
@@ -1136,6 +1166,103 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         cgCtx.draw(pixelImg, in: CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height))
         cgCtx.restoreGState()
         NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private func drawRedactionRects(_ rects: [CGRect]) {
+        guard !rects.isEmpty,
+              let pixelImg = pixelatedCGImage,
+              let cgCtx = NSGraphicsContext.current?.cgContext else {
+            return
+        }
+        let clipPath = NSBezierPath()
+        for r in rects {
+            clipPath.appendRoundedRect(r, xRadius: 3, yRadius: 3)
+        }
+        NSGraphicsContext.saveGraphicsState()
+        clipPath.addClip()
+        cgCtx.saveGState()
+        cgCtx.interpolationQuality = .none
+        cgCtx.translateBy(x: 0, y: bounds.height)
+        cgCtx.scaleBy(x: 1, y: -1)
+        cgCtx.draw(pixelImg, in: CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height))
+        cgCtx.restoreGState()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private func performSmartAutoRedact() {
+        guard !toolbarState.isAutoRedacting, let sel = normalizedSelection else { return }
+        let scaleX = CGFloat(capturedImage.width) / bounds.width
+        let scaleY = CGFloat(capturedImage.height) / bounds.height
+        let cropRect = CGRect(
+            x: (sel.minX * scaleX).rounded(),
+            y: (sel.minY * scaleY).rounded(),
+            width: max(1, (sel.width * scaleX).rounded()),
+            height: max(1, (sel.height * scaleY).rounded())
+        )
+        guard let cropped = capturedImage.cropping(to: cropRect) else { return }
+
+        toolbarState.isAutoRedacting = true
+        Task { [weak self] in
+            let detectedRects: [CGRect] = await Task.detached(priority: .userInitiated) {
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+                request.usesLanguageCorrection = false
+                let handler = VNImageRequestHandler(cgImage: cropped, options: [:])
+                try? handler.perform([request])
+                guard let observations = request.results else { return [] }
+
+                var boxes: [CGRect] = []
+                for obs in observations {
+                    guard let top = obs.topCandidates(1).first else { continue }
+                    let matches = SensitiveDataDetector.detect(in: top.string)
+                    for match in matches {
+                        if let boxObs = try? top.boundingBox(for: match.range) {
+                            let vb = boxObs.boundingBox
+                            let rawRect = CGRect(
+                                x: sel.minX + vb.minX * sel.width,
+                                y: sel.minY + (1.0 - vb.maxY) * sel.height,
+                                width: vb.width * sel.width,
+                                height: vb.height * sel.height
+                            )
+                            let padded = rawRect.insetBy(dx: -3, dy: -2).intersection(sel)
+                            if !padded.isNull && padded.width >= 4 && padded.height >= 4 {
+                                boxes.append(padded)
+                            }
+                        }
+                    }
+                }
+                return boxes
+            }.value
+
+            guard let self else { return }
+            self.toolbarState.isAutoRedacting = false
+            guard !detectedRects.isEmpty else {
+                ToastHUDController.shared.show(
+                    message: OmniL10n.loc("未检测到敏感信息（API Key / 手机号 / 邮箱 / IP）"),
+                    symbol: "checkmark.shield",
+                    accent: .secondary
+                )
+                return
+            }
+
+            var item = DrawnAnnotation(
+                tool: .redactRect,
+                color: self.activeColor,
+                lineWidth: 12,
+                startPoint: .zero,
+                endPoint: .zero
+            )
+            item.redactRects = detectedRects
+            self.annotations.append(item)
+            self.toolbarState.canUndo = true
+            self.needsDisplay = true
+            ToastHUDController.shared.show(
+                message: OmniL10n.locf("已自动打码 %@ 处敏感信息（⌘Z 可撤销）", "\(detectedRects.count)"),
+                symbol: "eye.slash.fill",
+                accent: .green
+            )
+        }
     }
 
     // MARK: - Export & Actions
@@ -1223,6 +1350,11 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         onScrollCapture?(regionPoints)
     }
 
+    private func commitBeautify() {
+        guard let img = renderFinalCroppedImage(), let onBeautify else { return }
+        onBeautify(img)
+    }
+
     private func commitVisionAI() {
         guard let img = renderFinalCroppedImage(), let onVisionAI else { return }
         onVisionAI(img)
@@ -1242,6 +1374,7 @@ private final class ScreenshotToolbarState {
     var strokeWidth: CGFloat = 3.5
     var canUndo: Bool = false
     var isAIReady: Bool = false
+    var isAutoRedacting: Bool = false
 
     var onSelectTool: ((AnnotationTool) -> Void)?
     var onSelectColor: ((NSColor) -> Void)?
@@ -1253,6 +1386,8 @@ private final class ScreenshotToolbarState {
     var onOCR: (() -> Void)?
     var onTranslate: (() -> Void)?
     var onScrollCapture: (() -> Void)?
+    var onAutoRedact: (() -> Void)?
+    var onBeautify: (() -> Void)?
     var onVisionAI: (() -> Void)?
     var onOCRAI: ((AIQuickActionKind) -> Void)?
     var onCancel: (() -> Void)?
@@ -1278,6 +1413,25 @@ private struct ScreenshotToolbarView: View {
             toolButton(.highlighter, icon: "highlighter", help: OmniL10n.loc("荧光笔"))
             toolButton(.stepStamp, icon: "1.circle.fill", help: OmniL10n.loc("序号标注 ①②③"))
             toolButton(.mosaic, icon: "checkerboard.rectangle", help: OmniL10n.loc("像素马赛克"))
+            Button {
+                state.onAutoRedact?()
+            } label: {
+                Group {
+                    if state.isAutoRedacting {
+                        ProgressView()
+                            .controlSize(.mini)
+                    } else {
+                        Image(systemName: "eye.slash.fill")
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                }
+                .frame(width: 25, height: 25)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.07)))
+                .foregroundStyle(.orange)
+            }
+            .buttonStyle(.plain)
+            .disabled(state.isAutoRedacting)
+            .help(OmniL10n.loc("一键智能打码敏感信息 (M)"))
             toolButton(.text, icon: "textformat", help: OmniL10n.loc("画布文字标注"))
 
             Divider().frame(height: 18)
@@ -1326,6 +1480,8 @@ private struct ScreenshotToolbarView: View {
             actionButton(OmniL10n.loc("翻译"), icon: "character.book.closed.fill", tint: .indigo) { state.onTranslate?() }
             actionButton(OmniL10n.loc("长截图"), icon: "rectangle.expand.vertical", tint: .pink) { state.onScrollCapture?() }
                 .help(OmniL10n.loc("滚动长截图 (L)"))
+            actionButton(OmniL10n.loc("美化"), icon: "photo.artframe", tint: .teal) { state.onBeautify?() }
+                .help(OmniL10n.loc("美化画布：渐变背景/圆角/阴影 (B)"))
             if state.isAIReady {
                 Menu {
                     Button {

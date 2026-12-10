@@ -76,6 +76,34 @@ public struct AIProviderProfile: Codable, Sendable, Equatable {
     }
 }
 
+public struct SavedAIProfile: Identifiable, Codable, Sendable, Equatable {
+    public let id: UUID
+    public var name: String
+    public var provider: AIProviderPreset
+    public var baseURL: String
+    public var model: String
+    public var temperature: Double
+    public var customSystemPrompt: String
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        provider: AIProviderPreset,
+        baseURL: String,
+        model: String,
+        temperature: Double = 0.3,
+        customSystemPrompt: String = ""
+    ) {
+        self.id = id
+        self.name = name
+        self.provider = provider
+        self.baseURL = baseURL
+        self.model = model
+        self.temperature = temperature
+        self.customSystemPrompt = customSystemPrompt
+    }
+}
+
 public struct AIAssistantConfig: Codable, Sendable, Equatable {
     public var provider: AIProviderPreset
     public var baseURL: String

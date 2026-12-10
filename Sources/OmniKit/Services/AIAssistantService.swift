@@ -36,9 +36,10 @@ final class AIAssistantService {
     @ObservationIgnored private var lastTurnImageBase64: String? = nil
     @ObservationIgnored private var lastTurnImagePreview: NSImage? = nil
 
-    // History & Templates
+    // History, Templates & Saved Quick-Switch Profiles
     private(set) var history: [AISessionRecord] = []
     var customTemplates: [AIPromptTemplate] = []
+    private(set) var savedProfiles: [SavedAIProfile] = []
     var activeHistoryRecordID: UUID? = nil
 
     // Inline Command Palette streaming state (kept separate from standalone window chat)
@@ -61,11 +62,16 @@ final class AIAssistantService {
     private enum Keys {
         static let config = "omnikit.ai.config"
         static let profiles = "omnikit.ai.providerProfiles"
+        static let savedProfiles = "omnikit.ai.savedProfiles"
         static let legacyKeychainAccount = "omnikit.ai.apiKey"
     }
 
     private static func keychainAccount(for provider: AIProviderPreset) -> String {
         "omnikit.ai.apiKey.\(provider.rawValue)"
+    }
+
+    private static func savedProfileKeychainAccount(for id: UUID) -> String {
+        "omnikit.ai.savedProfileKey.\(id.uuidString)"
     }
 
     private static var shouldSkipNetworkStartupProbe: Bool {
@@ -111,6 +117,10 @@ final class AIAssistantService {
         if let pData = UserDefaults.standard.data(forKey: Keys.profiles),
            let decodedProfiles = try? JSONDecoder().decode([String: AIProviderProfile].self, from: pData) {
             self.providerProfiles = decodedProfiles
+        }
+        if let spData = UserDefaults.standard.data(forKey: Keys.savedProfiles),
+           let decodedSaved = try? JSONDecoder().decode([SavedAIProfile].self, from: spData) {
+            self.savedProfiles = decodedSaved
         }
 
         self.config = loadedConfig
@@ -194,6 +204,63 @@ final class AIAssistantService {
             readiness = .localOffline(prov, offlineMsg)
         } else {
             readiness = .unconfigured
+        }
+    }
+
+    func saveCurrentAsProfile(name: String) {
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanName.isEmpty else { return }
+        commitAPIKeyNow()
+        let entry = SavedAIProfile(
+            name: cleanName,
+            provider: config.provider,
+            baseURL: config.baseURL,
+            model: config.model,
+            temperature: config.temperature,
+            customSystemPrompt: config.customSystemPrompt
+        )
+        if !config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            OmniKeychainStore.save(secret: config.apiKey, forAccount: Self.savedProfileKeychainAccount(for: entry.id))
+        }
+        savedProfiles.insert(entry, at: 0)
+        persistSavedProfiles()
+    }
+
+    func activateSavedProfile(_ profile: SavedAIProfile) {
+        commitAPIKeyNow()
+        let key = OmniKeychainStore.load(forAccount: Self.savedProfileKeychainAccount(for: profile.id))
+            ?? (profile.provider.requiresAPIKey ? (OmniKeychainStore.load(forAccount: Self.keychainAccount(for: profile.provider)) ?? "") : "")
+        config = AIAssistantConfig(
+            provider: profile.provider,
+            baseURL: profile.baseURL,
+            apiKey: key,
+            model: profile.model,
+            temperature: profile.temperature,
+            customSystemPrompt: profile.customSystemPrompt
+        )
+        errorMessage = nil
+        connectionTestStatus = nil
+        if !config.effectivelyRequiresAPIKey && !Self.shouldSkipNetworkStartupProbe {
+            Task { @MainActor [weak self] in
+                _ = await self?.detectLocalModels(silent: true)
+            }
+        }
+        ToastHUDController.shared.show(
+            message: OmniL10n.locf("已切换 AI 配置档：%@", profile.name),
+            symbol: "sparkles",
+            accent: .purple
+        )
+    }
+
+    func deleteSavedProfile(id: UUID) {
+        OmniKeychainStore.delete(forAccount: Self.savedProfileKeychainAccount(for: id))
+        savedProfiles.removeAll { $0.id == id }
+        persistSavedProfiles()
+    }
+
+    private func persistSavedProfiles() {
+        if let data = try? JSONEncoder().encode(savedProfiles) {
+            UserDefaults.standard.set(data, forKey: Keys.savedProfiles)
         }
     }
 

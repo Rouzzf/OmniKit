@@ -93,6 +93,12 @@ final class CommandPaletteState {
     var localIP: String = "—" {
         didSet { if !suppressRebuild { rebuildFilteredActions() } }
     }
+    var clipboardHistoryItems: [ClipboardItem] = [] {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
+    var snippets: [SnippetItem] = [] {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
 
     private(set) var filteredActions: [CommandAction] = []
     @ObservationIgnored private var suppressRebuild = false
@@ -459,6 +465,79 @@ final class CommandPaletteState {
             }
         }
 
+        // "cb <query>" / "clip <query>" live clipboard history + image OCR search
+        if lower == "cb" || lower.hasPrefix("cb ") || lower == "clip" || lower.hasPrefix("clip ") {
+            let token: String
+            if lower.hasPrefix("cb ") {
+                token = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            } else if lower.hasPrefix("clip ") {
+                token = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            } else {
+                token = ""
+            }
+            let hits = clipboardHistoryItems.filter { item in
+                guard !token.isEmpty else { return true }
+                return [item.text, item.ocrText, item.hexColor, item.sourceApp]
+                    .compactMap { $0?.lowercased() }
+                    .joined(separator: " ")
+                    .contains(token)
+            }
+            for item in hits.prefix(8) {
+                let preview = item.text ?? item.ocrText ?? item.hexColor ?? item.previewTitle
+                result.append(CommandAction(
+                    id: "live.cb.\(item.id.uuidString)",
+                    title: item.previewTitle,
+                    subtitle: OmniL10n.locf("剪贴板 %@ · ↩ 粘贴到当前应用", "\(item.kind.title)"),
+                    category: OmniL10n.loc("剪贴板搜索"),
+                    sfSymbol: item.kind.sfSymbol,
+                    shortcutLabel: "CB",
+                    keywords: ["cb", "clip", item.sourceApp ?? ""],
+                    payload: "clip:\(item.id.uuidString)",
+                    instantCopyValue: item.text ?? item.ocrText ?? item.hexColor,
+                    previewTitle: item.kind.title,
+                    previewContent: preview,
+                    previewLanguage: "plain",
+                    secondaryToolPayload: "module:clipboard"
+                ))
+            }
+        }
+
+        // "sn <query>" / "snip <query>" live snippet search
+        if lower == "sn" || lower.hasPrefix("sn ") || lower == "snip" || lower.hasPrefix("snip ") {
+            let token: String
+            if lower.hasPrefix("sn ") {
+                token = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            } else if lower.hasPrefix("snip ") {
+                token = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            } else {
+                token = ""
+            }
+            let hits = snippets.filter { snip in
+                guard !token.isEmpty else { return true }
+                return [snip.title, snip.keyword, snip.category, snip.content]
+                    .joined(separator: " ")
+                    .lowercased()
+                    .contains(token)
+            }
+            for snip in hits.prefix(8) {
+                result.append(CommandAction(
+                    id: "live.sn.\(snip.id.uuidString)",
+                    title: snip.title,
+                    subtitle: "\(snip.category) · " + OmniL10n.loc("↩ 复制片段"),
+                    category: OmniL10n.loc("代码片段"),
+                    sfSymbol: "curlybraces",
+                    shortcutLabel: snip.keyword.isEmpty ? snip.category.uppercased() : snip.keyword,
+                    keywords: ["sn", "snippet", snip.category, snip.keyword],
+                    payload: "snippet:\(snip.id.uuidString)",
+                    instantCopyValue: snip.content,
+                    previewTitle: snip.title,
+                    previewContent: snip.content,
+                    previewLanguage: "plain",
+                    secondaryToolPayload: "module:snippets"
+                ))
+            }
+        }
+
         // "pomo" / "focus" / "timer 15" quick Focus Timer trigger
         if lower == "pomo" || lower == "focus" || lower == "timer" || lower.hasPrefix("timer ") {
             let rest = lower.hasPrefix("timer ") ? String(lower.dropFirst(6)).trimmingCharacters(in: .whitespaces) : ""
@@ -551,6 +630,8 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             paletteState.listeningPorts = appState.listeningPorts
             paletteState.publicIPInfo = appState.trafficService.publicIPInfo
             paletteState.localIP = appState.metrics.localIPAddress
+            paletteState.clipboardHistoryItems = appState.clipboardService.items
+            paletteState.snippets = appState.snippets
         }
 
         let shouldScanApps = paletteState.installedApps.isEmpty
@@ -641,6 +722,10 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             || currentScope == .apps
             || currentScope == .tools
             || trimmed.isEmpty
+            || lowerTrimmed == "cb" || lowerTrimmed.hasPrefix("cb ")
+            || lowerTrimmed == "clip" || lowerTrimmed.hasPrefix("clip ")
+            || lowerTrimmed == "sn" || lowerTrimmed.hasPrefix("sn ")
+            || lowerTrimmed == "snip" || lowerTrimmed.hasPrefix("snip ")
             || (paletteState.isAIEnabled && (lowerTrimmed.hasPrefix("ai ") || trimmed.hasPrefix("?") || trimmed.hasPrefix("？"))) {
             paletteState.isSearchingFiles = false
             if !paletteState.fileResults.isEmpty {

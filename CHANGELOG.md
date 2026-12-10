@@ -5,6 +5,18 @@ All notable changes to **OmniKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-10
+
+### Added
+- **Screenshot Beautifier Studio & Smart Auto-Redact**: Added `ScreenshotBeautifierEngine` & `ScreenshotBeautifierWindowController` with 7 curated gradients/presets, live canvas padding/corner-radius/shadow/aspect-ratio controls (`Auto`, `16:9`, `4:3`, `1:1`, `3:2`), optional Light/Dark macOS window chrome, full-resolution Copy (`⌘C` / `↩`), Save PNG (`⌘S`), and Pin (`P`) reachable from Screenshot Overlay (`B`), Long Capture (`Beautify`), and Pin right-click menus (`Beautify Canvas...`). Added `.redactRect` mosaic tool and one-click Vision `Smart Auto-Redact` (`M` / toolbar button) powered by `SensitiveDataDetector` (JWTs, `sk-`/`gh*`/`AIza`/`AKIA`/`xox`/`Bearer` API keys, emails, phones, IPv4, Luhn-verified card numbers) with single-`⌘Z` batch undo.
+- **Clipboard 3.0 Image OCR & Command Palette Quick Scopes**: Added backwards-compatible `ocrText` indexing in `ClipboardItem` + background Vision OCR on captured PNG/TIFF images (`ClipboardMonitorService`), OCR badge & inline extract copy (`Copy Text in Image`) in Floating Picker & Workspace, and instant `cb `/`clip ` (clipboard + OCR search) and `sn `/`snip ` (snippet search by title/keyword/category/body) prefixes in Command Palette (`⌥Space`).
+- **Translator 3.0 Vocabulary Book, Drag-Drop Image OCR & Focus DND**: Added persistent `TranslationVocabularyStore` (`vocabulary.json`) with one-click Star save/remove in both Floating Translation HUD and Translator Workspace, searchable Vocabulary tab, RFC-4180 UTF-8-BOM CSV export (`Export CSV`), Finder image drag-and-drop OCR translation directly into Translator Workspace, and Focus Timer **Pause Translation Overlays During Focus** mode (`pauseTranslatorOverlays`).
+- **AI Multi-Profile Keychain Switcher & Verified In-App Updater**: Added `SavedAIProfile` Keychain-backed configuration switcher (`Profiles` toolbar menu + save sheet + `aiprofile:` Command Palette entries) in AI Assistant, plus SHA-256 `CryptoKit` verification (`SHA256SUMS.txt` parsing + checksum validation) and release-notes preview for one-click in-app GitHub Release DMG downloads in Settings → About & Updates.
+
+### Changed & Refactored
+- Split Command Palette indexing/execution and Extensions/Backup/Updater flows out of `AppState.swift` (2,516 → 1,334 lines) into dedicated `AppState+CommandPalette.swift` and `AppState+ExtensionsAndBackup.swift` extensions without changing stored `@Observable` state.
+- Expanded 6-locale `.lproj` catalogs to **2,910** verified keys across `zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es` (`check_i18n.py --strict`, 0 unwrapped UI strings) and expanded the unit test suite to **169** passing tests (`V230Batch1Tests`, `V230Batch2Tests`).
+
 ## [2.2.0] - 2026-12-07
 
 ### Added

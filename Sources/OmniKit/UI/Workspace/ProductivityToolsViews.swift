@@ -117,6 +117,9 @@ struct FocusTimerView: View {
                             Toggle(OmniL10n.loc("专注计时期间自动开启防休眠 (KeepAwake)"), isOn: Bindable(timer).autoKeepAwake)
                                 .font(.system(size: 12))
 
+                            Toggle(OmniL10n.loc("专注期间暂停划词/悬停翻译浮窗免打扰"), isOn: Bindable(timer).pauseTranslatorOverlays)
+                                .font(.system(size: 12))
+
                             HStack(spacing: 10) {
                                 if timer.isRunning {
                                     OmniActionButton(title: OmniL10n.loc("暂停"), systemImage: "pause.fill", role: .secondary, height: 32) {

@@ -11,6 +11,8 @@ struct AIAssistantView: View {
     @State private var showTemplatesBar = false
     @State private var showAddTemplateSheet = false
     @State private var showClearHistoryConfirm = false
+    @State private var showSaveProfileSheet = false
+    @State private var newProfileName = ""
     @State private var showReasoningDisclosure = false
     @State private var newTemplateName = ""
     @State private var newTemplatePrompt = ""
@@ -210,6 +212,52 @@ struct AIAssistantView: View {
                         isOn: $showProviderSettings,
                         systemImage: "slider.horizontal.3"
                     )
+
+                    Menu {
+                        ForEach(ai.savedProfiles) { prof in
+                            let isCurrent = prof.provider == ai.config.provider && prof.model == ai.config.model && prof.baseURL == ai.config.baseURL
+                            Button {
+                                ai.activateSavedProfile(prof)
+                            } label: {
+                                if isCurrent {
+                                    Label("\(prof.name) (\(prof.model))", systemImage: "checkmark")
+                                } else {
+                                    Text("\(prof.name) (\(prof.model))")
+                                }
+                            }
+                        }
+                        if !ai.savedProfiles.isEmpty {
+                            Divider()
+                        }
+                        Button {
+                            newProfileName = "\(ai.config.provider.title) · \(ai.config.model)"
+                            showSaveProfileSheet = true
+                        } label: {
+                            Label(OmniL10n.loc("保存当前为配置档…"), systemImage: "plus.circle")
+                        }
+                        if !ai.savedProfiles.isEmpty {
+                            Menu(OmniL10n.loc("删除配置档")) {
+                                ForEach(ai.savedProfiles) { prof in
+                                    Button(prof.name, role: .destructive) {
+                                        ai.deleteSavedProfile(id: prof.id)
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "person.crop.rectangle.stack")
+                                .font(.system(size: 11))
+                            Text(OmniL10n.loc("配置档"))
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(height: 28)
+                        .background(Capsule().fill(OmniPalette.subtleSurface(colorScheme)))
+                        .overlay(Capsule().strokeBorder(OmniPalette.borderColor(colorScheme), lineWidth: 0.75))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
 
                     Spacer(minLength: 4)
 
@@ -519,6 +567,34 @@ struct AIAssistantView: View {
             }
             .padding(16)
             .frame(width: 440, height: 310)
+        }
+        .sheet(isPresented: $showSaveProfileSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(OmniL10n.loc("保存 AI 模型配置档"))
+                        .font(.system(size: 14, weight: .bold))
+                    Spacer()
+                    OmniActionButton(title: OmniL10n.loc("关闭"), role: .secondary, height: 24) {
+                        showSaveProfileSheet = false
+                    }
+                }
+                Text(OmniL10n.locf("将当前端点 %@ 与模型 %@ 存为一键切换配置档（API Key 存入钥匙串）", ai.config.baseURL, ai.config.model))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                OmniTextField(placeholder: OmniL10n.loc("配置档名称（如 本地隐私 / DeepSeek 编码）"), text: $newProfileName)
+                HStack {
+                    Spacer()
+                    OmniActionButton(title: OmniL10n.loc("保存"), role: .primary, height: 26) {
+                        let trimmed = newProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        ai.saveCurrentAsProfile(name: trimmed)
+                        showSaveProfileSheet = false
+                        ToastHUDController.shared.show(message: OmniL10n.locf("已保存配置档：%@", trimmed), symbol: "checkmark.circle.fill", accent: .green)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(width: 420, height: 180)
         }
     }
 

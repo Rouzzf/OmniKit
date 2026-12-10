@@ -27,7 +27,7 @@ struct ClipboardHistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                OmniSearchField(placeholder: appState.t("搜索剪贴记录、来源应用或色值…", "Search history, app, or hex color…"), text: $query)
+                OmniSearchField(placeholder: appState.t("搜索剪贴记录、图片内文字、来源应用或色值…", "Search history, image OCR, app, or hex color…"), text: $query)
 
                 OmniSegmentedControl(
                     options: [(ClipboardKind?.none, appState.t("全部", "All"))] + ClipboardKind.allCases.map { (ClipboardKind?.some($0), $0.title) },
@@ -110,16 +110,32 @@ struct ClipboardHistoryView: View {
                         }
 
                         if current.kind == .image {
-                            OmniCard(padding: 12) {
-                                if let img = decodedImage {
-                                    Image(nsImage: img)
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fit)
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                } else {
-                                    ProgressView(OmniL10n.loc("正在加载图片预览…"))
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            VStack(alignment: .leading, spacing: 8) {
+                                OmniCard(padding: 12) {
+                                    if let img = decodedImage {
+                                        Image(nsImage: img)
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fit)
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    } else {
+                                        ProgressView(OmniL10n.loc("正在加载图片预览…"))
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    }
+                                }
+                                if let ocr = current.ocrText, !ocr.isEmpty {
+                                    OmniCard(padding: 10) {
+                                        HStack(alignment: .top, spacing: 8) {
+                                            OmniBadge(text: "OCR", color: .indigo)
+                                            Text(ocr)
+                                                .font(.system(size: 11.5))
+                                                .foregroundStyle(.secondary)
+                                                .textSelection(.enabled)
+                                                .lineLimit(3)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                            CopyActionButton(title: OmniL10n.loc("复制图中文字"), valueToCopy: ocr)
+                                        }
+                                    }
                                 }
                             }
                         } else if current.kind == .file {
