@@ -349,6 +349,19 @@ extension AppState {
                     ))
                 }
             }
+
+            for profile in aiService.savedProfiles {
+                actions.append(CommandAction(
+                    id: "aiprofile.\(profile.id.uuidString)",
+                    title: OmniL10n.locf("切换 AI 配置档：%@", lang: appLanguage, profile.name),
+                    subtitle: "\(profile.provider.title) · \(profile.model)",
+                    category: OmniL10n.loc("AI 助手", lang: appLanguage),
+                    sfSymbol: "person.crop.rectangle.stack",
+                    shortcutLabel: "AI",
+                    keywords: ["ai", "profile", "model", profile.name, profile.model],
+                    payload: "aiprofile:\(profile.id.uuidString)"
+                ))
+            }
         }
 
         actions.append(CommandAction(
@@ -410,19 +423,6 @@ extension AppState {
             keywords: ["trash", "empty", "bin", "feizhilou"],
             payload: "sys:emptyTrash"
         ))
-
-        for profile in aiService.savedProfiles {
-            actions.append(CommandAction(
-                id: "aiprofile.\(profile.id.uuidString)",
-                title: OmniL10n.locf("切换 AI 配置档：%@", profile.name),
-                subtitle: "\(profile.provider.title) · \(profile.model)",
-                category: OmniL10n.loc("AI 助手"),
-                sfSymbol: "person.crop.rectangle.stack",
-                shortcutLabel: "AI",
-                keywords: ["ai", "profile", "model", profile.name, profile.model],
-                payload: "aiprofile:\(profile.id.uuidString)"
-            ))
-        }
 
         for ext in installedExtensions where ext.isEnabled {
             let argSuffix = ext.manifest.argument.map { " [\($0.placeholder.isEmpty ? $0.name : $0.placeholder)]" } ?? ""

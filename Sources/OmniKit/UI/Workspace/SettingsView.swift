@@ -946,7 +946,7 @@ struct SettingsView: View {
                         }
                         if let info = appState.latestUpdateInfo {
                             if info.isUpdateAvailable {
-                                if info.dmgDownloadURL != nil {
+                                if info.dmgDownloadURL != nil && info.checksumsURL != nil {
                                     OmniActionButton(
                                         title: appState.isDownloadingUpdate
                                             ? OmniL10n.loc("下载校验中…", lang: appState.appLanguage)

@@ -178,7 +178,7 @@ final class ScreenshotService {
             },
             onBeautify: { [weak self] finalImage in
                 self?.overlayWindow = nil
-                self?.openBeautifier(for: finalImage)
+                self?.openBeautifier(for: finalImage, displayScale: screen.backingScaleFactor)
             },
             onVisionAI: aiReady ? { [weak self] finalImage in
                 self?.overlayWindow = nil
@@ -271,10 +271,11 @@ final class ScreenshotService {
         controller.show()
     }
 
-    func openBeautifier(for cgImage: CGImage) {
+    func openBeautifier(for cgImage: CGImage, displayScale: CGFloat? = nil) {
         beautifierController?.close()
         let controller = ScreenshotBeautifierWindowController(
             cgImage: cgImage,
+            displayScale: displayScale ?? (NSScreen.main?.backingScaleFactor ?? 2.0),
             appearance: NSApp.appearance,
             onCopy: { [weak self] rendered in self?.copyImageToPasteboard(rendered) },
             onSave: { [weak self] rendered in self?.saveImagePanel(rendered) },

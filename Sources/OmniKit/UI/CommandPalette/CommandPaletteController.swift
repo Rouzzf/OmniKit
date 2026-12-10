@@ -630,8 +630,8 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             paletteState.listeningPorts = appState.listeningPorts
             paletteState.publicIPInfo = appState.trafficService.publicIPInfo
             paletteState.localIP = appState.metrics.localIPAddress
-            paletteState.clipboardHistoryItems = appState.clipboardService.items
-            paletteState.snippets = appState.snippets
+            paletteState.clipboardHistoryItems = appState.isEnabled(.clipboard) ? appState.clipboardService.items : []
+            paletteState.snippets = appState.isEnabled(.snippets) ? appState.snippets : []
         }
 
         let shouldScanApps = paletteState.installedApps.isEmpty
@@ -912,8 +912,11 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         }
         hide()
         appState.commandFrecencyStore.recordUse(id: action.id)
-        // For instant smart matches (not killport actions), Return copies the computed result directly!
-        if (action.id.hasPrefix("smart.") || action.id.hasPrefix("live.")) && !action.payload.hasPrefix("killport:"),
+        // For instant smart/computed matches (excluding killport, clip, and snippet actions which have custom handlers), Return copies plain text directly.
+        if (action.id.hasPrefix("smart.") || action.id.hasPrefix("live."))
+            && !action.payload.hasPrefix("killport:")
+            && !action.payload.hasPrefix("clip:")
+            && !action.payload.hasPrefix("snippet:"),
            let copyVal = action.instantCopyValue {
             appState.clipboardService.copyPlainText(copyVal, toastMessage: OmniL10n.locf("已复制：%@", "\(previewToast(copyVal))"))
             return

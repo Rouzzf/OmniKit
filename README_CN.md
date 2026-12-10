@@ -26,7 +26,7 @@
 
 - **截图美化工作室 & 一键敏感信息自动打码**：新增纯原生 CoreGraphics **截图美化画布**（截图工具栏 `B` / 长截图预览「美化」/ 贴图右键直达），内置 7 款渐变预设、边距/圆角/阴影/画幅比例调节与浅/深色窗口壳，支持全分辨率复制/保存/贴图；新增 `.redactRect` 马赛克与 Vision **一键智能脱敏**（`M`，自动识别 JWT、API Key、邮箱、手机号、IPv4 与 Luhn 校验银行卡号，支持单次 `⌘Z` 整批撤销）。
 - **剪贴板 3.0 图片 OCR 检索 & 翻译生词本 3.0**：剪贴板后台自动对 PNG/TIFF 图片执行 Vision OCR 建索引，支持悬浮取词条「复制图中文字」与命令面板 `cb `/`clip `（剪贴板+OCR）、`sn `/`snip `（代码片段）秒级前缀检索；翻译新增星标生词本 + UTF-8 BOM CSV 导出、Finder 图片直接拖入翻译工作区 OCR 翻译、以及番茄钟「专注期间暂停划词/悬停浮窗」。
-- **AI 多配置档热切换、SHA-256 校验更新器 & 架构模块化**：AI 助手支持基于 Keychain 的多服务配置档保存/一键切换（同步接入 `aiprofile:` 命令面板）；设置页集成 GitHub Release 升级包自动下载与 `CryptoKit` SHA-256 校验；`AppState` 按领域拆分为清晰扩展文件，达成 **2,910** 条 6 语种词条与 **169** 项单元测试全绿。
+- **AI 多配置档热切换、SHA-256 校验更新器 & 架构模块化**：AI 助手支持基于 Keychain 的多服务配置档保存/一键切换（同步接入 `aiprofile:` 命令面板）；设置页集成 GitHub Release 升级包自动下载与 `CryptoKit` SHA-256 校验；`AppState` 按领域拆分为清晰扩展文件，达成 **2,914** 条 6 语种词条与 **172** 项单元测试全绿。
 
 ## 实机预览
 
@@ -187,7 +187,7 @@ bash scripts/setup_local_codesign.sh
 python3 scripts/check_i18n.py --strict
 ruby -c Casks/omnikit.rb
 
-# 运行全量单元测试（169 项）
+# 运行全量单元测试（172 项）
 swift test
 
 # 编译 Release 版本 .app（追加 --universal 生成 Apple Silicon + Intel 通用二进制）
@@ -234,7 +234,7 @@ OmniKit/
 │       ├── App/                  # AppDelegate（单实例）、AppState（休眠管理）、快捷键、菜单栏
 │       ├── Services/             # 统一 AI 服务、流式录屏、会前提醒、剪贴板、抓包、隧道、隐私守卫…
 │       └── UI/                   # 托盘弹窗、命令面板、引导向导、设置（6 标签页）、极简日历及 57 项工具视图
-├── Tests/OmniKitTests/           # 169 项 OmniKitCore 单元测试用例
+├── Tests/OmniKitTests/           # 172 项 OmniKitCore 单元测试用例
 ├── examples/extensions/          # 社区 omnikit-extension.json 示例扩展
 ├── docs/EXTENSIONS.md            # 社区扩展开发与清单规范文档
 └── scripts/                      # build_app.sh、build_dmg.sh、check_i18n.py、setup_local_codesign.sh、update_cask.sh
@@ -273,7 +273,7 @@ OmniKit/
 - [x] **v2.3.0**：
   - [x] **截图美化工作室 & 智能自动打码**：7 款预设渐变、边距/圆角/阴影/比例调控、浅深色窗口壳、全分辨率复制/保存/贴图，搭配 Vision 一键敏感信息脱敏（`M`，API Key/JWT/邮箱/手机/IPv4/银行卡号）与单次 `⌘Z` 整批撤销
   - [x] **剪贴板 3.0 图片 OCR & 翻译生词本 3.0**：剪贴板后台 Vision OCR 索引与「复制图中文字」、命令面板 `cb `/`sn ` 快速筛选、星标生词本 + CSV 导出、图片拖入翻译工作区 OCR 翻译及番茄钟专注防打扰
-  - [x] **AI 多配置档热切换、SHA-256 校验更新器与架构模块化**：Keychain AI 多配置档切换与 `aiprofile:` 命令、内置 GitHub Release SHA-256 校验更新器、`AppState` 扩展拆解、**2,910** 条 6 语种词条与 **169** 项单元测试全绿
+  - [x] **AI 多配置档热切换、SHA-256 校验更新器与架构模块化**：Keychain AI 多配置档切换与 `aiprofile:` 命令、内置 GitHub Release SHA-256 校验更新器、`AppState` 扩展拆解、**2,914** 条 6 语种词条与 **172** 项单元测试全绿
 
 ---
 

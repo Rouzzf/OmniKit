@@ -27,7 +27,7 @@ struct ClipboardHistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                OmniSearchField(placeholder: appState.t("搜索剪贴记录、图片内文字、来源应用或色值…", "Search history, image OCR, app, or hex color…"), text: $query)
+                OmniSearchField(placeholder: OmniL10n.loc("搜索剪贴记录、图片内文字、来源应用或色值…"), text: $query)
 
                 OmniSegmentedControl(
                     options: [(ClipboardKind?.none, appState.t("全部", "All"))] + ClipboardKind.allCases.map { (ClipboardKind?.some($0), $0.title) },

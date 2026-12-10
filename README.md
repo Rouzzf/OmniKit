@@ -26,7 +26,7 @@
 
 - **Screenshot Beautifier Studio & Smart Auto-Redact**: Live CoreGraphics canvas studio (`B` from Overlay, `Beautify` from Long Capture, context menu from Pin) with 7 gradient presets, padding/corner-radius/shadow/aspect-ratio controls, Light/Dark window chrome, full-resolution Copy/Save/Pin, plus one-click Vision `Smart Auto-Redact` (`M`, powered by `SensitiveDataDetector` for API keys, JWTs, emails, phones, IPv4 & Luhn-checked cards) and single-`⌘Z` batch undo.
 - **Clipboard 3.0 Image OCR & Translator 3.0 Vocabulary**: Background Vision OCR indexing on copied PNG/TIFF screenshots (`ocrText`) with inline extract copy and instant `cb `/`clip ` + `sn `/`snip ` search prefixes in Command Palette (`⌥Space`); persistent Vocabulary Book with Star save in HUD/Workspace + RFC-4180 CSV export, drag-and-drop Finder image OCR translation, and **Pause Translation Overlays During Focus**.
-- **AI Multi-Profile Keychain Switcher, Verified Updater & Modularization**: Save/switch multiple Keychain-backed AI configurations (`Profiles` menu & `aiprofile:` Command Palette entries), verify GitHub Release DMG downloads via `SHA256SUMS.txt` (`CryptoKit`), modular `AppState` extensions, **2,910** verified 6-locale keys, and **169** passing unit tests.
+- **AI Multi-Profile Keychain Switcher, Verified Updater & Modularization**: Save/switch multiple Keychain-backed AI configurations (`Profiles` menu & `aiprofile:` Command Palette entries), verify GitHub Release DMG downloads via `SHA256SUMS.txt` (`CryptoKit`), modular `AppState` extensions, **2,914** verified 6-locale keys, and **172** passing unit tests.
 
 ## Screenshots
 
@@ -196,7 +196,7 @@ bash scripts/setup_local_codesign.sh
 python3 scripts/check_i18n.py --strict
 ruby -c Casks/omnikit.rb
 
-# Run unit tests (169 tests)
+# Run unit tests (172 tests)
 swift test
 
 # Build native .app bundle (add --universal for arm64 + x86_64 fat binary)
@@ -243,7 +243,7 @@ OmniKit/
 │       ├── App/                  # AppDelegate (single-instance), AppState (sleep/wake), Hotkeys, MenuBar
 │       ├── Services/             # Unified AI, ScreenRecorder, MeetingReminder, Clipboard, Proxy, Tunnels, Privacy...
 │       └── UI/                   # Popover, Command Palette, Onboarding, Settings (6 tabs), Mini Calendar, 57 Tool Views
-├── Tests/OmniKitTests/           # 169 unit tests covering OmniKitCore engines
+├── Tests/OmniKitTests/           # 172 unit tests covering OmniKitCore engines
 ├── examples/extensions/          # Community omnikit-extension.json starter extensions
 ├── docs/EXTENSIONS.md            # Community extension manifest specification
 └── scripts/                      # build_app.sh (--universal), build_dmg.sh, check_i18n.py, setup_local_codesign.sh, update_cask.sh
@@ -278,7 +278,7 @@ OmniKit/
 - [x] **v2.3.0**:
   - [x] **Screenshot Beautifier Studio & Smart Auto-Redact**: 7 gradient presets, padding/corner-radius/shadow/aspect-ratio controls, Light/Dark window chrome, full-res Copy/Save/Pin (`B` / Long Capture / Pin), plus Vision `Smart Auto-Redact` (`M`, `SensitiveDataDetector` for secrets & PII) with single-`⌘Z` batch undo
   - [x] **Clipboard 3.0 Image OCR & Translator 3.0 Vocabulary**: Background Vision OCR indexing + `cb `/`sn ` Command Palette quick scopes, Star Vocabulary Book + CSV export, Finder image drag-drop OCR translate, and Focus Translation DND pause
-  - [x] **AI Multi-Profile Switcher, Verified Updater & Modularization**: Keychain AI profile switcher (`aiprofile:` palette entries), SHA-256 `CryptoKit` GitHub Release DMG verification, modular `AppState` extensions, **2,910** 6-locale keys, and **169** unit tests
+  - [x] **AI Multi-Profile Switcher, Verified Updater & Modularization**: Keychain AI profile switcher (`aiprofile:` palette entries), SHA-256 `CryptoKit` GitHub Release DMG verification, modular `AppState` extensions, **2,914** 6-locale keys, and **172** unit tests
 
 ---
 

@@ -184,7 +184,13 @@ final class TranslationService {
     }
 
     func isInVocabulary(_ result: TranslationResult) -> Bool {
-        vocabularyStore.contains(sourceText: result.sourceText, targetLanguage: result.targetLanguage)
+        // Read @Observable `vocabulary` so views like TranslationHUDView track updates reactively
+        let cleanKey = result.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !cleanKey.isEmpty else { return false }
+        return vocabulary.contains {
+            $0.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == cleanKey
+                && $0.targetLanguage.caseInsensitiveCompare(result.targetLanguage) == .orderedSame
+        }
     }
 
     @discardableResult
@@ -873,7 +879,9 @@ final class TranslationService {
                     let dist = hypot(end.x - start.x, end.y - start.y)
                     guard dist > 16 else { return }
                     try? await Task.sleep(for: .milliseconds(80))
+                    guard !self.isFocusDNDActive else { return }
                     if let selected = await self.readAXSelectedTextAsync(targetPID: nil), !selected.isEmpty {
+                        guard !self.isFocusDNDActive else { return }
                         self.onSelectionBadgeReady?(end, selected)
                     } else if !AXIsProcessTrusted() {
                         // Silent failure is the worst outcome here: tell the user (throttled by the delegate).
@@ -912,6 +920,7 @@ final class TranslationService {
 
                         if let axText = await self.readHoverWordAsync(at: loc) {
                             guard self.enableHoverTranslate,
+                                  !self.isFocusDNDActive,
                                   isOnlyOptionHeld(),
                                   hypot(NSEvent.mouseLocation.x - loc.x, NSEvent.mouseLocation.y - loc.y) <= 14 else {
                                 return
@@ -927,6 +936,7 @@ final class TranslationService {
                         if self.enableVisualOCRHover,
                            let ocrText = await self.captureVisualOCRHover(at: loc) {
                             guard self.enableHoverTranslate,
+                                  !self.isFocusDNDActive,
                                   isOnlyOptionHeld(),
                                   hypot(NSEvent.mouseLocation.x - loc.x, NSEvent.mouseLocation.y - loc.y) <= 14 else {
                                 return

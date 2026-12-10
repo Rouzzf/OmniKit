@@ -82,7 +82,7 @@ final class LongCaptureResultWindowController: NSObject, NSWindowDelegate {
 
     private func buildWindow(appearance: NSAppearance?) {
         let vis = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
-        let initW = min(max(680, CGFloat(cgImage.width) * 0.55 + 64), vis.width * 0.85)
+        let initW = min(max(780, CGFloat(cgImage.width) * 0.55 + 64), vis.width * 0.88)
         let initH = min(max(520, CGFloat(cgImage.height) * 0.55 + 100), vis.height * 0.86)
 
         let win = NSWindow(
@@ -95,7 +95,7 @@ final class LongCaptureResultWindowController: NSObject, NSWindowDelegate {
         win.center()
         win.appearance = appearance
         win.isReleasedWhenClosed = false
-        win.minSize = NSSize(width: 620, height: 420)
+        win.minSize = NSSize(width: 740, height: 420)
         win.delegate = self
 
         let view = LongCapturePreviewView(
@@ -181,10 +181,6 @@ private struct LongCapturePreviewView: View {
             HStack(spacing: 8) {
                 OmniBadge(text: "\(pixelWidth) × \(pixelHeight) px", color: .pink)
 
-                if wasSingleFrameStatic {
-                    OmniBadge(text: OmniL10n.loc("页面未检测到滚动，仅捕获当前画面"), color: .orange)
-                }
-
                 Spacer()
 
                 OmniSegmentedControl(
@@ -208,6 +204,21 @@ private struct LongCapturePreviewView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(OmniPalette.subtleSurface(colorScheme))
+
+            if wasSingleFrameStatic {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.orange)
+                    Text(OmniL10n.loc("页面未检测到滚动，仅捕获当前画面"))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.orange)
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Color.orange.opacity(0.10))
+            }
 
             Divider().opacity(0.5)
 

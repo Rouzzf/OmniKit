@@ -173,6 +173,7 @@ final class ScreenshotOverlayWindow {
     }
 
     func closeOverlay() {
+        canvasView?.cancelAutoRedact()
         window?.orderOut(nil)
         window = nil
         canvasView = nil
@@ -212,7 +213,13 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     private let onCancel: () -> Void
 
     private lazy var bitmapRep: NSBitmapImageRep = NSBitmapImageRep(cgImage: capturedImage)
-    private lazy var pixelatedCGImage: CGImage? = Self.makePixelatedImage(from: capturedImage, blockDivisor: 16)
+    private lazy var pixelatedCGImage: CGImage? = {
+        let scale = max(1.0, CGFloat(capturedImage.width) / max(1.0, bounds.width))
+        let divisor = max(20, Int((16.0 * scale).rounded()))
+        return Self.makePixelatedImage(from: capturedImage, blockDivisor: divisor)
+    }()
+    private var autoRedactTask: Task<Void, Never>?
+    private var autoRedactGeneration: Int = 0
 
     private var cursorPoint: CGPoint?
     private var hoveredWindowRect: CGRect?
@@ -712,6 +719,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             }
 
             if let handle = hitTestHandle(pt, in: sel) {
+                cancelAutoRedact()
                 dragMode = .resizing(handle: handle)
                 initialRectAtDrag = sel
                 toolbarHost?.isHidden = true
@@ -719,6 +727,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             }
 
             if sel.contains(pt) && activeTool == .none {
+                cancelAutoRedact()
                 dragMode = .movingSelection
                 initialRectAtDrag = sel
                 toolbarHost?.isHidden = true
@@ -731,6 +740,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             return
         }
 
+        cancelAutoRedact()
         annotations.removeAll()
         toolbarState.canUndo = false
         activeTool = .none
@@ -897,6 +907,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         } else if cmd && chars == "c" && normalizedSelection != nil {
             commitCopy()
         } else if plainKey && chars == "r" {
+            cancelAutoRedact()
             annotations.removeAll()
             toolbarState.canUndo = false
             activeTool = .none
@@ -1006,8 +1017,14 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             toolbarHost?.isHidden = true
             return
         }
+        toolbarState.compactLabels = false
         toolbarHost.layoutSubtreeIfNeeded()
-        let size = toolbarHost.fittingSize
+        var size = toolbarHost.fittingSize
+        if size.width > bounds.width - 24 {
+            toolbarState.compactLabels = true
+            toolbarHost.layoutSubtreeIfNeeded()
+            size = toolbarHost.fittingSize
+        }
         var x = sel.maxX - size.width
         x = max(12, min(bounds.width - size.width - 12, x))
         var y = sel.maxY + 10
@@ -1189,6 +1206,25 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         NSGraphicsContext.restoreGraphicsState()
     }
 
+    func cancelAutoRedact() {
+        autoRedactGeneration &+= 1
+        autoRedactTask?.cancel()
+        autoRedactTask = nil
+        toolbarState.isAutoRedacting = false
+    }
+
+    private func guardNotAutoRedacting() -> Bool {
+        guard !toolbarState.isAutoRedacting else {
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("正在识别敏感信息，请稍候…"),
+                symbol: "eye.slash",
+                accent: .orange
+            )
+            return false
+        }
+        return true
+    }
+
     private func performSmartAutoRedact() {
         guard !toolbarState.isAutoRedacting, let sel = normalizedSelection else { return }
         let scaleX = CGFloat(capturedImage.width) / bounds.width
@@ -1201,8 +1237,11 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         )
         guard let cropped = capturedImage.cropping(to: cropRect) else { return }
 
+        autoRedactGeneration &+= 1
+        let gen = autoRedactGeneration
         toolbarState.isAutoRedacting = true
-        Task { [weak self] in
+        autoRedactTask?.cancel()
+        autoRedactTask = Task { [weak self] in
             let detectedRects: [CGRect] = await Task.detached(priority: .userInitiated) {
                 let request = VNRecognizeTextRequest()
                 request.recognitionLevel = .accurate
@@ -1236,7 +1275,13 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             }.value
 
             guard let self else { return }
-            self.toolbarState.isAutoRedacting = false
+            if self.autoRedactGeneration == gen {
+                self.autoRedactTask = nil
+                self.toolbarState.isAutoRedacting = false
+            }
+            guard !Task.isCancelled, self.autoRedactGeneration == gen, self.window?.isVisible == true, self.normalizedSelection == sel else {
+                return
+            }
             guard !detectedRects.isEmpty else {
                 ToastHUDController.shared.show(
                     message: OmniL10n.loc("未检测到敏感信息（API Key / 手机号 / 邮箱 / IP）"),
@@ -1254,6 +1299,8 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                 endPoint: .zero
             )
             item.redactRects = detectedRects
+            // Replace any previous auto-redact batch so pressing M twice doesn't create duplicate undo entries
+            self.annotations.removeAll { $0.tool == .redactRect }
             self.annotations.append(item)
             self.toolbarState.canUndo = true
             self.needsDisplay = true
@@ -1309,17 +1356,17 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func commitCopy() {
-        guard let img = renderFinalCroppedImage() else { return }
+        guard guardNotAutoRedacting(), let img = renderFinalCroppedImage() else { return }
         onCopy(img)
     }
 
     private func commitSave() {
-        guard let img = renderFinalCroppedImage() else { return }
+        guard guardNotAutoRedacting(), let img = renderFinalCroppedImage() else { return }
         onSave(img)
     }
 
     private func commitPin() {
-        guard let img = renderFinalCroppedImage(), let sel = normalizedSelection else { return }
+        guard guardNotAutoRedacting(), let img = renderFinalCroppedImage(), let sel = normalizedSelection else { return }
         let appKitRect = NSRect(
             x: screenFrame.minX + sel.minX,
             y: screenFrame.maxY - sel.maxY,
@@ -1351,7 +1398,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func commitBeautify() {
-        guard let img = renderFinalCroppedImage(), let onBeautify else { return }
+        guard guardNotAutoRedacting(), let img = renderFinalCroppedImage(), let onBeautify else { return }
         onBeautify(img)
     }
 
@@ -1375,6 +1422,7 @@ private final class ScreenshotToolbarState {
     var canUndo: Bool = false
     var isAIReady: Bool = false
     var isAutoRedacting: Bool = false
+    var compactLabels: Bool = false
 
     var onSelectTool: ((AnnotationTool) -> Void)?
     var onSelectColor: ((NSColor) -> Void)?
@@ -1478,10 +1526,8 @@ private struct ScreenshotToolbarView: View {
             actionButton(OmniL10n.loc("贴图"), icon: "pin.fill", tint: .orange) { state.onPin?() }
             actionButton("OCR", icon: "text.viewfinder", tint: .blue) { state.onOCR?() }
             actionButton(OmniL10n.loc("翻译"), icon: "character.book.closed.fill", tint: .indigo) { state.onTranslate?() }
-            actionButton(OmniL10n.loc("长截图"), icon: "rectangle.expand.vertical", tint: .pink) { state.onScrollCapture?() }
-                .help(OmniL10n.loc("滚动长截图 (L)"))
-            actionButton(OmniL10n.loc("美化"), icon: "photo.artframe", tint: .teal) { state.onBeautify?() }
-                .help(OmniL10n.loc("美化画布：渐变背景/圆角/阴影 (B)"))
+            actionButton(OmniL10n.loc("长截图"), icon: "rectangle.expand.vertical", tint: .pink, help: OmniL10n.loc("滚动长截图 (L)")) { state.onScrollCapture?() }
+            actionButton(OmniL10n.loc("美化"), icon: "photo.artframe", tint: .teal, help: OmniL10n.loc("美化画布：渐变背景/圆角/阴影 (B)")) { state.onBeautify?() }
             if state.isAIReady {
                 Menu {
                     Button {
@@ -1581,19 +1627,22 @@ private struct ScreenshotToolbarView: View {
         .help(help)
     }
 
-    private func actionButton(_ title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+    private func actionButton(_ title: String, icon: String, tint: Color, help: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
                     .font(.system(size: 11.5))
                     .foregroundStyle(tint)
-                Text(title)
-                    .font(.system(size: 11.5, weight: .medium))
+                if !state.compactLabels {
+                    Text(title)
+                        .font(.system(size: 11.5, weight: .medium))
+                }
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, state.compactLabels ? 6 : 7)
             .padding(.vertical, 5)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.07)))
         }
         .buttonStyle(.plain)
+        .help(help ?? title)
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import OmniKitCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -560,17 +561,64 @@ struct TranslatorView: View {
     }
 
     private func handleImageFileDrop(_ providers: [NSItemProvider]) -> Bool {
-        let allowedExts: Set<String> = ["png", "jpg", "jpeg", "webp", "tiff", "tif", "heic", "bmp", "gif"]
-        for provider in providers {
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                guard let url, allowedExts.contains(url.pathExtension.lowercased()) else { return }
-                guard let nsImg = NSImage(contentsOf: url),
-                      let cgImg = nsImg.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-                    return
-                }
+        let typeId = UTType.fileURL.identifier
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(typeId) }) else {
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("仅支持拖入常见图片文件（PNG / JPG / HEIC / WebP / TIFF）"),
+                symbol: "photo.badge.exclamationmark",
+                accent: .orange
+            )
+            return false
+        }
+        let allowedExts: Set<String> = ["png", "jpg", "jpeg", "webp", "tiff", "tif", "heic", "heif", "bmp", "gif"]
+        provider.loadItem(forTypeIdentifier: typeId, options: nil) { item, _ in
+            var rawURL: URL?
+            if let data = item as? Data {
+                rawURL = URL(dataRepresentation: data, relativeTo: nil)
+            } else if let url = item as? URL {
+                rawURL = url
+            }
+            guard let resolved = rawURL.map({ ($0 as NSURL).filePathURL ?? $0.standardizedFileURL }) else {
                 Task { @MainActor in
-                    appState.screenshotService.performOCRTranslate(on: cgImg)
+                    ToastHUDController.shared.show(
+                        message: OmniL10n.loc("仅支持拖入常见图片文件（PNG / JPG / HEIC / WebP / TIFF）"),
+                        symbol: "photo.badge.exclamationmark",
+                        accent: .orange
+                    )
                 }
+                return
+            }
+            guard allowedExts.contains(resolved.pathExtension.lowercased()) else {
+                Task { @MainActor in
+                    ToastHUDController.shared.show(
+                        message: OmniL10n.loc("仅支持拖入常见图片文件（PNG / JPG / HEIC / WebP / TIFF）"),
+                        symbol: "photo.badge.exclamationmark",
+                        accent: .orange
+                    )
+                }
+                return
+            }
+            let scoped = resolved.startAccessingSecurityScopedResource()
+            defer { if scoped { resolved.stopAccessingSecurityScopedResource() } }
+            let thumbOpts: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 8192
+            ]
+            guard let src = CGImageSourceCreateWithURL(resolved as CFURL, nil),
+                  let cgImg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary)
+                    ?? CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+                Task { @MainActor in
+                    ToastHUDController.shared.show(
+                        message: OmniL10n.loc("仅支持拖入常见图片文件（PNG / JPG / HEIC / WebP / TIFF）"),
+                        symbol: "photo.badge.exclamationmark",
+                        accent: .orange
+                    )
+                }
+                return
+            }
+            Task { @MainActor in
+                appState.screenshotService.performOCRTranslate(on: cgImg)
             }
         }
         return true

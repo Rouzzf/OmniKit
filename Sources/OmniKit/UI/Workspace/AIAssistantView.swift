@@ -215,7 +215,13 @@ struct AIAssistantView: View {
 
                     Menu {
                         ForEach(ai.savedProfiles) { prof in
-                            let isCurrent = prof.provider == ai.config.provider && prof.model == ai.config.model && prof.baseURL == ai.config.baseURL
+                            let isCurrent = ai.activeSavedProfileID == prof.id
+                                || (ai.activeSavedProfileID == nil
+                                    && prof.provider == ai.config.provider
+                                    && prof.model == ai.config.model
+                                    && prof.baseURL == ai.config.baseURL
+                                    && prof.temperature == ai.config.temperature
+                                    && prof.customSystemPrompt == ai.config.customSystemPrompt)
                             Button {
                                 ai.activateSavedProfile(prof)
                             } label: {
@@ -230,6 +236,12 @@ struct AIAssistantView: View {
                             Divider()
                         }
                         Button {
+                            if ai.config.provider.requiresAPIKey {
+                                let cleanDraft = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !cleanDraft.isEmpty && ai.config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    ai.config.apiKey = cleanDraft
+                                }
+                            }
                             newProfileName = "\(ai.config.provider.title) · \(ai.config.model)"
                             showSaveProfileSheet = true
                         } label: {
@@ -591,6 +603,7 @@ struct AIAssistantView: View {
                         showSaveProfileSheet = false
                         ToastHUDController.shared.show(message: OmniL10n.locf("已保存配置档：%@", trimmed), symbol: "checkmark.circle.fill", accent: .green)
                     }
+                    .disabled(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .padding(16)
@@ -751,6 +764,12 @@ struct AIAssistantView: View {
                             )
                             SecureField(OmniL10n.loc("粘贴 API Key (sk-...) · 加密存入 macOS 钥匙串"), text: $apiKeyDraft)
                                 .textFieldStyle(.roundedBorder)
+                                .onChange(of: apiKeyDraft) { _, newValue in
+                                    let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if ai.config.apiKey != trimmed {
+                                        ai.config.apiKey = trimmed
+                                    }
+                                }
                                 .onSubmit {
                                     ai.config.apiKey = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                                     ai.commitAPIKeyNow()

@@ -135,6 +135,7 @@ public final class TranslationVocabularyStore {
 
     private func save() {
         guard let fileURL, let data = try? JSONEncoder().encode(entries) else { return }
+        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: fileURL, options: .atomic)
     }
 }

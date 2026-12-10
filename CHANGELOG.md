@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed & Refactored
 - Split Command Palette indexing/execution and Extensions/Backup/Updater flows out of `AppState.swift` (2,516 → 1,334 lines) into dedicated `AppState+CommandPalette.swift` and `AppState+ExtensionsAndBackup.swift` extensions without changing stored `@Observable` state.
-- Expanded 6-locale `.lproj` catalogs to **2,910** verified keys across `zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es` (`check_i18n.py --strict`, 0 unwrapped UI strings) and expanded the unit test suite to **169** passing tests (`V230Batch1Tests`, `V230Batch2Tests`).
+- Expanded 6-locale `.lproj` catalogs to **2,914** verified keys across `zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es` (`check_i18n.py --strict`, 0 unwrapped UI strings) and expanded the unit test suite to **172** passing tests (`V230Batch1Tests`, `V230Batch2Tests`), hardening fail-closed SHA-256 update verification, isolated Keychain AI profiles, thin-strip CoreGraphics safety, and sensitive-data detection accuracy.
 
 ## [2.2.0] - 2026-12-07
 

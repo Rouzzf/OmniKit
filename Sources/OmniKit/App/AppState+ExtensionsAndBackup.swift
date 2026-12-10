@@ -320,12 +320,18 @@ extension AppState {
     }
 
     func downloadAndVerifyLatestDMG() {
-        guard !isDownloadingUpdate,
-              let info = latestUpdateInfo,
-              let dmgURL = info.dmgDownloadURL else {
-            if let fallbackURL = latestUpdateInfo?.htmlURL ?? OmniKitMetadata.releasesWebURL() {
-                NSWorkspace.shared.open(fallbackURL)
-            }
+        guard !isDownloadingUpdate else { return }
+        guard let info = latestUpdateInfo,
+              let dmgURL = info.dmgDownloadURL,
+              dmgURL.scheme?.lowercased() == "https",
+              let checksumsURL = info.checksumsURL,
+              checksumsURL.scheme?.lowercased() == "https",
+              let fileName = ReleaseUpdateChecker.sanitizedDMGFileName(info.dmgAssetName ?? dmgURL.lastPathComponent) else {
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("未找到有效校验文件，为保障安全已取消自动安装，请前往 GitHub Releases 手动下载"),
+                symbol: "exclamationmark.shield.fill",
+                accent: .orange
+            )
             return
         }
         isDownloadingUpdate = true
@@ -334,42 +340,61 @@ extension AppState {
             symbol: "arrow.down.circle",
             accent: .blue
         )
-        let checksumsURL = info.checksumsURL
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.isDownloadingUpdate = false }
             do {
-                var dmgReq = URLRequest(url: dmgURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 120)
+                // 1. Fail-closed: fetch and parse expected SHA-256 before writing/opening any DMG
+                var sumReq = URLRequest(url: checksumsURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+                sumReq.setValue("OmniKit/\(OmniKitMetadata.version)", forHTTPHeaderField: "User-Agent")
+                let (sumData, sumResp) = try await URLSession.shared.data(for: sumReq)
+                if let http = sumResp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    throw ReleaseUpdateError.httpFailure(http.statusCode)
+                }
+                guard let sumText = String(data: sumData, encoding: .utf8),
+                      let expectedHash = ReleaseUpdateChecker.parseSHA256(from: sumText, matchingFileName: fileName) else {
+                    ToastHUDController.shared.show(
+                        message: OmniL10n.loc("未找到有效校验文件，为保障安全已取消自动安装，请前往 GitHub Releases 手动下载"),
+                        symbol: "exclamationmark.shield.fill",
+                        accent: .orange
+                    )
+                    return
+                }
+
+                // 2. Stream DMG directly to temporary file on disk
+                var dmgReq = URLRequest(url: dmgURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 180)
                 dmgReq.setValue("OmniKit/\(OmniKitMetadata.version)", forHTTPHeaderField: "User-Agent")
-                let (dmgData, dmgResp) = try await URLSession.shared.data(for: dmgReq)
+                let (tempURL, dmgResp) = try await URLSession.shared.download(for: dmgReq)
+                defer { try? FileManager.default.removeItem(at: tempURL) }
                 if let http = dmgResp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                     throw ReleaseUpdateError.httpFailure(http.statusCode)
                 }
 
-                let fileName = dmgURL.lastPathComponent.isEmpty ? "OmniKit-v\(info.latestVersion)-universal.dmg" : dmgURL.lastPathComponent
-                if let checksumsURL {
-                    var sumReq = URLRequest(url: checksumsURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-                    sumReq.setValue("OmniKit/\(OmniKitMetadata.version)", forHTTPHeaderField: "User-Agent")
-                    if let (sumData, sumResp) = try? await URLSession.shared.data(for: sumReq),
-                       (sumResp as? HTTPURLResponse).map({ (200...299).contains($0.statusCode) }) ?? true,
-                       let sumText = String(data: sumData, encoding: .utf8),
-                       let expectedHash = ReleaseUpdateChecker.parseSHA256(from: sumText, matchingFileName: fileName) {
-                        let actualHash = ReleaseUpdateChecker.sha256Hex(of: dmgData)
-                        guard actualHash.caseInsensitiveCompare(expectedHash) == .orderedSame else {
-                            ToastHUDController.shared.show(
-                                message: OmniL10n.loc("安装包 SHA-256 校验失败，已中止安装"),
-                                symbol: "xmark.shield.fill",
-                                accent: .red
-                            )
-                            return
-                        }
-                    }
+                // 3. Stream-hash DMG off MainActor
+                let actualHash = try await Task.detached(priority: .userInitiated) {
+                    try ReleaseUpdateChecker.sha256Hex(fileURL: tempURL)
+                }.value
+
+                guard actualHash.caseInsensitiveCompare(expectedHash) == .orderedSame else {
+                    ToastHUDController.shared.show(
+                        message: OmniL10n.loc("安装包 SHA-256 校验失败，已中止安装"),
+                        symbol: "xmark.shield.fill",
+                        accent: .red
+                    )
+                    return
                 }
 
                 let downloadsDir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
                     ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
-                let destURL = downloadsDir.appendingPathComponent(fileName)
-                try dmgData.write(to: destURL, options: .atomic)
+                let destURL = downloadsDir.appendingPathComponent(fileName).standardizedFileURL
+                guard destURL.deletingLastPathComponent() == downloadsDir.standardizedFileURL else {
+                    throw ReleaseUpdateError.malformedPayload
+                }
+                if FileManager.default.fileExists(atPath: destURL.path) {
+                    try FileManager.default.removeItem(at: destURL)
+                }
+                try FileManager.default.moveItem(at: tempURL, to: destURL)
+
                 NSWorkspace.shared.activateFileViewerSelecting([destURL])
                 NSWorkspace.shared.open(destURL)
                 ToastHUDController.shared.show(

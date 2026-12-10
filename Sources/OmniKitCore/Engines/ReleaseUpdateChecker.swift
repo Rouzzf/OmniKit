@@ -8,6 +8,7 @@ public struct ReleaseUpdateInfo: Sendable, Equatable {
     public let releaseNotes: String
     public let htmlURL: URL
     public let dmgDownloadURL: URL?
+    public let dmgAssetName: String?
     public let checksumsURL: URL?
 
     public init(
@@ -17,6 +18,7 @@ public struct ReleaseUpdateInfo: Sendable, Equatable {
         releaseNotes: String,
         htmlURL: URL,
         dmgDownloadURL: URL?,
+        dmgAssetName: String? = nil,
         checksumsURL: URL? = nil
     ) {
         self.latestVersion = latestVersion
@@ -25,6 +27,7 @@ public struct ReleaseUpdateInfo: Sendable, Equatable {
         self.releaseNotes = releaseNotes
         self.htmlURL = htmlURL
         self.dmgDownloadURL = dmgDownloadURL
+        self.dmgAssetName = dmgAssetName
         self.checksumsURL = checksumsURL
     }
 }
@@ -59,21 +62,33 @@ public enum ReleaseUpdateChecker {
 
     public static func parseLatestRelease(from data: Data, currentVersion: String) -> ReleaseUpdateInfo? {
         guard let payload = try? JSONDecoder().decode(GitHubReleasePayload.self, from: data),
-              let htmlURL = URL(string: payload.html_url) else {
+              let htmlURL = validatedHTTPSURL(payload.html_url) else {
             return nil
         }
 
         let cleanLatest = normalizeVersionString(payload.tag_name)
         let cleanCurrent = normalizeVersionString(currentVersion)
-        let dmgURL = payload.assets?
-            .first(where: { $0.name.lowercased().hasSuffix(".dmg") })
-            .flatMap { URL(string: $0.browser_download_url) }
-        let checksumsURL = payload.assets?
+        let dmgAsset = payload.assets?
             .first(where: {
-                let lower = $0.name.lowercased()
-                return lower == "sha256sums.txt" || lower.contains("sha256")
+                $0.name.lowercased().hasSuffix(".dmg")
+                    && validatedHTTPSURL($0.browser_download_url) != nil
             })
-            .flatMap { URL(string: $0.browser_download_url) }
+        let dmgURL = dmgAsset.flatMap { validatedHTTPSURL($0.browser_download_url) }
+        let dmgName = sanitizedDMGFileName(dmgAsset?.name ?? dmgURL?.lastPathComponent)
+
+        let checksumsAsset = payload.assets?
+            .first(where: {
+                $0.name.lowercased() == "sha256sums.txt"
+                    && validatedHTTPSURL($0.browser_download_url) != nil
+            })
+            ?? payload.assets?.first(where: {
+                let lower = $0.name.lowercased()
+                return lower.contains("sha256")
+                    && !lower.hasSuffix(".dmg")
+                    && !lower.hasSuffix(".zip")
+                    && validatedHTTPSURL($0.browser_download_url) != nil
+            })
+        let checksumsURL = checksumsAsset.flatMap { validatedHTTPSURL($0.browser_download_url) }
 
         return ReleaseUpdateInfo(
             latestVersion: cleanLatest,
@@ -82,8 +97,46 @@ public enum ReleaseUpdateChecker {
             releaseNotes: payload.body?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             htmlURL: htmlURL,
             dmgDownloadURL: dmgURL,
+            dmgAssetName: dmgName,
             checksumsURL: checksumsURL
         )
+    }
+
+    public static func sanitizedDMGFileName(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.contains("/"),
+              !trimmed.contains("\\"),
+              !trimmed.contains(".."),
+              trimmed != ".",
+              trimmed.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),
+              trimmed.lowercased().hasSuffix(".dmg") else {
+            return nil
+        }
+        return trimmed
+    }
+
+    public static func sha256Hex(fileURL: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: fileURL)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        let chunkSize = 1_048_576
+        while true {
+            let chunk = try handle.read(upToCount: chunkSize) ?? Data()
+            if chunk.isEmpty { break }
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func validatedHTTPSURL(_ raw: String) -> URL? {
+        guard let url = URL(string: raw),
+              url.scheme?.lowercased() == "https",
+              url.host?.isEmpty == false else {
+            return nil
+        }
+        return url
     }
 
     public static func parseSHA256(from checksumsText: String, matchingFileName: String) -> String? {

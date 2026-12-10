@@ -2921,3 +2921,7 @@
 "记录 (%@)" = "History (%@)";
 "配置档" = "Profiles";
 "配置档名称（如 本地隐私 / DeepSeek 编码）" = "Profile name (e.g. Local Privacy / DeepSeek Coding)";
+"美化渲染失败，请调小画布参数后重试" = "Beautify render failed — reduce canvas size/settings and retry";
+"正在识别敏感信息，请稍候…" = "Detecting sensitive data, please wait…";
+"仅支持拖入常见图片文件（PNG / JPG / HEIC / WebP / TIFF）" = "Only standard image files are supported (PNG / JPG / HEIC / WebP / TIFF)";
+"未找到有效校验文件，为保障安全已取消自动安装，请前往 GitHub Releases 手动下载" = "Valid checksum file missing — auto-install cancelled for safety. Please download manually from GitHub Releases";

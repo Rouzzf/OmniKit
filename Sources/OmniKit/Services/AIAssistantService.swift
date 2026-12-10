@@ -40,6 +40,7 @@ final class AIAssistantService {
     private(set) var history: [AISessionRecord] = []
     var customTemplates: [AIPromptTemplate] = []
     private(set) var savedProfiles: [SavedAIProfile] = []
+    var activeSavedProfileID: UUID? = nil
     var activeHistoryRecordID: UUID? = nil
 
     // Inline Command Palette streaming state (kept separate from standalone window chat)
@@ -58,6 +59,7 @@ final class AIAssistantService {
     @ObservationIgnored private var providerProfiles: [String: AIProviderProfile] = [:]
     @ObservationIgnored private var localServerVerified: Set<AIProviderPreset> = []
     @ObservationIgnored private var localServerLastError: [AIProviderPreset: String] = [:]
+    @ObservationIgnored private var isSwitchingProfile = false
 
     private enum Keys {
         static let config = "omnikit.ai.config"
@@ -140,14 +142,20 @@ final class AIAssistantService {
             localServerVerified.remove(config.provider)
             localServerLastError.removeValue(forKey: config.provider)
         }
-        if config.provider == oldValue.provider && config.apiKey != oldValue.apiKey {
-            let acct = Self.keychainAccount(for: config.provider)
-            let secret = config.apiKey
+        if isSwitchingProfile {
             keychainDebounceTask?.cancel()
-            keychainDebounceTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(350))
-                guard !Task.isCancelled else { return }
-                OmniKeychainStore.save(secret: secret, forAccount: acct)
+            keychainDebounceTask = nil
+        } else {
+            activeSavedProfileID = nil
+            if config.provider == oldValue.provider && config.apiKey != oldValue.apiKey {
+                let acct = Self.keychainAccount(for: config.provider)
+                let secret = config.apiKey
+                keychainDebounceTask?.cancel()
+                keychainDebounceTask = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard !Task.isCancelled else { return }
+                    OmniKeychainStore.save(secret: secret, forAccount: acct)
+                }
             }
         }
         providerProfiles[config.provider.rawValue] = AIProviderProfile(
@@ -219,17 +227,34 @@ final class AIAssistantService {
             temperature: config.temperature,
             customSystemPrompt: config.customSystemPrompt
         )
-        if !config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let cleanKey = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanKey.isEmpty {
             OmniKeychainStore.save(secret: config.apiKey, forAccount: Self.savedProfileKeychainAccount(for: entry.id))
         }
         savedProfiles.insert(entry, at: 0)
+        activeSavedProfileID = entry.id
         persistSavedProfiles()
     }
 
     func activateSavedProfile(_ profile: SavedAIProfile) {
-        commitAPIKeyNow()
-        let key = OmniKeychainStore.load(forAccount: Self.savedProfileKeychainAccount(for: profile.id))
-            ?? (profile.provider.requiresAPIKey ? (OmniKeychainStore.load(forAccount: Self.keychainAccount(for: profile.provider)) ?? "") : "")
+        cancelCurrentRun()
+        cancelInlinePaletteQuery()
+        keychainDebounceTask?.cancel()
+        keychainDebounceTask = nil
+        if activeSavedProfileID == nil && config.provider.requiresAPIKey {
+            OmniKeychainStore.save(secret: config.apiKey, forAccount: Self.keychainAccount(for: config.provider))
+        }
+
+        // Strict per-profile isolation: NEVER fall back to shared per-provider Keychain slot,
+        // preventing key leakage when switching to a keyless .custom endpoint.
+        let key = OmniKeychainStore.load(forAccount: Self.savedProfileKeychainAccount(for: profile.id)) ?? ""
+
+        if !profile.provider.requiresAPIKey {
+            localServerVerified.remove(profile.provider)
+            localServerLastError.removeValue(forKey: profile.provider)
+        }
+
+        isSwitchingProfile = true
         config = AIAssistantConfig(
             provider: profile.provider,
             baseURL: profile.baseURL,
@@ -238,6 +263,8 @@ final class AIAssistantService {
             temperature: profile.temperature,
             customSystemPrompt: profile.customSystemPrompt
         )
+        isSwitchingProfile = false
+        activeSavedProfileID = profile.id
         errorMessage = nil
         connectionTestStatus = nil
         if !config.effectivelyRequiresAPIKey && !Self.shouldSkipNetworkStartupProbe {
@@ -255,6 +282,9 @@ final class AIAssistantService {
     func deleteSavedProfile(id: UUID) {
         OmniKeychainStore.delete(forAccount: Self.savedProfileKeychainAccount(for: id))
         savedProfiles.removeAll { $0.id == id }
+        if activeSavedProfileID == id {
+            activeSavedProfileID = nil
+        }
         persistSavedProfiles()
     }
 
