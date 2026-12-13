@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed & Polished
 - Upgraded `OmniTheme`, `OmniSegmentedControl` (`matchedGeometryEffect` gliding capsule), `ToastHUDController` (`.ultraThinMaterial` + top specular edge), Menu Bar numeric rolling (`.contentTransition(.numericText())`), hover auto-expand `<` collapsed icons (`CollapseHoverTrackerView`), and `OmniHaptics` Trackpad tactile feedback.
-- Expanded 6-locale `.lproj` catalogs to **3,005** verified keys across `zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es` (`check_i18n.py --strict`, 0 unwrapped UI strings) and expanded the unit test suite to **177** passing tests (`V240Batch1Tests`, `V240Batch2Tests`).
+- Expanded 6-locale `.lproj` catalogs to **3,008** verified keys across `zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es` (`check_i18n.py --strict`, 0 unwrapped UI strings) and expanded the unit test suite to **179** passing tests (`V240Batch1Tests`, `V240Batch2Tests`), hardening LaunchAgent symlink/label/process safety, Docker image tag/digest deletion & Shell escaping, Homebrew stderr separation & tap-qualified outdated matching, single-pass Glossary token protection, `IOReportPowerReader` ANE/multi-die channel matching, physical-notch `OmniNotch` geometry & multi-monitor anchoring, Quick Access hover/temp-drag lifecycle, and In-Place Translation clipboard suppression.
 
 ## [2.3.0] - 2026-12-10
 

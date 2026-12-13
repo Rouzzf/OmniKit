@@ -24,7 +24,7 @@ public enum CleanerSafetyLevel: String, Codable, Sendable, Equatable {
     public static func infer(from safetyTag: String) -> CleanerSafetyLevel {
         switch safetyTag {
         case "不可恢复": return .irreversible
-        case "需重编译", "需重下": return .caution
+        case "需重编译", "需重下", "可重建": return .caution
         default: return .safe
         }
     }
@@ -284,7 +284,10 @@ public enum SystemCleanerEngine {
     }
 
     private static func rootLabel(for rootURL: URL, categoryID: String) -> String? {
-        guard categoryID == "browser_caches" || categoryID == "dev_pkg_caches" || categoryID == "xcode_derived" else {
+        guard categoryID == "browser_caches"
+            || categoryID == "dev_pkg_caches"
+            || categoryID == "xcode_derived"
+            || categoryID == "xcode_device_support" else {
             return nil
         }
         let path = rootURL.path

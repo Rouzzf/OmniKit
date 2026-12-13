@@ -34,6 +34,7 @@ private final class TranslationMonitorBag {
 final class TranslationService {
     @ObservationIgnored private let synthesizer = AVSpeechSynthesizer()
     @ObservationIgnored private let monitorBag = TranslationMonitorBag()
+    @ObservationIgnored private var isPerformingInPlaceTranslation = false
     private let historyURL: URL
     private let vocabularyStore: TranslationVocabularyStore
     private let glossaryStore: TranslationGlossaryStore
@@ -356,8 +357,10 @@ final class TranslationService {
             target: target,
             customAPI: nil
         )
-        if !protected.replacements.isEmpty && !raw.translatedText.isEmpty {
-            let restored = glossaryStore.restoreTerms(in: raw.translatedText, replacements: protected.replacements)
+        if !protected.replacements.isEmpty {
+            let restored = raw.translatedText.isEmpty
+                ? raw.translatedText
+                : glossaryStore.restoreTerms(in: raw.translatedText, replacements: protected.replacements)
             raw = TranslationResult(
                 id: raw.id,
                 sourceText: text.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -932,6 +935,7 @@ final class TranslationService {
     /// Reads selected text (or selects all in the active text input via ⌘A + ⌘C when no selection exists),
     /// translates via active engine + Glossary, and pastes back in-place via ⌘V.
     func performInPlaceInputTranslation(targetApp: NSRunningApplication?, clipboardMonitor: ClipboardMonitorService?) {
+        guard !isPerformingInPlaceTranslation else { return }
         guard AXIsProcessTrusted() else {
             ToastHUDController.shared.show(
                 message: OmniL10n.loc("输入框内就地翻译需要「辅助功能」权限，请在设置中开启"),
@@ -941,15 +945,17 @@ final class TranslationService {
             return
         }
 
+        isPerformingInPlaceTranslation = true
         Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { self.isPerformingInPlaceTranslation = false }
+
             var grabbed = await self.captureSelectedText(targetApp: targetApp, clipboardMonitor: clipboardMonitor)
             if grabbed == nil || grabbed?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
                 if let targetApp, targetApp.bundleIdentifier != Bundle.main.bundleIdentifier, !targetApp.isTerminated {
                     targetApp.activate(options: [])
                     try? await Task.sleep(for: .milliseconds(45))
                 }
-                clipboardMonitor?.ignoreNextCaptureCycle()
                 self.synthesizeCommandShortcut(keyCode: CGKeyCode(kVK_ANSI_A))
                 try? await Task.sleep(for: .milliseconds(35))
                 grabbed = await self.captureSelectedText(targetApp: targetApp, clipboardMonitor: clipboardMonitor)
@@ -965,7 +971,11 @@ final class TranslationService {
                 return
             }
 
-            let targetLang: TranslationLanguage = TranslationEngine.containsCJK(sourceText) ? .en : self.targetLanguage
+            let targetLang = TranslationEngine.resolveTargetLanguage(
+                source: .auto,
+                preferredTarget: self.targetLanguage,
+                text: sourceText
+            )
             let res = await self.translate(sourceText, source: .auto, target: targetLang, recordHistory: true)
             let translated = res.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard res.errorMessage == nil, !translated.isEmpty else {
@@ -974,6 +984,16 @@ final class TranslationService {
                     symbol: "exclamationmark.triangle.fill",
                     accent: .red
                 )
+                return
+            }
+
+            // If user switched to a different external app while translation was running, avoid yanking focus back.
+            let frontmostApp = NSWorkspace.shared.frontmostApplication
+            let omniBundleID = Bundle.main.bundleIdentifier
+            let frontIsOmniKit = (frontmostApp?.bundleIdentifier == omniBundleID)
+            let frontMatchesTarget = (targetApp != nil && frontmostApp?.processIdentifier == targetApp?.processIdentifier)
+            if let targetApp, !targetApp.isTerminated, !frontMatchesTarget && !frontIsOmniKit {
+                clipboardMonitor?.copyPlainText(translated, toastMessage: OmniL10n.loc("已切换到其他应用，译文已复制到剪贴板"))
                 return
             }
 
@@ -986,14 +1006,22 @@ final class TranslationService {
                 return map
             }
 
-            clipboardMonitor?.ignoreNextCaptureCycle()
+            clipboardMonitor?.isSuppressed = true
+            defer {
+                clipboardMonitor?.syncChangeCount()
+                clipboardMonitor?.isSuppressed = false
+            }
+
             pb.clearContents()
             pb.setString(translated, forType: .string)
 
-            if let targetApp, targetApp.bundleIdentifier != Bundle.main.bundleIdentifier, !targetApp.isTerminated {
+            var needsLongerDelay = false
+            if let targetApp, targetApp.bundleIdentifier != omniBundleID, !targetApp.isTerminated, !frontMatchesTarget {
                 targetApp.activate(options: [])
-                try? await Task.sleep(for: .milliseconds(35))
+                needsLongerDelay = true
             }
+            try? await Task.sleep(for: .milliseconds(needsLongerDelay ? 120 : 40))
+
             self.synthesizeCommandShortcut(keyCode: CGKeyCode(kVK_ANSI_V))
             OmniHaptics.alignment()
             ToastHUDController.shared.show(
@@ -1003,7 +1031,6 @@ final class TranslationService {
             )
 
             try? await Task.sleep(for: .milliseconds(420))
-            clipboardMonitor?.ignoreNextCaptureCycle()
             pb.clearContents()
             let restored = backupItems.compactMap { dict -> NSPasteboardItem? in
                 guard !dict.isEmpty else { return nil }

@@ -9,6 +9,33 @@ private final class OmniNotchState {
     var isExpanded = false
     var isDropTargeted = false
     var isPhysicalNotch = false
+    var notchWidth: CGFloat = 0
+    var topSafeHeight: CGFloat = 0
+}
+
+private final class OmniNotchMonitorBag {
+    var globalMoveMonitor: Any?
+    var localMoveMonitor: Any?
+    var globalClickMonitor: Any?
+    var localKeyMonitor: Any?
+    var globalKeyMonitor: Any?
+    var screenChangeObserver: Any?
+
+    func removeAll() {
+        if let m = globalMoveMonitor { NSEvent.removeMonitor(m); globalMoveMonitor = nil }
+        if let m = localMoveMonitor { NSEvent.removeMonitor(m); localMoveMonitor = nil }
+        if let m = globalClickMonitor { NSEvent.removeMonitor(m); globalClickMonitor = nil }
+        if let m = localKeyMonitor { NSEvent.removeMonitor(m); localKeyMonitor = nil }
+        if let m = globalKeyMonitor { NSEvent.removeMonitor(m); globalKeyMonitor = nil }
+        if let obs = screenChangeObserver {
+            NotificationCenter.default.removeObserver(obs)
+            screenChangeObserver = nil
+        }
+    }
+
+    deinit {
+        removeAll()
+    }
 }
 
 /// Adaptive Apple-grade Notch / Dynamic Pill Live Hub (`NSScreen.safeAreaInsets.top > 0` notch ear vs floating pill on external displays).
@@ -18,14 +45,13 @@ final class OmniNotchController: NSObject {
     private let appState: AppState
     private let state = OmniNotchState()
     private var panel: NSPanel?
-    private var globalMoveMonitor: Any?
-    private var localMoveMonitor: Any?
-    private var globalClickMonitor: Any?
+    @ObservationIgnored private let monitorBag = OmniNotchMonitorBag()
     private var hoverDwellTask: Task<Void, Never>?
     private var autoCollapseTask: Task<Void, Never>?
     private var isPausedForSleep = false
 
-    private let compactWidth: CGFloat = 236
+    private let compactPillWidth: CGFloat = 236
+    private let compactEarWidth: CGFloat = 68
     private let compactHeight: CGFloat = 34
     private let expandedWidth: CGFloat = 468
     private let expandedHeight: CGFloat = 248
@@ -63,42 +89,58 @@ final class OmniNotchController: NSObject {
         hoverDwellTask = nil
         autoCollapseTask?.cancel()
         autoCollapseTask = nil
-        if let m = globalMoveMonitor {
-            NSEvent.removeMonitor(m)
-            globalMoveMonitor = nil
-        }
-        if let m = localMoveMonitor {
-            NSEvent.removeMonitor(m)
-            localMoveMonitor = nil
-        }
-        if let m = globalClickMonitor {
-            NSEvent.removeMonitor(m)
-            globalClickMonitor = nil
-        }
+        monitorBag.removeAll()
         panel?.orderOut(nil)
         panel = nil
         state.isExpanded = false
         state.isDropTargeted = false
     }
 
-    private func targetScreen() -> NSScreen? {
-        NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main ?? NSScreen.screens.first
+    private func notchMetrics(for screen: NSScreen) -> (hasNotch: Bool, notchWidth: CGFloat, topSafeHeight: CGFloat) {
+        let topSafe = screen.safeAreaInsets.top
+        let hasNotch = topSafe > 0
+        guard hasNotch else { return (false, 0, 0) }
+        let leftW = screen.auxiliaryTopLeftArea?.width ?? 0
+        let rightW = screen.auxiliaryTopRightArea?.width ?? 0
+        let raw = (leftW > 0 && rightW > 0) ? max(160, screen.frame.width - leftW - rightW) : 200
+        return (true, min(260, ceil(raw)), topSafe)
+    }
+
+    private func anchoredScreen() -> NSScreen? {
+        if let panelScreen = panel?.screen {
+            return panelScreen
+        }
+        return NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main ?? NSScreen.screens.first
     }
 
     private func targetFrame(expanded: Bool, on screen: NSScreen) -> NSRect {
-        let hasNotch = screen.safeAreaInsets.top > 0
-        state.isPhysicalNotch = hasNotch
-        let w = expanded ? expandedWidth : compactWidth
-        let h = expanded ? expandedHeight : compactHeight
-        let topInset: CGFloat = hasNotch ? 0 : 8
+        let metrics = notchMetrics(for: screen)
+        let w: CGFloat
+        let h: CGFloat
+        if metrics.hasNotch {
+            w = expanded ? max(expandedWidth, metrics.notchWidth + 280) : (metrics.notchWidth + compactEarWidth * 2)
+            h = expanded ? (expandedHeight + metrics.topSafeHeight) : max(compactHeight, metrics.topSafeHeight)
+        } else {
+            w = expanded ? expandedWidth : compactPillWidth
+            h = expanded ? expandedHeight : compactHeight
+        }
+        let topInset: CGFloat = metrics.hasNotch ? 0 : 8
         let x = round(screen.frame.midX - w * 0.5)
         let y = round(screen.frame.maxY - h - topInset)
         return NSRect(x: x, y: y, width: w, height: h)
     }
 
+    private func applyScreenMetrics(for screen: NSScreen) {
+        let metrics = notchMetrics(for: screen)
+        state.isPhysicalNotch = metrics.hasNotch
+        state.notchWidth = metrics.notchWidth
+        state.topSafeHeight = metrics.topSafeHeight
+    }
+
     private func ensurePanelAndMonitors() {
-        guard let screen = targetScreen() else { return }
+        guard let screen = anchoredScreen() else { return }
         if panel == nil {
+            applyScreenMetrics(for: screen)
             let initFrame = targetFrame(expanded: false, on: screen)
             let p = NSPanel(
                 contentRect: initFrame,
@@ -137,21 +179,27 @@ final class OmniNotchController: NSObject {
             panel = p
         }
 
-        if globalMoveMonitor == nil {
-            globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.handlePointerMovement()
+        if monitorBag.globalMoveMonitor == nil {
+            monitorBag.globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated {
+                        self?.handlePointerMovement()
+                    }
+                } else {
+                    DispatchQueue.main.async {
+                        self?.handlePointerMovement()
+                    }
                 }
             }
         }
-        if localMoveMonitor == nil {
-            localMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] ev in
+        if monitorBag.localMoveMonitor == nil {
+            monitorBag.localMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] ev in
                 self?.handlePointerMovement()
                 return ev
             }
         }
-        if globalClickMonitor == nil {
-            globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+        if monitorBag.globalClickMonitor == nil {
+            monitorBag.globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, self.state.isExpanded, let panel = self.panel else { return }
                     if !panel.frame.contains(NSEvent.mouseLocation) {
@@ -160,22 +208,53 @@ final class OmniNotchController: NSObject {
                 }
             }
         }
+        if monitorBag.localKeyMonitor == nil {
+            monitorBag.localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
+                guard let self, self.state.isExpanded, ev.keyCode == 53 else { return ev }
+                self.setExpanded(false)
+                return nil
+            }
+        }
+        if monitorBag.globalKeyMonitor == nil {
+            monitorBag.globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] ev in
+                guard ev.keyCode == 53 else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, self.state.isExpanded else { return }
+                    self.setExpanded(false)
+                }
+            }
+        }
+        if monitorBag.screenChangeObserver == nil {
+            monitorBag.screenChangeObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.reposition(animated: false)
+                }
+            }
+        }
     }
 
     private func handlePointerMovement() {
-        guard appState.enableOmniNotch, !isPausedForSleep, let screen = targetScreen() else { return }
+        guard appState.enableOmniNotch, !isPausedForSleep, let screen = anchoredScreen() else { return }
         let loc = NSEvent.mouseLocation
         let compactZone = targetFrame(expanded: false, on: screen).insetBy(dx: -18, dy: -8)
 
         if let panel, state.isExpanded {
             let expandedZone = panel.frame.insetBy(dx: -24, dy: -20)
-            if expandedZone.contains(loc) {
+            if expandedZone.contains(loc) || state.isDropTargeted || NSEvent.pressedMouseButtons != 0 {
                 autoCollapseTask?.cancel()
                 autoCollapseTask = nil
             } else if autoCollapseTask == nil {
                 autoCollapseTask = Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .milliseconds(420))
                     guard !Task.isCancelled, let self else { return }
+                    if NSEvent.pressedMouseButtons != 0 || self.state.isDropTargeted {
+                        self.autoCollapseTask = nil
+                        return
+                    }
                     if let p = self.panel, !p.frame.insetBy(dx: -20, dy: -16).contains(NSEvent.mouseLocation) {
                         self.setExpanded(false)
                     }
@@ -188,7 +267,7 @@ final class OmniNotchController: NSObject {
             if hoverDwellTask == nil {
                 hoverDwellTask = Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .milliseconds(160))
-                    guard !Task.isCancelled, let self, let scr = self.targetScreen() else { return }
+                    guard !Task.isCancelled, let self, let scr = self.anchoredScreen() else { return }
                     if self.targetFrame(expanded: false, on: scr).insetBy(dx: -22, dy: -12).contains(NSEvent.mouseLocation) {
                         self.setExpanded(true)
                     }
@@ -215,7 +294,8 @@ final class OmniNotchController: NSObject {
     }
 
     private func reposition(animated: Bool) {
-        guard let panel, let screen = targetScreen() else { return }
+        guard let panel, let screen = anchoredScreen() else { return }
+        applyScreenMetrics(for: screen)
         let frame = targetFrame(expanded: state.isExpanded, on: screen)
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
@@ -298,7 +378,12 @@ private struct OmniNotchHubView: View {
                     .foregroundStyle(appState.keepAwake.isActive ? Color.orange : Color.accentColor)
             }
 
-            Spacer(minLength: 4)
+            if notchState.isPhysicalNotch && notchState.notchWidth > 0 {
+                Spacer(minLength: 4)
+                    .frame(width: notchState.notchWidth)
+            } else {
+                Spacer(minLength: 4)
+            }
 
             if !appState.dropShelfURLs.isEmpty {
                 Label("\(appState.dropShelfURLs.count)", systemImage: "tray.full.fill")
@@ -480,7 +565,8 @@ private struct OmniNotchHubView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.top, notchState.isPhysicalNotch ? max(12, notchState.topSafeHeight + 8) : 12)
+        .padding(.bottom, 12)
     }
 
     private func metricChip(label: String, value: String) -> some View {

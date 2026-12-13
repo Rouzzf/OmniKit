@@ -166,9 +166,6 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
         badgeAutoHideTask?.cancel()
 
         let showAI = appState.isAIReady
-        let badgeWidth: CGFloat = showAI ? 116 : 64
-        let badgeHeight: CGFloat = 28
-
         let pill = SelectionActionPillView(
             showAI: showAI,
             onTranslate: { [weak self] in
@@ -198,6 +195,11 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
             }
         )
 
+        let hosting = NSHostingController(rootView: pill)
+        let badgeHeight: CGFloat = 28
+        let measuredWidth = ceil(hosting.view.fittingSize.width)
+        let badgeWidth: CGFloat = max(showAI ? 136 : 84, measuredWidth)
+
         if badgeWindow == nil {
             let win = NSPanel(
                 contentRect: NSRect(x: 0, y: 0, width: badgeWidth, height: badgeHeight),
@@ -214,7 +216,7 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
             badgeWindow = win
         }
         badgeWindow?.appearance = appState.appearanceMode.nsAppearance
-        badgeWindow?.contentViewController = NSHostingController(rootView: pill)
+        badgeWindow?.contentViewController = hosting
 
         positionWindow(badgeWindow, near: point, width: badgeWidth, height: badgeHeight)
         badgeWindow?.orderFrontRegardless()
@@ -597,6 +599,7 @@ private struct SelectionActionPillView: View {
         .padding(.horizontal, 5)
         .padding(.vertical, 3)
         .frame(height: 28)
+        .fixedSize()
         .background(Capsule().fill(.ultraThinMaterial))
         .overlay(Capsule().strokeBorder(OmniPalette.topSpecularBorder(colorScheme), lineWidth: 0.75))
     }

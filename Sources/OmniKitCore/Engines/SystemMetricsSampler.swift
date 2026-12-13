@@ -88,7 +88,10 @@ public final class SystemMetricsSampler {
     private func cachedSoCPowerWatts(now: Date) -> (cpu: Double?, gpu: Double?, ane: Double?) {
         socPowerSampleCounter += 1
         if socPowerSampleCounter == 1 || socPowerSampleCounter % 2 == 0 {
-            socPowerCache = ioReportReader.sample(now: now)
+            let reading = ioReportReader.sample(now: now)
+            if reading.cpu != nil || reading.gpu != nil || reading.ane != nil {
+                socPowerCache = reading
+            }
         }
         return socPowerCache
     }
@@ -919,9 +922,12 @@ public final class SystemMetricsSampler {
         guard let telemetry = IORegistryEntryCreateCFProperty(service, "PowerTelemetryData" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any] else {
             return nil
         }
-        if let mw = (telemetry["SystemPowerIn"] as? NSNumber)?.doubleValue ?? (telemetry["SystemLoad"] as? NSNumber)?.doubleValue,
-           mw > 0 {
-            let w = mw / 1000.0
+        if let sysInMw = (telemetry["SystemPowerIn"] as? NSNumber)?.doubleValue, sysInMw > 0 {
+            let w = sysInMw / 1000.0
+            return (w.isFinite && w < 400) ? w : nil
+        }
+        if let loadMw = (telemetry["SystemLoad"] as? NSNumber)?.doubleValue, loadMw > 0 {
+            let w = loadMw / 1000.0
             return (w.isFinite && w < 400) ? w : nil
         }
         return nil
@@ -1052,20 +1058,33 @@ final class IOReportPowerReader {
             guard let ptr = dlsym(handle, name) else { return nil }
             return unsafeBitCast(ptr, to: T.self)
         }
-        self.createSamples = sym("IOReportCreateSamples", as: CreateSamplesFn.self)
-        self.deltaFn = sym("IOReportCreateSamplesDelta", as: DeltaFn.self)
-        self.getName = sym("IOReportChannelGetChannelName", as: GetNameFn.self)
-        self.getUnit = sym("IOReportChannelGetUnitLabel", as: GetUnitFn.self)
-        self.getInt = sym("IOReportSimpleGetIntegerValue", as: GetIntFn.self)
+        let cSamples = sym("IOReportCreateSamples", as: CreateSamplesFn.self)
+        let dFn = sym("IOReportCreateSamplesDelta", as: DeltaFn.self)
+        let gName = sym("IOReportChannelGetChannelName", as: GetNameFn.self)
+        let gUnit = sym("IOReportChannelGetUnitLabel", as: GetUnitFn.self)
+        let gInt = sym("IOReportSimpleGetIntegerValue", as: GetIntFn.self)
+
+        self.createSamples = cSamples
+        self.deltaFn = dFn
+        self.getName = gName
+        self.getUnit = gUnit
+        self.getInt = gInt
+
+        guard cSamples != nil, dFn != nil, gName != nil, gUnit != nil, gInt != nil else {
+            return
+        }
 
         if let copyGroup = sym("IOReportCopyChannelsInGroup", as: CopyGroupFn.self),
            let createSub = sym("IOReportCreateSubscription", as: CreateSubFn.self),
            let channels = copyGroup("Energy Model" as CFString, nil, 0, 0, 0)?.takeRetainedValue() {
             var subbedUnmanaged: Unmanaged<CFMutableDictionary>?
-            if let sub = createSub(nil, channels, &subbedUnmanaged, 0, nil),
-               let dict = subbedUnmanaged?.takeRetainedValue() {
+            let sub = createSub(nil, channels, &subbedUnmanaged, 0, nil)
+            let dict = subbedUnmanaged?.takeRetainedValue()
+            if let sub, let dict {
                 self.subscription = sub
                 self.subbedChannels = dict
+            } else if let sub {
+                Unmanaged<CFTypeRef>.fromOpaque(sub).release()
             }
         }
     }
@@ -1086,17 +1105,20 @@ final class IOReportPowerReader {
               let getInt else {
             return (nil, nil, nil)
         }
+        if let prevDate = lastSampleDate, now.timeIntervalSince(prevDate) < 0.4 {
+            return (nil, nil, nil)
+        }
         guard let current = createSamples(subscription, subbedChannels, nil)?.takeRetainedValue() else {
             return (nil, nil, nil)
         }
-        defer {
+        guard let prev = lastSample, let prevDate = lastSampleDate else {
             lastSample = current
             lastSampleDate = now
-        }
-        guard let prev = lastSample, let prevDate = lastSampleDate else {
             return (nil, nil, nil)
         }
         let dt = now.timeIntervalSince(prevDate)
+        lastSample = current
+        lastSampleDate = now
         guard dt >= 0.4 else {
             return (nil, nil, nil)
         }
@@ -1111,23 +1133,28 @@ final class IOReportPowerReader {
 
         for ch in channels {
             guard let name = getName(ch)?.takeUnretainedValue() as String? else { continue }
-            let rawVal = Double(getInt(ch, 0))
-            guard rawVal >= 0, rawVal.isFinite else { continue }
+            let isCPU = (name == "CPU Energy" || name.hasSuffix("CPU Energy"))
+            let isGPU = (name == "GPU Energy" || name.hasSuffix("GPU Energy"))
+            let isANE = (name.hasPrefix("ANE") && !name.contains("SRAM"))
+            guard isCPU || isGPU || isANE else { continue }
+
             let unit = (getUnit(ch)?.takeUnretainedValue() as String? ?? "mJ").trimmingCharacters(in: .whitespacesAndNewlines)
             let scale: Double
             switch unit {
             case "nJ": scale = 1e-9
-            case "uJ", "µJ": scale = 1e-6
+            case "uJ", "\u{00B5}J", "\u{03BC}J": scale = 1e-6
             case "mJ": scale = 1e-3
             case "J": scale = 1.0
             default: continue
             }
+            let rawVal = Double(getInt(ch, 0))
+            guard rawVal >= 0, rawVal.isFinite else { continue }
             let joules = rawVal * scale
-            if name == "CPU Energy" {
+            if isCPU {
                 cpuJoules = (cpuJoules ?? 0) + joules
-            } else if name == "GPU Energy" {
+            } else if isGPU {
                 gpuJoules = (gpuJoules ?? 0) + joules
-            } else if name.hasPrefix("ANE") && name.contains("Energy") {
+            } else if isANE {
                 aneJoules = (aneJoules ?? 0) + joules
             }
         }

@@ -747,7 +747,7 @@ struct SettingsView: View {
                     Text(OmniL10n.loc("OmniNotch 灵动岛交互中枢"))
                         .font(.system(size: 13.5, weight: .semibold))
                     Toggle(OmniL10n.loc("启用顶部自适应灵动岛 / 药丸状态栏（悬停展开 & 拖入中转文件）"), isOn: $appState.enableOmniNotch)
-                    Text(OmniL10n.loc("有刘海的 MacBook 贴合刘海展开，外接显示器自动切换为顶部居中灵动药丸；关闭时零后台监听与零内存占用。",))
+                    Text(OmniL10n.loc("有刘海的 MacBook 贴合刘海展开，外接显示器自动切换为顶部居中灵动药丸；关闭时零后台监听与零内存占用。"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }

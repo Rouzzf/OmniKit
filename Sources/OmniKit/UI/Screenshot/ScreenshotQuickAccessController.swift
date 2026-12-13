@@ -11,20 +11,22 @@ final class ScreenshotQuickAccessController: NSObject {
     private var tempDragURL: URL?
     private var dismissTask: Task<Void, Never>?
     private var localKeyMonitor: Any?
+    private var globalKeyMonitor: Any?
     private var isHovering = false
     private var generation: UInt64 = 0
 
     deinit {
-        if let tempDragURL {
-            try? FileManager.default.removeItem(at: tempDragURL)
-        }
         if let localKeyMonitor {
             NSEvent.removeMonitor(localKeyMonitor)
+        }
+        if let globalKeyMonitor {
+            NSEvent.removeMonitor(globalKeyMonitor)
         }
     }
 
     func show(
         cgImage: CGImage,
+        pngData: Data? = nil,
         appearance: NSAppearance?,
         onBeautify: @escaping (CGImage) -> Void,
         onPin: @escaping (CGImage) -> Void,
@@ -32,13 +34,15 @@ final class ScreenshotQuickAccessController: NSObject {
         onCopy: @escaping (CGImage) -> Void
     ) {
         dismissTask?.cancel()
-        cleanupTempFile()
+        isHovering = false
+        pruneStaleTempFiles()
         generation &+= 1
         let gen = generation
         currentImage = cgImage
 
-        let dragFileURL = writeTempPNG(cgImage)
+        let dragFileURL = makeTempFileURL()
         tempDragURL = dragFileURL
+        writeTempPNGAsync(cgImage: cgImage, preEncodedPNG: pngData, to: dragFileURL)
 
         let cardW: CGFloat = 248
         let cardH: CGFloat = 176
@@ -118,22 +122,33 @@ final class ScreenshotQuickAccessController: NSObject {
     func dismiss() {
         dismissTask?.cancel()
         dismissTask = nil
+        isHovering = false
         generation &+= 1
         if let localKeyMonitor {
             NSEvent.removeMonitor(localKeyMonitor)
             self.localKeyMonitor = nil
         }
+        if let globalKeyMonitor {
+            NSEvent.removeMonitor(globalKeyMonitor)
+            self.globalKeyMonitor = nil
+        }
         panel?.orderOut(nil)
         currentImage = nil
-        cleanupTempFile()
     }
 
     private func scheduleDismiss(generation gen: UInt64) {
         dismissTask?.cancel()
         dismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(6.5))
-            guard !Task.isCancelled, let self, self.generation == gen, !self.isHovering else { return }
-            self.dismiss()
+            while !Task.isCancelled {
+                guard let self, self.generation == gen, !self.isHovering else { return }
+                if NSEvent.pressedMouseButtons != 0 {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    continue
+                }
+                self.dismiss()
+                return
+            }
         }
     }
 
@@ -142,26 +157,61 @@ final class ScreenshotQuickAccessController: NSObject {
             NSEvent.removeMonitor(localKeyMonitor)
             self.localKeyMonitor = nil
         }
+        if let globalKeyMonitor {
+            NSEvent.removeMonitor(globalKeyMonitor)
+            self.globalKeyMonitor = nil
+        }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let p = self.panel, p.isVisible, event.keyCode == 53 else { return event }
             self.dismiss()
             return nil
         }
+        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53 else { return }
+            Task { @MainActor [weak self] in
+                guard let self, let p = self.panel, p.isVisible else { return }
+                self.dismiss()
+            }
+        }
     }
 
-    private func writeTempPNG(_ cgImage: CGImage) -> URL? {
-        let rep = NSBitmapImageRep(cgImage: cgImage)
-        guard let png = rep.representation(using: .png, properties: [:]) else { return nil }
-        let url = FileManager.default.temporaryDirectory
+    private func makeTempFileURL() -> URL {
+        FileManager.default.temporaryDirectory
             .appendingPathComponent("OmniKit_Quick_\(UUID().uuidString.prefix(8)).png")
-        try? png.write(to: url, options: .atomic)
-        return url
     }
 
-    private func cleanupTempFile() {
-        if let tempDragURL {
-            try? FileManager.default.removeItem(at: tempDragURL)
-            self.tempDragURL = nil
+    private func writeTempPNGAsync(cgImage: CGImage, preEncodedPNG: Data?, to url: URL) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let pngData: Data?
+            if let preEncodedPNG {
+                pngData = preEncodedPNG
+            } else {
+                let rep = NSBitmapImageRep(cgImage: cgImage)
+                pngData = rep.representation(using: .png, properties: [:])
+            }
+            if let pngData {
+                try? pngData.write(to: url, options: .atomic)
+            }
+        }
+    }
+
+    private func pruneStaleTempFiles() {
+        let dir = FileManager.default.temporaryDirectory
+        DispatchQueue.global(qos: .utility).async {
+            let fm = FileManager.default
+            guard let urls = try? fm.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: [.creationDateKey, .contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            ) else { return }
+            let cutoff = Date().addingTimeInterval(-600)
+            for url in urls where url.lastPathComponent.hasPrefix("OmniKit_Quick_") && url.pathExtension.lowercased() == "png" {
+                let vals = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+                let stamp = vals?.contentModificationDate ?? vals?.creationDate ?? .distantPast
+                if stamp < cutoff {
+                    try? fm.removeItem(at: url)
+                }
+            }
         }
     }
 }

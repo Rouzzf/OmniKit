@@ -48,7 +48,7 @@ struct LocalServicesView: View {
     @State private var isLoading = false
     @State private var providerFilter = 0 // 0: 全部, 1: Homebrew, 2: Docker
     @State private var query = ""
-    @State private var busyID: String?
+    @State private var busyServiceIDs: Set<String> = []
     @State private var logTargetService: LocalManagedService?
     @State private var serviceLogs = ""
     @State private var isLoadingLogs = false
@@ -313,7 +313,7 @@ struct LocalServicesView: View {
                     openLogs(for: svc)
                 }
 
-                let isBusy = busyID == svc.id
+                let isBusy = busyServiceIDs.contains(svc.id)
                 if svc.isRunning {
                     OmniActionButton(title: isBusy ? "…" : OmniL10n.loc("重启"), role: .secondary, height: 26) {
                         perform(svc, action: "restart")
@@ -346,6 +346,7 @@ struct LocalServicesView: View {
                 OmniSearchField(placeholder: OmniL10n.loc("搜索 Formula / Cask 名称或说明…"), text: $brewQuery)
                     .frame(maxWidth: 240)
                 Spacer()
+                let brewActionLocked = !hasBrew || isLoadingBrew || isRunningBrewMaintenance || busyBrewID != nil
                 let outdatedCount = brewPackages.filter(\.isOutdated).count
                 if outdatedCount > 0 {
                     OmniActionButton(
@@ -356,20 +357,20 @@ struct LocalServicesView: View {
                     ) {
                         runBrewMaintenance { await BrewManagerEngine.upgradeAllOutdated() }
                     }
-                    .disabled(isRunningBrewMaintenance)
+                    .disabled(brewActionLocked)
                 }
                 OmniActionButton(title: "Doctor", systemImage: "stethoscope", role: .secondary, height: 26) {
                     runBrewReport(title: "brew doctor") { await BrewManagerEngine.runDoctor() }
                 }
-                .disabled(isRunningBrewMaintenance)
+                .disabled(brewActionLocked)
                 OmniActionButton(title: "Cleanup", systemImage: "bubbles.and.sparkles", role: .secondary, height: 26) {
                     runBrewMaintenance { await BrewManagerEngine.runCleanup(dryRun: false) }
                 }
-                .disabled(isRunningBrewMaintenance)
+                .disabled(brewActionLocked)
                 OmniActionButton(title: OmniL10n.loc("导出 Brewfile"), systemImage: "square.and.arrow.up", role: .secondary, height: 26) {
                     exportBrewfilePanel()
                 }
-                .disabled(isRunningBrewMaintenance)
+                .disabled(brewActionLocked)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -422,22 +423,23 @@ struct LocalServicesView: View {
                                     Spacer()
 
                                     let isBusy = busyBrewID == pkg.id
+                                    let anyBrewBusy = isBusy || busyBrewID != nil || isRunningBrewMaintenance
                                     if pkg.isOutdated {
                                         OmniActionButton(title: isBusy ? "…" : OmniL10n.loc("更新"), systemImage: "arrow.up.circle", role: .primary, height: 24) {
                                             performBrewAction(pkg) { await BrewManagerEngine.upgrade(item: pkg) }
                                         }
-                                        .disabled(isBusy)
+                                        .disabled(anyBrewBusy)
                                     }
                                     if !pkg.isCask {
                                         OmniActionButton(title: pkg.isPinned ? OmniL10n.loc("解锁") : OmniL10n.loc("锁定"), systemImage: pkg.isPinned ? "pin.slash" : "pin", role: .secondary, height: 24) {
                                             performBrewAction(pkg) { await BrewManagerEngine.togglePin(item: pkg) }
                                         }
-                                        .disabled(isBusy)
+                                        .disabled(anyBrewBusy)
                                     }
                                     OmniActionButton(title: OmniL10n.loc("卸载"), role: .destructive, height: 24) {
                                         brewUninstallTarget = pkg
                                     }
-                                    .disabled(isBusy)
+                                    .disabled(anyBrewBusy)
                                 }
                             }
                         }
@@ -501,13 +503,13 @@ struct LocalServicesView: View {
                                                     OmniBadge(text: OmniL10n.loc("悬空镜像"), color: .orange)
                                                 }
                                             }
-                                            Text("\(img.id.components(separatedBy: ":").first ?? img.id) · \(img.createdSince)")
+                                            Text("\(img.imageID) · \(img.createdSince)")
                                                 .font(.system(size: 11, design: .monospaced))
                                                 .foregroundStyle(.secondary)
                                         }
                                         Spacer()
                                         OmniActionButton(title: OmniL10n.loc("删除"), role: .destructive, height: 24) {
-                                            dockerDeleteTarget = (true, img.id, "\(img.repository):\(img.tag)")
+                                            dockerDeleteTarget = (true, img.removalTarget, "\(img.repository):\(img.tag)")
                                         }
                                     }
                                 }
@@ -659,6 +661,7 @@ struct LocalServicesView: View {
     }
 
     private func performBrewAction(_ pkg: BrewPackageItem, op: @escaping () async -> (ok: Bool, output: String)) {
+        guard busyBrewID == nil, !isRunningBrewMaintenance else { return }
         busyBrewID = pkg.id
         Task {
             let res = await op()
@@ -677,6 +680,7 @@ struct LocalServicesView: View {
     }
 
     private func runBrewMaintenance(_ op: @escaping () async -> (ok: Bool, output: String)) {
+        guard busyBrewID == nil, !isRunningBrewMaintenance else { return }
         isRunningBrewMaintenance = true
         Task {
             let res = await op()
@@ -691,6 +695,7 @@ struct LocalServicesView: View {
     }
 
     private func runBrewReport(title: String, _ op: @escaping () async -> (ok: Bool, output: String)) {
+        guard busyBrewID == nil, !isRunningBrewMaintenance else { return }
         isRunningBrewMaintenance = true
         Task {
             let res = await op()
@@ -702,6 +707,7 @@ struct LocalServicesView: View {
     }
 
     private func exportBrewfilePanel() {
+        guard busyBrewID == nil, !isRunningBrewMaintenance else { return }
         isRunningBrewMaintenance = true
         Task {
             let res = await BrewManagerEngine.exportBrewfile()
@@ -714,8 +720,12 @@ struct LocalServicesView: View {
             panel.nameFieldStringValue = "Brewfile"
             panel.canCreateDirectories = true
             if panel.runModal() == .OK, let url = panel.url {
-                try? Data(res.content.utf8).write(to: url, options: .atomic)
-                ToastHUDController.shared.show(message: OmniL10n.locf("已导出 Brewfile 至 %@", url.lastPathComponent), symbol: "square.and.arrow.down", accent: .green)
+                do {
+                    try Data(res.content.utf8).write(to: url, options: .atomic)
+                    ToastHUDController.shared.show(message: OmniL10n.locf("已导出 Brewfile 至 %@", url.lastPathComponent), symbol: "square.and.arrow.down", accent: .green)
+                } catch {
+                    ToastHUDController.shared.show(message: String(error.localizedDescription.prefix(80)), symbol: "exclamationmark.triangle.fill", accent: .red)
+                }
             }
         }
     }
@@ -768,13 +778,14 @@ struct LocalServicesView: View {
     }
 
     private func perform(_ service: LocalManagedService, action: String) {
-        busyID = service.id
+        guard !busyServiceIDs.contains(service.id) else { return }
+        busyServiceIDs.insert(service.id)
         DispatchQueue.global(qos: .userInitiated).async {
             let res = LocalServicesEngine.controlService(service, action: action)
             let refreshed = LocalServicesEngine.refreshAllServices()
             let stats = refreshed.hasDocker ? LocalServicesEngine.fetchDockerStats() : [:]
             Task { @MainActor in
-                self.busyID = nil
+                self.busyServiceIDs.remove(service.id)
                 self.services = refreshed.services
                 self.dockerStats = stats
                 ToastHUDController.shared.show(

@@ -209,14 +209,27 @@ public enum LocalServicesEngine {
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:\(env["PATH"] ?? "")"
         proc.environment = env
 
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = pipe
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        proc.standardOutput = stdoutPipe
+        proc.standardError = stderrPipe
         do {
             try proc.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            var stderrData = Data()
+            let group = DispatchGroup()
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                group.leave()
+            }
+            let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+            group.wait()
             proc.waitUntilExit()
-            return (proc.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+            let stdoutText = String(data: stdoutData, encoding: .utf8) ?? ""
+            if proc.terminationStatus != 0 && stdoutText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return (proc.terminationStatus, String(data: stderrData, encoding: .utf8) ?? "")
+            }
+            return (proc.terminationStatus, stdoutText)
         } catch {
             return (-1, error.localizedDescription)
         }
@@ -238,14 +251,28 @@ public enum LocalServicesEngine {
 
     public struct DockerImageItem: Identifiable, Sendable, Equatable {
         public let id: String
+        public let imageID: String
         public let repository: String
         public let tag: String
         public let size: String
         public let createdSince: String
         public let isDangling: Bool
 
-        public init(id: String, repository: String, tag: String, size: String, createdSince: String, isDangling: Bool) {
+        public var removalTarget: String {
+            isDangling ? imageID : "\(repository):\(tag)"
+        }
+
+        public init(
+            id: String,
+            imageID: String = "",
+            repository: String,
+            tag: String,
+            size: String,
+            createdSince: String,
+            isDangling: Bool
+        ) {
             self.id = id
+            self.imageID = imageID.isEmpty ? id : imageID
             self.repository = repository
             self.tag = tag
             self.size = size
@@ -301,10 +328,11 @@ public enum LocalServicesEngine {
             let tag = cols[2].trimmingCharacters(in: .whitespacesAndNewlines)
             let size = cols[3].trimmingCharacters(in: .whitespacesAndNewlines)
             let created = cols[4].trimmingCharacters(in: .whitespacesAndNewlines)
-            let key = "\(id):\(repo):\(tag)"
+            let key = "\(id)|\(repo)|\(tag)"
             guard !id.isEmpty, seen.insert(key).inserted else { continue }
             items.append(DockerImageItem(
                 id: key,
+                imageID: id,
                 repository: repo,
                 tag: tag,
                 size: size,
@@ -351,20 +379,33 @@ public enum LocalServicesEngine {
         return parseDockerVolumesOutput(res.output)
     }
 
+    private static func isSafeDockerArg(_ value: String) -> Bool {
+        !value.isEmpty
+            && !value.hasPrefix("-")
+            && value.unicodeScalars.allSatisfy { !CharacterSet.whitespacesAndNewlines.contains($0) && $0.value != 0 }
+    }
+
     public static func removeDockerImage(imageRefOrID: String) -> (ok: Bool, message: String) {
+        let target = imageRefOrID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSafeDockerArg(target) else {
+            return (false, OmniL10n.loc("无效的 Docker 镜像标识"))
+        }
         guard let docker = discoverDockerExecutable() else {
             return (false, OmniL10n.loc("未找到 docker 可执行文件"))
         }
-        let target = imageRefOrID.components(separatedBy: ":").first ?? imageRefOrID
         let res = runCommand(executable: docker, arguments: ["rmi", target])
         return (res.exitCode == 0, res.output.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     public static func removeDockerVolume(name: String) -> (ok: Bool, message: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSafeDockerArg(trimmed) else {
+            return (false, OmniL10n.loc("无效的 Docker 卷名称"))
+        }
         guard let docker = discoverDockerExecutable() else {
             return (false, OmniL10n.loc("未找到 docker 可执行文件"))
         }
-        let res = runCommand(executable: docker, arguments: ["volume", "rm", name])
+        let res = runCommand(executable: docker, arguments: ["volume", "rm", trimmed])
         return (res.exitCode == 0, res.output.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
@@ -376,16 +417,23 @@ public enum LocalServicesEngine {
         return (res.exitCode == 0, res.output.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// Validates container ID/name against safe characters before constructing an interactive Terminal exec command.
+    /// Validates container ID/name against safe ASCII Docker characters before constructing an interactive Terminal exec command.
     public static func shellCommand(forContainerName name: String) -> String? {
         guard let docker = discoverDockerExecutable() else { return nil }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
+        guard let first = trimmed.unicodeScalars.first,
+              (first.value >= 48 && first.value <= 57)
+                || (first.value >= 65 && first.value <= 90)
+                || (first.value >= 97 && first.value <= 122),
               trimmed.unicodeScalars.allSatisfy({
-                  CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-" || $0 == "."
+                  ($0.value >= 48 && $0.value <= 57)
+                      || ($0.value >= 65 && $0.value <= 90)
+                      || ($0.value >= 97 && $0.value <= 122)
+                      || $0 == "_" || $0 == "-" || $0 == "."
               }) else {
             return nil
         }
-        return "\(docker) exec -it \(trimmed) /bin/sh -c 'command -v bash >/dev/null && exec bash || exec sh'"
+        let quotedDocker = "'\(docker.replacingOccurrences(of: "'", with: "'\\''"))'"
+        return "\(quotedDocker) exec -it \(trimmed) /bin/sh -c 'command -v bash >/dev/null && exec bash || exec sh'"
     }
 }

@@ -129,7 +129,12 @@ final class MenuBarController: NSObject {
             if delay > 0 {
                 autoRehideTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(delay), repeats: false) { [weak self] _ in
                     Task { @MainActor [weak self] in
-                        guard let self else { return }
+                        guard let self, self.appState.enableMenuBarCollapse, !self.isMenuBarCollapsed else { return }
+                        if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main,
+                           NSEvent.mouseLocation.y >= screen.visibleFrame.maxY - 6 {
+                            self.applyCollapseState()
+                            return
+                        }
                         self.isMenuBarCollapsed = true
                         UserDefaults.standard.set(true, forKey: self.collapsedDefaultsKey)
                         self.applyCollapseState()
@@ -639,7 +644,7 @@ struct MenuBarStatusLabelView: View {
                     sensorColumn(
                         label: "PWR",
                         value: String(format: "%.1fW", sysW),
-                        width: 38,
+                        width: 42,
                         valueColor: sysW >= 35 ? .orange : .primary
                     )
                 }

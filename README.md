@@ -26,7 +26,7 @@
 
 - **Apple Craft Polish, OmniNotch Hub & Screenshot Quick Access**: Added gliding `matchedGeometryEffect` controls, `.ultraThinMaterial` HUDs with specular borders, Trackpad `OmniHaptics`, hover-expand Menu Bar collapse (`<`), opt-in **OmniNotch** (physical Notch + Dynamic Pill live activities & drag-drop tray), and CleanShot-style bottom-right **Screenshot Quick Access** drag card.
 - **App-In-Place Translation, Action Pill & Personal Glossary**: Translate & replace text directly inside any input field (`⌃⌥E`), act right from the Apple-glass selection **Action Pill** (Translate / AI Explain / AI Polish / Plain Copy) with Terminal/editor exclusions, and enforce **Personal Glossary** terms across both AI and free engines.
-- **Apple Silicon Wattage, Full Brew GUI, Docker Resources & LaunchAgents**: Live system/PD-adapter/SoC CPU·GPU·ANE power telemetry + Menu Bar `PWR` + **80% Charge Alert**, full **Homebrew Manager** (`leaves`/Casks/Pin/Doctor/Cleanup/`Brewfile`), Docker Images/Volumes/Stats/Prune/Shell hub, Xcode DeviceSupport & **LaunchAgents Inspector**, **3,005** verified 6-locale keys, and **177** passing unit tests.
+- **Apple Silicon Wattage, Full Brew GUI, Docker Resources & LaunchAgents**: Live system/PD-adapter/SoC CPU·GPU·ANE power telemetry + Menu Bar `PWR` + **80% Charge Alert**, full **Homebrew Manager** (`leaves`/Casks/Pin/Doctor/Cleanup/`Brewfile`), Docker Images/Volumes/Stats/Prune/Shell hub, Xcode DeviceSupport & **LaunchAgents Inspector**, **3,008** verified 6-locale keys, and **179** passing unit tests.
 
 ## Screenshots
 
@@ -196,7 +196,7 @@ bash scripts/setup_local_codesign.sh
 python3 scripts/check_i18n.py --strict
 ruby -c Casks/omnikit.rb
 
-# Run unit tests (177 tests)
+# Run unit tests (179 tests)
 swift test
 
 # Build native .app bundle (add --universal for arm64 + x86_64 fat binary)
@@ -243,7 +243,7 @@ OmniKit/
 │       ├── App/                  # AppDelegate (single-instance), AppState (sleep/wake), Hotkeys, MenuBar
 │       ├── Services/             # Unified AI, ScreenRecorder, MeetingReminder, Clipboard, Proxy, Tunnels, Privacy...
 │       └── UI/                   # Popover, Command Palette, Onboarding, Settings (6 tabs), Mini Calendar, 57 Tool Views
-├── Tests/OmniKitTests/           # 177 unit tests covering OmniKitCore engines
+├── Tests/OmniKitTests/           # 179 unit tests covering OmniKitCore engines
 ├── examples/extensions/          # Community omnikit-extension.json starter extensions
 ├── docs/EXTENSIONS.md            # Community extension manifest specification
 └── scripts/                      # build_app.sh (--universal), build_dmg.sh, check_i18n.py, setup_local_codesign.sh, update_cask.sh
@@ -282,7 +282,7 @@ OmniKit/
 - [x] **v2.4.0**:
   - [x] **Apple Craft UI, OmniNotch Hub & Screenshot Quick Access**: `matchedGeometryEffect` gliding controls, specular `.ultraThinMaterial` HUDs, `OmniHaptics`, hover-expand Menu Bar collapse, adaptive **OmniNotch** + file drop tray, and CleanShot-style bottom-right **Screenshot Quick Access Card**
   - [x] **App-In-Place Translation, Action Pill & Personal Glossary**: Active-field text translation/replacement (`⌃⌥E`), multi-action selection pill (`Translate`/`AI Explain`/`AI Polish`/`Plain Copy`) with per-app exclusions, and persistent `TranslationGlossaryStore`
-  - [x] **Power Telemetry, Full Brew GUI, Docker Resources & LaunchAgents**: Live System/PD-Adapter/SoC wattage + Menu Bar `PWR` + 80% Charge Alert, full Homebrew Manager (`leaves`/Casks/Pin/Doctor/Cleanup/`Brewfile`), Docker Images/Volumes/Stats/Prune/Shell, LaunchAgents ghost inspector, **3,005** 6-locale keys, and **177** unit tests
+  - [x] **Power Telemetry, Full Brew GUI, Docker Resources & LaunchAgents**: Live System/PD-Adapter/SoC wattage + Menu Bar `PWR` + 80% Charge Alert, full Homebrew Manager (`leaves`/Casks/Pin/Doctor/Cleanup/`Brewfile`), Docker Images/Volumes/Stats/Prune/Shell, LaunchAgents ghost inspector, **3,008** 6-locale keys, and **179** unit tests
 
 ---
 

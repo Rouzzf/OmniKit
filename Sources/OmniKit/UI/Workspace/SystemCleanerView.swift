@@ -66,6 +66,7 @@ struct SystemCleanerView: View {
     // Tab 4: LaunchAgents
     @State private var launchAgents: [LaunchAgentEntry] = []
     @State private var isScanningAgents = false
+    @State private var agentScanGen: UInt64 = 0
     @State private var agentToTrash: LaunchAgentEntry? = nil
 
     private var selectedCacheBytes: UInt64 {
@@ -1018,7 +1019,11 @@ struct SystemCleanerView: View {
                 }
             }
 
-            if launchAgents.isEmpty && !isScanningAgents {
+            if isScanningAgents && launchAgents.isEmpty {
+                ProgressView(OmniL10n.loc("扫描中…"))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 36)
+            } else if launchAgents.isEmpty {
                 OmniEmptyState(
                     icon: "checkmark.shield",
                     title: OmniL10n.loc("未发现第三方 LaunchAgent"),
@@ -1078,15 +1083,20 @@ struct SystemCleanerView: View {
         )) {
             Button(OmniL10n.loc("移至废纸篓"), role: .destructive) {
                 if let target = agentToTrash {
-                    let ok = LaunchAgentInspectorEngine.trashUserAgent(target)
-                    ToastHUDController.shared.show(
-                        message: ok ? OmniL10n.locf("已卸载并移至废纸篓：%@", target.label) : OmniL10n.loc("移除自启项失败"),
-                        symbol: ok ? "trash.fill" : "exclamationmark.triangle.fill",
-                        accent: ok ? .green : .red
-                    )
-                    scanLaunchAgentsNow()
+                    agentToTrash = nil
+                    isScanningAgents = true
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let ok = LaunchAgentInspectorEngine.trashUserAgent(target)
+                        Task { @MainActor in
+                            ToastHUDController.shared.show(
+                                message: ok ? OmniL10n.locf("已卸载并移至废纸篓：%@", target.label) : OmniL10n.loc("移除自启项失败"),
+                                symbol: ok ? "trash.fill" : "exclamationmark.triangle.fill",
+                                accent: ok ? .green : .red
+                            )
+                            scanLaunchAgentsNow()
+                        }
+                    }
                 }
-                agentToTrash = nil
             }
             Button(OmniL10n.loc("取消"), role: .cancel) {
                 agentToTrash = nil
@@ -1097,10 +1107,13 @@ struct SystemCleanerView: View {
     }
 
     private func scanLaunchAgentsNow() {
+        agentScanGen &+= 1
+        let gen = agentScanGen
         isScanningAgents = true
         DispatchQueue.global(qos: .userInitiated).async {
             let items = LaunchAgentInspectorEngine.scanLaunchAgents()
             Task { @MainActor in
+                guard self.agentScanGen == gen else { return }
                 self.launchAgents = items
                 self.isScanningAgents = false
             }

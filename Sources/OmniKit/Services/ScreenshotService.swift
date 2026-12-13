@@ -28,7 +28,7 @@ final class ScreenshotService {
         let service = ScrollingCaptureService()
         service.onFinish = { [weak self] image, wasSingleFrameStatic in
             guard let self else { return }
-            self.copyImageToPasteboard(image)
+            self.copyImageToPasteboard(image, showQuickAccess: false)
             self.showLongCapturePreview(image, wasSingleFrameStatic: wasSingleFrameStatic)
         }
         return service
@@ -61,6 +61,7 @@ final class ScreenshotService {
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
         guard let screen = targetScreen else { return }
 
+        quickAccessController?.dismiss()
         overlayWindow?.closeOverlay()
         overlayWindow = nil
         ToastHUDController.shared.hideNow()
@@ -213,7 +214,7 @@ final class ScreenshotService {
         pb.setData(pngData, forType: .png)
         ToastHUDController.shared.show(message: OmniL10n.loc("截图已复制到剪贴板"), symbol: "camera.viewfinder", accent: .pink)
         if showQuickAccess {
-            presentQuickAccessIfEnabled(cgImage)
+            presentQuickAccessIfEnabled(cgImage, pngData: pngData)
         }
     }
 
@@ -236,7 +237,7 @@ final class ScreenshotService {
                 try pngData.write(to: url, options: .atomic)
                 ToastHUDController.shared.show(message: OmniL10n.locf("已保存至 %@", "\(url.lastPathComponent)"), symbol: "square.and.arrow.down", accent: .green)
                 if showQuickAccess {
-                    presentQuickAccessIfEnabled(cgImage)
+                    presentQuickAccessIfEnabled(cgImage, pngData: pngData)
                 }
             } catch {
                 ToastHUDController.shared.show(message: OmniL10n.locf("保存失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle.fill", accent: .red)
@@ -244,12 +245,13 @@ final class ScreenshotService {
         }
     }
 
-    private func presentQuickAccessIfEnabled(_ cgImage: CGImage) {
+    private func presentQuickAccessIfEnabled(_ cgImage: CGImage, pngData: Data? = nil) {
         guard shouldShowQuickAccess?() ?? false else { return }
         let ctrl = quickAccessController ?? ScreenshotQuickAccessController()
         quickAccessController = ctrl
         ctrl.show(
             cgImage: cgImage,
+            pngData: pngData,
             appearance: NSApp.appearance,
             onBeautify: { [weak self] img in self?.openBeautifier(for: img) },
             onPin: { [weak self] img in self?.pinCenteredImage(img) },
@@ -259,7 +261,8 @@ final class ScreenshotService {
     }
 
     func pinCenteredImage(_ cgImage: CGImage) {
-        let vis = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let vis = (NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
         let imgW = max(1, CGFloat(cgImage.width))
         let imgH = max(1, CGFloat(cgImage.height))
         let maxW = min(460, vis.width * 0.65)
@@ -277,8 +280,8 @@ final class ScreenshotService {
             cgImage: cgImage,
             wasSingleFrameStatic: wasSingleFrameStatic,
             appearance: NSApp.appearance,
-            onCopy: { [weak self] img in self?.copyImageToPasteboard(img) },
-            onSave: { [weak self] img in self?.saveImagePanel(img) },
+            onCopy: { [weak self] img in self?.copyImageToPasteboard(img, showQuickAccess: false) },
+            onSave: { [weak self] img in self?.saveImagePanel(img, showQuickAccess: false) },
             onPin: { [weak self] img in self?.pinCenteredImage(img) },
             onOCR: { [weak self] img in self?.performOCR(on: img) },
             onTranslate: { [weak self] img in self?.performOCRTranslate(on: img) },

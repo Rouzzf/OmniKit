@@ -48,7 +48,9 @@ public final class TranslationGlossaryStore {
         let cleanNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized = cleanSource.lowercased()
 
-        if let idx = entries.firstIndex(where: { $0.sourceTerm.lowercased() == normalized }) {
+        if let idx = entries.firstIndex(where: {
+            ($0.caseSensitive || caseSensitive) ? ($0.sourceTerm == cleanSource) : ($0.sourceTerm.lowercased() == normalized)
+        }) {
             entries[idx].sourceTerm = cleanSource
             entries[idx].targetTerm = cleanTarget
             entries[idx].caseSensitive = caseSensitive
@@ -102,30 +104,54 @@ public final class TranslationGlossaryStore {
         return "Strictly preserve/translate the following personal glossary terms as specified: \(pairs)."
     }
 
-    /// Replaces matched glossary source terms with ASCII collision-free tokens before sending to free translation APIs.
+    /// Replaces matched glossary source terms with collision-free ASCII tokens in a single immutable pass.
     public func protectTerms(in text: String) -> (maskedText: String, replacements: [(token: String, target: String)]) {
         let hits = matchingEntries(in: text)
         guard !hits.isEmpty else { return (text, []) }
-        var working = text
-        var replacements: [(token: String, target: String)] = []
 
-        for (index, entry) in hits.enumerated() {
-            let token = "OMNIGLOSS\(index)X"
-            let options: String.CompareOptions = entry.caseSensitive ? [] : [.caseInsensitive]
-            var didReplace = false
-            var searchStart = working.startIndex
-            while searchStart < working.endIndex,
-                  let found = working.range(of: entry.sourceTerm, options: options, range: searchStart..<working.endIndex) {
-                working.replaceSubrange(found, with: token)
-                didReplace = true
-                let nextOffset = working.distance(from: working.startIndex, to: found.lowerBound) + token.count
-                searchStart = working.index(working.startIndex, offsetBy: min(working.count, nextOffset))
+        var prefix = "OMNIGLOSS"
+        var suffix = 0
+        while text.range(of: prefix, options: .caseInsensitive) != nil {
+            suffix += 1
+            prefix = "OMNIGLOSS\(suffix)_"
+        }
+
+        var output = ""
+        output.reserveCapacity(text.count)
+        var tokenForEntryID: [UUID: String] = [:]
+        var replacements: [(token: String, target: String)] = []
+        var cursor = text.startIndex
+
+        while cursor < text.endIndex {
+            var matchedEntry: GlossaryEntry?
+            var matchedRange: Range<String.Index>?
+            for entry in hits {
+                let options: String.CompareOptions = entry.caseSensitive ? [.anchored] : [.caseInsensitive, .anchored]
+                if let range = text.range(of: entry.sourceTerm, options: options, range: cursor..<text.endIndex) {
+                    matchedEntry = entry
+                    matchedRange = range
+                    break
+                }
             }
-            if didReplace {
-                replacements.append((token, entry.targetTerm))
+
+            if let entry = matchedEntry, let range = matchedRange {
+                let token: String
+                if let existing = tokenForEntryID[entry.id] {
+                    token = existing
+                } else {
+                    let generated = "\(prefix)\(replacements.count)X"
+                    tokenForEntryID[entry.id] = generated
+                    replacements.append((generated, entry.targetTerm))
+                    token = generated
+                }
+                output.append(token)
+                cursor = range.upperBound
+            } else {
+                output.append(text[cursor])
+                cursor = text.index(after: cursor)
             }
         }
-        return (working, replacements)
+        return (output, replacements)
     }
 
     /// Restores glossary tokens back into their fixed target terms after translation.
