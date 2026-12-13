@@ -20,13 +20,13 @@
 
 ---
 
-**OmniKit v2.3.0** 将 **57 项原生 macOS 高频能力**融合成一套彼此打通的生产力套件：以纯原生低耗 Swift 单二进制为底座，提供 **ToolHandoffBus 跨工具工作流总线**、**6 种主流语言实时热切换（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语）** 与 **全局统一 AI 智能引擎（Ollama 本地零密钥 / BYOK 云端密钥）**——一旦配好 AI，即可自动激活截图识图、批量重命名、系统排障、日历备会、便签提炼与开发工具全域智能联动。支持 **4 大场景角色预设**，无需重启即可生效。
+**OmniKit v2.4.0** 将 **57 项+ 原生 macOS 高频能力**融合成一套对标苹果生态质感的生产力套件：以纯原生低耗 Swift 单二进制为底座，提供 **OmniNotch 灵动岛中枢**、**App 内就地增强**、**ToolHandoffBus 跨工具总线**、**6 种主流语言实时热切换（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语）** 与 **全局统一 AI 智能引擎（Ollama 本地零密钥 / BYOK 云端密钥）**。支持 **4 大场景角色预设**，无需重启即可生效。
 
-## v2.3.0 核心升级亮点
+## v2.4.0 核心升级亮点
 
-- **截图美化工作室 & 一键敏感信息自动打码**：新增纯原生 CoreGraphics **截图美化画布**（截图工具栏 `B` / 长截图预览「美化」/ 贴图右键直达），内置 7 款渐变预设、边距/圆角/阴影/画幅比例调节与浅/深色窗口壳，支持全分辨率复制/保存/贴图；新增 `.redactRect` 马赛克与 Vision **一键智能脱敏**（`M`，自动识别 JWT、API Key、邮箱、手机号、IPv4 与 Luhn 校验银行卡号，支持单次 `⌘Z` 整批撤销）。
-- **剪贴板 3.0 图片 OCR 检索 & 翻译生词本 3.0**：剪贴板后台自动对 PNG/TIFF 图片执行 Vision OCR 建索引，支持悬浮取词条「复制图中文字」与命令面板 `cb `/`clip `（剪贴板+OCR）、`sn `/`snip `（代码片段）秒级前缀检索；翻译新增星标生词本 + UTF-8 BOM CSV 导出、Finder 图片直接拖入翻译工作区 OCR 翻译、以及番茄钟「专注期间暂停划词/悬停浮窗」。
-- **AI 多配置档热切换、SHA-256 校验更新器 & 架构模块化**：AI 助手支持基于 Keychain 的多服务配置档保存/一键切换（同步接入 `aiprofile:` 命令面板）；设置页集成 GitHub Release 升级包自动下载与 `CryptoKit` SHA-256 校验；`AppState` 按领域拆分为清晰扩展文件，达成 **2,914** 条 6 语种词条与 **172** 项单元测试全绿。
+- **苹果生态质感、OmniNotch 灵动岛 & 截图右下角快传卡**：分段器接入 `matchedGeometryEffect` 滑动胶囊、`.ultraThinMaterial` 高光玻璃边框、数字 `.contentTransition(.numericText())`、触控板 `OmniHaptics` 震动与悬停 `<` 自动展开菜单栏图标；新增适配 MacBook 刘海/外接屏药丸的 **OmniNotch 灵动岛**（中转文件直接拖入、实时录屏/专注/防休眠/入会、系统读数）及 CleanShot 风格 **截图悬浮快传卡**。
+- **App 内就地翻译、划词动作条 & 个人术语库**：任意应用输入框内按 `⌃⌥E` 一键翻译并就地替换；划词徽标升级为轻玻璃多动作浮条（翻译 / AI 解释 / AI 润色 / 纯文本复制）且默认屏蔽终端应用防打扰；新增 **个人术语库** 并在 AI 与免费翻译引擎双链路强制生效。
+- **Apple Silicon 全维功耗、完整 Brew/Docker 管理 & 自启项体检**：新增整机功耗 / PD 适配器瓦数 / CPU·GPU·ANE SoC 功耗遥测、菜单栏 `PWR` 开关与 **80% 护电池提醒**；本地服务升级为 **Brew 包管理**（`leaves`/Cask/更新/锁定/Doctor/Cleanup/`Brewfile` 导出）与 **Docker 资源**（镜像/卷/`System Prune`/实时资源与一键进 Shell）中心；清理页新增 Xcode DeviceSupport 清理与 **LaunchAgents 幽灵自启项体检**；达成 **3,005** 条 6 语种词条与 **177** 项单元测试全绿。
 
 ## 实机预览
 
@@ -154,7 +154,7 @@
 
 ### 方式一：下载 Universal DMG 或通过 Homebrew Tap 安装（零付费开发者账号 · macOS 14.0+）
 
-从 [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases) 下载 `OmniKit-v2.3.0-universal.dmg`（由 `macos-15` 构建，原生支持 Apple Silicon 与 Intel 双架构），双击打开并将 **OmniKit.app** 拖入 **Applications（应用程序）** 文件夹。
+从 [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases) 下载 `OmniKit-v2.4.0-universal.dmg`（由 `macos-15` 构建，原生支持 Apple Silicon 与 Intel 双架构），双击打开并将 **OmniKit.app** 拖入 **Applications（应用程序）** 文件夹。
 
 或直接添加本仓库作为 Homebrew Tap 安装：
 
@@ -187,7 +187,7 @@ bash scripts/setup_local_codesign.sh
 python3 scripts/check_i18n.py --strict
 ruby -c Casks/omnikit.rb
 
-# 运行全量单元测试（172 项）
+# 运行全量单元测试（177 项）
 swift test
 
 # 编译 Release 版本 .app（追加 --universal 生成 Apple Silicon + Intel 通用二进制）
@@ -234,7 +234,7 @@ OmniKit/
 │       ├── App/                  # AppDelegate（单实例）、AppState（休眠管理）、快捷键、菜单栏
 │       ├── Services/             # 统一 AI 服务、流式录屏、会前提醒、剪贴板、抓包、隧道、隐私守卫…
 │       └── UI/                   # 托盘弹窗、命令面板、引导向导、设置（6 标签页）、极简日历及 57 项工具视图
-├── Tests/OmniKitTests/           # 172 项 OmniKitCore 单元测试用例
+├── Tests/OmniKitTests/           # 177 项 OmniKitCore 单元测试用例
 ├── examples/extensions/          # 社区 omnikit-extension.json 示例扩展
 ├── docs/EXTENSIONS.md            # 社区扩展开发与清单规范文档
 └── scripts/                      # build_app.sh、build_dmg.sh、check_i18n.py、setup_local_codesign.sh、update_cask.sh
@@ -274,6 +274,10 @@ OmniKit/
   - [x] **截图美化工作室 & 智能自动打码**：7 款预设渐变、边距/圆角/阴影/比例调控、浅深色窗口壳、全分辨率复制/保存/贴图，搭配 Vision 一键敏感信息脱敏（`M`，API Key/JWT/邮箱/手机/IPv4/银行卡号）与单次 `⌘Z` 整批撤销
   - [x] **剪贴板 3.0 图片 OCR & 翻译生词本 3.0**：剪贴板后台 Vision OCR 索引与「复制图中文字」、命令面板 `cb `/`sn ` 快速筛选、星标生词本 + CSV 导出、图片拖入翻译工作区 OCR 翻译及番茄钟专注防打扰
   - [x] **AI 多配置档热切换、SHA-256 校验更新器与架构模块化**：Keychain AI 多配置档切换与 `aiprofile:` 命令、内置 GitHub Release SHA-256 校验更新器、`AppState` 扩展拆解、**2,914** 条 6 语种词条与 **172** 项单元测试全绿
+- [x] **v2.4.0**：
+  - [x] **苹果质感重塑、OmniNotch 灵动岛 & 截图悬浮快传卡**：`matchedGeometryEffect` 滑动胶囊、`.ultraThinMaterial` 高光材质与触控板震动、悬停 `<` 自动展开收纳栏、自适应 **OmniNotch** 与文件拖入中转站及右下角截图快传悬浮卡
+  - [x] **App 内就地翻译、划词动作条 & 个人术语库**：输入框内 `⌃⌥E` 一键翻译替换、带终端防误触名单的划词多动作浮条与持久化 `TranslationGlossaryStore`
+  - [x] **功耗遥测、Brew/Docker 完整管理 & 自启项体检**：整机/适配器/SoC 功耗与 80% 充电提醒、Brew 完整管理（`leaves`/Cask/Pin/Doctor/Cleanup/`Brewfile`）、Docker 镜像卷清理与 Shell 直连、Xcode DeviceSupport 与 LaunchAgents 幽灵自启项体检、**3,005** 条 6 语种词条与 **177** 项单元测试全绿
 
 ---
 

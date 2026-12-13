@@ -59,6 +59,14 @@ public struct SystemMetricsSnapshot: Sendable, Equatable {
     public let batteryHealthPercent: Double?
     public let batteryTemperatureC: Double?
     public let batteryPowerWatts: Double?
+    /// Total system power draw in Watts (from SMC/PowerTelemetryData when plugged in or battery load). Nil when unavailable.
+    public let systemPowerWatts: Double?
+    /// Connected USB-C PD / MagSafe adapter rated wattage (e.g., 67, 96, 140). Nil when on battery.
+    public let adapterWatts: Int?
+    /// Apple Silicon Energy Model subsystem wattage breakdown (best effort via IOReport).
+    public let socCPUPowerWatts: Double?
+    public let socGPUPowerWatts: Double?
+    public let socANEPowerWatts: Double?
     /// Best-effort die temperatures from HID temperature sensors (Apple Silicon). Nil when unavailable.
     public let cpuTemperatureC: Double?
     public let gpuTemperatureC: Double?
@@ -110,6 +118,11 @@ public struct SystemMetricsSnapshot: Sendable, Equatable {
         batteryHealthPercent: Double? = nil,
         batteryTemperatureC: Double? = nil,
         batteryPowerWatts: Double? = nil,
+        systemPowerWatts: Double? = nil,
+        adapterWatts: Int? = nil,
+        socCPUPowerWatts: Double? = nil,
+        socGPUPowerWatts: Double? = nil,
+        socANEPowerWatts: Double? = nil,
         cpuTemperatureC: Double? = nil,
         gpuTemperatureC: Double? = nil
     ) {
@@ -159,6 +172,11 @@ public struct SystemMetricsSnapshot: Sendable, Equatable {
         self.batteryHealthPercent = batteryHealthPercent
         self.batteryTemperatureC = batteryTemperatureC
         self.batteryPowerWatts = batteryPowerWatts
+        self.systemPowerWatts = systemPowerWatts
+        self.adapterWatts = adapterWatts
+        self.socCPUPowerWatts = socCPUPowerWatts
+        self.socGPUPowerWatts = socGPUPowerWatts
+        self.socANEPowerWatts = socANEPowerWatts
         self.cpuTemperatureC = cpuTemperatureC
         self.gpuTemperatureC = gpuTemperatureC
     }

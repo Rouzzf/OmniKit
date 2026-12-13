@@ -135,6 +135,16 @@ extension AppState {
             ))
         }
 
+        actions.append(CommandAction(
+            id: "cmd.toggleOmniNotch",
+            title: enableOmniNotch ? OmniL10n.loc("关闭 OmniNotch 灵动岛") : OmniL10n.loc("开启 OmniNotch 灵动岛"),
+            subtitle: OmniL10n.loc("屏幕顶部自适应刘海/药丸状态栏、文件中转站与活动中心"),
+            category: OmniL10n.loc("快捷动作"),
+            sfSymbol: "sparkles.rectangle.stack",
+            keywords: ["notch", "island", "pill", "lingdongdao", "drop"],
+            payload: "action:toggleOmniNotch"
+        ))
+
         if isEnabled(.translator) {
             actions.append(CommandAction(
                 id: "cmd.translateSelection",
@@ -165,6 +175,16 @@ extension AppState {
                 shortcutLabel: hotkeyManager.activeDisplayLabel(for: .regionWatchTranslate),
                 keywords: ["region", "watch", "subtitle", "translate", "quyufanyi", "zimufanyi"],
                 payload: "action:regionWatchTranslate"
+            ))
+            actions.append(CommandAction(
+                id: "cmd.inPlaceTranslate",
+                title: OmniL10n.loc("输入框内就地翻译"),
+                subtitle: OmniL10n.loc("自动提取当前输入框文字并就地替换成译文 (⌃⌥E)"),
+                category: OmniL10n.loc("快捷动作"),
+                sfSymbol: "character.textbox",
+                shortcutLabel: hotkeyManager.activeDisplayLabel(for: .inPlaceTranslate),
+                keywords: ["inplace", "input", "translate", "replace", "jiudi", "shuru"],
+                payload: "action:inPlaceTranslate"
             ))
         }
 
@@ -621,6 +641,13 @@ extension AppState {
             onToggleDropShelf?()
         } else if payload == "action:toggleKeepAwake" {
             keepAwake.toggle(preset: .hour1)
+        } else if payload == "action:toggleOmniNotch" {
+            enableOmniNotch.toggle()
+            ToastHUDController.shared.show(
+                message: enableOmniNotch ? OmniL10n.loc("已开启 OmniNotch 灵动岛") : OmniL10n.loc("已关闭 OmniNotch 灵动岛"),
+                symbol: "sparkles.rectangle.stack",
+                accent: .accentColor
+            )
         } else if payload == "action:togglePacketCapture" {
             packetCaptureService.toggle()
         } else if payload == "action:copyProxyEnv" {
@@ -635,6 +662,8 @@ extension AppState {
             } else {
                 triggerRegionWatchTranslate()
             }
+        } else if payload == "action:inPlaceTranslate" {
+            triggerInPlaceTranslation()
         } else if payload == "action:rightClickMenu" {
             onTriggerRightClickMenu?()
         } else if payload.hasPrefix("openapp:") {

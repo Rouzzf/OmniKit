@@ -145,6 +145,20 @@ public enum SystemCleanerEngine {
                 isSelected: true
             ),
             CleanableCategory(
+                id: "xcode_device_support",
+                name: "Xcode 设备符号与系统镜像",
+                subtitle: "iOS / watchOS / tvOS DeviceSupport 调试符号（连接真机时按需重建）",
+                sfSymbol: "iphone.gen3",
+                accentHex: "#BF5AF2",
+                safetyTag: "可重建",
+                paths: [
+                    library.appendingPathComponent("Developer/Xcode/iOS DeviceSupport", isDirectory: true),
+                    library.appendingPathComponent("Developer/Xcode/watchOS DeviceSupport", isDirectory: true),
+                    library.appendingPathComponent("Developer/Xcode/tvOS DeviceSupport", isDirectory: true)
+                ],
+                isSelected: false
+            ),
+            CleanableCategory(
                 id: "dev_pkg_caches",
                 name: "开发包管理器缓存",
                 subtitle: "Homebrew / npm / Yarn / pnpm / bun / pip / uv / Go / Cargo / Gradle / Maven / CocoaPods",
@@ -164,7 +178,9 @@ public enum SystemCleanerEngine {
                     homeDirectory.appendingPathComponent(".cargo/registry/cache", isDirectory: true),
                     homeDirectory.appendingPathComponent("go/pkg/mod/cache", isDirectory: true),
                     library.appendingPathComponent("Caches/pip", isDirectory: true),
-                    library.appendingPathComponent("Caches/uv", isDirectory: true)
+                    homeDirectory.appendingPathComponent(".cache/pip", isDirectory: true),
+                    library.appendingPathComponent("Caches/uv", isDirectory: true),
+                    homeDirectory.appendingPathComponent(".cache/uv", isDirectory: true)
                 ],
                 isSelected: true
             ),

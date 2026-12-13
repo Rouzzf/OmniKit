@@ -10,6 +10,7 @@ struct SystemCleanerView: View {
         case devRuntimes = 1
         case projectJunk = 2
         case largeFiles = 3
+        case launchAgents = 4
 
         var title: String {
             switch self {
@@ -17,6 +18,7 @@ struct SystemCleanerView: View {
             case .devRuntimes: return OmniL10n.loc("多版本开发环境")
             case .projectJunk: return OmniL10n.loc("项目构建垃圾")
             case .largeFiles: return OmniL10n.loc("大文件清理")
+            case .launchAgents: return OmniL10n.loc("自启项体检")
             }
         }
     }
@@ -60,6 +62,11 @@ struct SystemCleanerView: View {
     @State private var isCleaningLarge = false
     @State private var largeScanGen = 0
     @State private var showLargeConfirm = false
+
+    // Tab 4: LaunchAgents
+    @State private var launchAgents: [LaunchAgentEntry] = []
+    @State private var isScanningAgents = false
+    @State private var agentToTrash: LaunchAgentEntry? = nil
 
     private var selectedCacheBytes: UInt64 {
         categories.filter(\.isSelected).reduce(0) { acc, cat in
@@ -112,6 +119,7 @@ struct SystemCleanerView: View {
                     case .devRuntimes: devRuntimesContent
                     case .projectJunk: projectJunkContent
                     case .largeFiles: largeFilesContent
+                    case .launchAgents: launchAgentsContent
                     }
                 }
                 .padding(16)
@@ -130,6 +138,8 @@ struct SystemCleanerView: View {
                 if projectJunk.isEmpty && !isScanningJunk { scanJunkNow() }
             case .largeFiles:
                 if largeFiles.isEmpty && !isScanningLarge { scanLargeFilesNow() }
+            case .launchAgents:
+                if launchAgents.isEmpty && !isScanningAgents { scanLaunchAgentsNow() }
             }
         }
         .alert(appState.t("确认清理所选缓存？", "Clean Selected Caches?"), isPresented: $showCacheConfirm) {
@@ -976,6 +986,124 @@ struct SystemCleanerView: View {
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url {
             onPicked(url)
+        }
+    }
+
+    // MARK: - Tab 4: LaunchAgents Inspector
+
+    private var launchAgentsContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            OmniCard(padding: 12) {
+                HStack(spacing: 10) {
+                    Image(systemName: "bolt.shield.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.indigo)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(OmniL10n.loc("第三方开机自启项体检 (LaunchAgents)"))
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Text(OmniL10n.loc("扫描用户与全局目录的第三方后台常驻代理，标记「幽灵残留项」（可执行文件已丢失），仅允许清理当前用户项"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    OmniActionButton(
+                        title: isScanningAgents ? OmniL10n.loc("扫描中…") : OmniL10n.loc("重新扫描"),
+                        systemImage: "arrow.clockwise",
+                        role: .primary,
+                        height: 28
+                    ) {
+                        scanLaunchAgentsNow()
+                    }
+                    .disabled(isScanningAgents)
+                }
+            }
+
+            if launchAgents.isEmpty && !isScanningAgents {
+                OmniEmptyState(
+                    icon: "checkmark.shield",
+                    title: OmniL10n.loc("未发现第三方 LaunchAgent"),
+                    subtitle: OmniL10n.loc("点击右上角重新扫描以检查 ~/Library/LaunchAgents 与 /Library/LaunchAgents")
+                )
+            } else {
+                ForEach(launchAgents) { entry in
+                    OmniCard(padding: 10, cornerRadius: 9, highlightBorder: entry.isOrphaned ? Color.orange.opacity(0.6) : nil) {
+                        HStack(spacing: 10) {
+                            Image(systemName: entry.isOrphaned ? "exclamationmark.triangle.fill" : "gearshape.2.fill")
+                                .foregroundStyle(entry.isOrphaned ? .orange : .secondary)
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(entry.label)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .lineLimit(1)
+                                    OmniBadge(
+                                        text: entry.scope == .user ? OmniL10n.loc("用户目录") : OmniL10n.loc("系统全局"),
+                                        color: entry.scope == .user ? .blue : .secondary
+                                    )
+                                    if entry.isOrphaned {
+                                        OmniBadge(text: OmniL10n.loc("幽灵残留"), color: .orange)
+                                    } else if entry.runAtLoad && !entry.isDisabled {
+                                        OmniBadge(text: OmniL10n.loc("开机启动"), color: .green)
+                                    }
+                                }
+                                if let exec = entry.executablePath {
+                                    Text(exec)
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                            }
+                            Spacer()
+                            OmniActionButton(title: OmniL10n.loc("定位"), systemImage: "folder", role: .secondary, height: 24) {
+                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: entry.plistPath)])
+                            }
+                            if entry.scope == .user {
+                                OmniActionButton(title: OmniL10n.loc("移除"), systemImage: "trash", role: .destructive, height: 24) {
+                                    agentToTrash = entry
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .onAppear {
+            if launchAgents.isEmpty && !isScanningAgents {
+                scanLaunchAgentsNow()
+            }
+        }
+        .alert(OmniL10n.loc("确认移除自启项？"), isPresented: Binding(
+            get: { agentToTrash != nil },
+            set: { if !$0 { agentToTrash = nil } }
+        )) {
+            Button(OmniL10n.loc("移至废纸篓"), role: .destructive) {
+                if let target = agentToTrash {
+                    let ok = LaunchAgentInspectorEngine.trashUserAgent(target)
+                    ToastHUDController.shared.show(
+                        message: ok ? OmniL10n.locf("已卸载并移至废纸篓：%@", target.label) : OmniL10n.loc("移除自启项失败"),
+                        symbol: ok ? "trash.fill" : "exclamationmark.triangle.fill",
+                        accent: ok ? .green : .red
+                    )
+                    scanLaunchAgentsNow()
+                }
+                agentToTrash = nil
+            }
+            Button(OmniL10n.loc("取消"), role: .cancel) {
+                agentToTrash = nil
+            }
+        } message: {
+            Text(agentToTrash?.plistPath ?? "")
+        }
+    }
+
+    private func scanLaunchAgentsNow() {
+        isScanningAgents = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let items = LaunchAgentInspectorEngine.scanLaunchAgents()
+            Task { @MainActor in
+                self.launchAgents = items
+                self.isScanningAgents = false
+            }
         }
     }
 }

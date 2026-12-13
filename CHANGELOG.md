@@ -5,6 +5,17 @@ All notable changes to **OmniKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-13
+
+### Added
+- **OmniNotch Interactive Hub & Screenshot Quick Access Card**: Added opt-in adaptive **OmniNotch** (`OmniNotchController`: blends with MacBook physical notches when `safeAreaInsets.top > 0` and adapts into a centered Dynamic Pill on external displays, 0% CPU when disabled or sleeping) featuring hover expansion, direct Finder file-drop tray bridged to `DropShelf`, Live Activities (recording stop, focus pause, KeepAwake toggle, upcoming meeting join), and live CPU/RAM/Power chips. Added a CleanShot-style bottom-right **Screenshot Quick Access Card** (`ScreenshotQuickAccessController`) after copying/saving captures with direct drag-out and 1-click Beautify / Pin / OCR / Copy.
+- **App-In-Place Superpowers & Personal Glossary**: Added **In-Place Input Translation** (`⌃⌥E` / `HotkeyAction.inPlaceTranslate`) that translates text right inside any active app's text field and replaces it seamlessly in-place with clipboard restoration; upgraded the selection badge into an Apple-glass floating **Action Pill** (Translate HUD, AI Explain, AI Polish, Plain-Text Copy) with per-app bundle exclusions (Terminal/iTerm2/Warp/Ghostty); added persistent **Personal Glossary** (`TranslationGlossaryStore`) enforced across both AI prompts and free-engine token protection, plus an inline Glossary tab in `TranslatorView`.
+- **Full Homebrew GUI, Docker Resources, Power Telemetry & LaunchAgents Inspector**: Added **BrewManagerEngine** + full **Brew Packages** tab (`brew leaves`, Casks, Outdated, Upgrade/Upgrade All, Pin/Unpin, Uninstall, Doctor, Cleanup, `Brewfile` export); expanded **LocalServicesEngine** + **Docker Resources** view (Images, Volumes, `System Prune`, live `docker stats` badges, 1-click Terminal `exec` Shell, and `podman`/Colima discovery); added **Apple Silicon Wattage & PD Telemetry** (`systemPowerWatts`, `adapterWatts`, dynamic `IOReport` CPU/GPU/ANE power breakdown, Menu Bar `PWR` sensor, and **80% Battery Charge Alert**); and added **Xcode DeviceSupport** cache cleanup + read-only/user-safe **LaunchAgents Inspector** flagging orphaned startup agents.
+
+### Changed & Polished
+- Upgraded `OmniTheme`, `OmniSegmentedControl` (`matchedGeometryEffect` gliding capsule), `ToastHUDController` (`.ultraThinMaterial` + top specular edge), Menu Bar numeric rolling (`.contentTransition(.numericText())`), hover auto-expand `<` collapsed icons (`CollapseHoverTrackerView`), and `OmniHaptics` Trackpad tactile feedback.
+- Expanded 6-locale `.lproj` catalogs to **3,005** verified keys across `zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es` (`check_i18n.py --strict`, 0 unwrapped UI strings) and expanded the unit test suite to **177** passing tests (`V240Batch1Tests`, `V240Batch2Tests`).
+
 ## [2.3.0] - 2026-12-10
 
 ### Added

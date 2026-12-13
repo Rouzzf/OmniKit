@@ -70,6 +70,9 @@ public final class SystemMetricsSampler {
 
     private var temperatureSampleCounter = 0
     private var temperatureCache: (cpu: Double?, gpu: Double?) = (nil, nil)
+    private var socPowerSampleCounter = 0
+    private var socPowerCache: (cpu: Double?, gpu: Double?, ane: Double?) = (nil, nil, nil)
+    private let ioReportReader = IOReportPowerReader()
 
     /// Chip temperatures change slowly and HID enumeration is comparatively
     /// expensive, so they are refreshed only on every 4th sample (about every
@@ -80,6 +83,14 @@ public final class SystemMetricsSampler {
             temperatureCache = HIDTemperatureReader.readTemperatures()
         }
         return temperatureCache
+    }
+
+    private func cachedSoCPowerWatts(now: Date) -> (cpu: Double?, gpu: Double?, ane: Double?) {
+        socPowerSampleCounter += 1
+        if socPowerSampleCounter == 1 || socPowerSampleCounter % 2 == 0 {
+            socPowerCache = ioReportReader.sample(now: now)
+        }
+        return socPowerCache
     }
 
     public func sample() -> SystemMetricsSnapshot {
@@ -93,6 +104,8 @@ public final class SystemMetricsSampler {
         let diskIO = sampleDiskIO(now: now)
         let battery = sampleBattery()
         let temps = cachedTemperatures()
+        let socPower = cachedSoCPowerWatts(now: now)
+        let totalSystemWatts = battery.systemWatts ?? (!battery.isPluggedIn ? battery.watts : nil)
 
         return SystemMetricsSnapshot(
             timestamp: now,
@@ -141,6 +154,11 @@ public final class SystemMetricsSampler {
             batteryHealthPercent: battery.healthPercent,
             batteryTemperatureC: battery.temperatureC,
             batteryPowerWatts: battery.watts,
+            systemPowerWatts: totalSystemWatts,
+            adapterWatts: battery.adapterWatts,
+            socCPUPowerWatts: socPower.cpu,
+            socGPUPowerWatts: socPower.gpu,
+            socANEPowerWatts: socPower.ane,
             cpuTemperatureC: temps.cpu,
             gpuTemperatureC: temps.gpu
         )
@@ -789,12 +807,16 @@ public final class SystemMetricsSampler {
         cycleCount: Int?,
         healthPercent: Double?,
         temperatureC: Double?,
-        watts: Double?
+        watts: Double?,
+        systemWatts: Double?,
+        adapterWatts: Int?
     ) {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef],
               !list.isEmpty else {
-            return (100, false, true, false, nil, nil, nil, nil)
+            // Desktop Macs without internal battery may still report PowerTelemetryData
+            let systemWatts = readDesktopSystemPowerWatts()
+            return (100, false, true, false, nil, nil, nil, nil, systemWatts, nil)
         }
 
         var basicFound: (percent: Double, isCharging: Bool, isPluggedIn: Bool)?
@@ -816,7 +838,7 @@ public final class SystemMetricsSampler {
         }
 
         guard let basic = basicFound else {
-            return (100, false, true, false, nil, nil, nil, nil)
+            return (100, false, true, false, nil, nil, nil, nil, readDesktopSystemPowerWatts(), nil)
         }
 
         // Read deep hardware battery diagnostics from AppleSmartBattery
@@ -824,6 +846,8 @@ public final class SystemMetricsSampler {
         var healthPercent: Double?
         var tempC: Double?
         var watts: Double?
+        var systemWatts: Double?
+        var adapterWatts: Int?
 
         if let matching = IOServiceMatching("AppleSmartBattery") {
             let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
@@ -853,6 +877,23 @@ public final class SystemMetricsSampler {
                         watts = computed
                     }
                 }
+                if let adapter = IORegistryEntryCreateCFProperty(service, "AdapterDetails" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any],
+                   let rated = (adapter["Watts"] as? NSNumber)?.intValue, rated > 0 {
+                    adapterWatts = rated
+                }
+                if let telemetry = IORegistryEntryCreateCFProperty(service, "PowerTelemetryData" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any] {
+                    if let sysInMw = (telemetry["SystemPowerIn"] as? NSNumber)?.doubleValue, sysInMw > 0 {
+                        let w = sysInMw / 1000.0
+                        if w.isFinite && w < 400 {
+                            systemWatts = w
+                        }
+                    } else if let loadMw = (telemetry["SystemLoad"] as? NSNumber)?.doubleValue, loadMw > 0 {
+                        let w = loadMw / 1000.0
+                        if w.isFinite && w < 400 {
+                            systemWatts = w
+                        }
+                    }
+                }
             }
         }
 
@@ -864,8 +905,26 @@ public final class SystemMetricsSampler {
             cycleCount,
             healthPercent,
             tempC,
-            watts
+            watts,
+            systemWatts,
+            adapterWatts
         )
+    }
+
+    private func readDesktopSystemPowerWatts() -> Double? {
+        guard let matching = IOServiceMatching("AppleSmartBattery") else { return nil }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        guard let telemetry = IORegistryEntryCreateCFProperty(service, "PowerTelemetryData" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any] else {
+            return nil
+        }
+        if let mw = (telemetry["SystemPowerIn"] as? NSNumber)?.doubleValue ?? (telemetry["SystemLoad"] as? NSNumber)?.doubleValue,
+           mw > 0 {
+            let w = mw / 1000.0
+            return (w.isFinite && w < 400) ? w : nil
+        }
+        return nil
     }
 }
 
@@ -951,5 +1010,134 @@ enum HIDTemperatureReader {
         }
         // Fall back to the overall sensor average for CPU when no sensor name matches.
         return (cpu: average(cpuValues) ?? average(allValues), gpu: average(gpuValues))
+    }
+}
+
+// MARK: - Apple Silicon IOReport Energy Model Power Reader (Best-Effort, Zero Sudo)
+
+/// Samples `Energy Model` deltas via `/usr/lib/libIOReport.dylib` to estimate CPU / GPU / ANE power draw in Watts.
+/// Degrades gracefully to `(nil, nil, nil)` on Intel Macs or restricted environments.
+final class IOReportPowerReader {
+    private static let ioReportHandle: UnsafeMutableRawPointer? = dlopen("/usr/lib/libIOReport.dylib", RTLD_NOW)
+
+    private typealias CopyGroupFn = @convention(c) (CFString?, CFString?, UInt64, UInt64, UInt64) -> Unmanaged<CFMutableDictionary>?
+    private typealias CreateSubFn = @convention(c) (UnsafeMutableRawPointer?, CFMutableDictionary, UnsafeMutablePointer<Unmanaged<CFMutableDictionary>?>?, UInt64, CFTypeRef?) -> UnsafeMutableRawPointer?
+    private typealias CreateSamplesFn = @convention(c) (UnsafeMutableRawPointer, CFMutableDictionary, CFTypeRef?) -> Unmanaged<CFDictionary>?
+    private typealias DeltaFn = @convention(c) (CFDictionary, CFDictionary, CFTypeRef?) -> Unmanaged<CFDictionary>?
+    private typealias GetNameFn = @convention(c) (CFDictionary) -> Unmanaged<CFString>?
+    private typealias GetUnitFn = @convention(c) (CFDictionary) -> Unmanaged<CFString>?
+    private typealias GetIntFn = @convention(c) (CFDictionary, Int32) -> Int64
+
+    private let createSamples: CreateSamplesFn?
+    private let deltaFn: DeltaFn?
+    private let getName: GetNameFn?
+    private let getUnit: GetUnitFn?
+    private let getInt: GetIntFn?
+
+    private var subscription: UnsafeMutableRawPointer?
+    private var subbedChannels: CFMutableDictionary?
+    private var lastSample: CFDictionary?
+    private var lastSampleDate: Date?
+
+    init() {
+        guard let handle = Self.ioReportHandle else {
+            self.createSamples = nil
+            self.deltaFn = nil
+            self.getName = nil
+            self.getUnit = nil
+            self.getInt = nil
+            return
+        }
+        func sym<T>(_ name: String, as type: T.Type) -> T? {
+            guard let ptr = dlsym(handle, name) else { return nil }
+            return unsafeBitCast(ptr, to: T.self)
+        }
+        self.createSamples = sym("IOReportCreateSamples", as: CreateSamplesFn.self)
+        self.deltaFn = sym("IOReportCreateSamplesDelta", as: DeltaFn.self)
+        self.getName = sym("IOReportChannelGetChannelName", as: GetNameFn.self)
+        self.getUnit = sym("IOReportChannelGetUnitLabel", as: GetUnitFn.self)
+        self.getInt = sym("IOReportSimpleGetIntegerValue", as: GetIntFn.self)
+
+        if let copyGroup = sym("IOReportCopyChannelsInGroup", as: CopyGroupFn.self),
+           let createSub = sym("IOReportCreateSubscription", as: CreateSubFn.self),
+           let channels = copyGroup("Energy Model" as CFString, nil, 0, 0, 0)?.takeRetainedValue() {
+            var subbedUnmanaged: Unmanaged<CFMutableDictionary>?
+            if let sub = createSub(nil, channels, &subbedUnmanaged, 0, nil),
+               let dict = subbedUnmanaged?.takeRetainedValue() {
+                self.subscription = sub
+                self.subbedChannels = dict
+            }
+        }
+    }
+
+    deinit {
+        if let subscription {
+            Unmanaged<CFTypeRef>.fromOpaque(subscription).release()
+        }
+    }
+
+    func sample(now: Date) -> (cpu: Double?, gpu: Double?, ane: Double?) {
+        guard let subscription,
+              let subbedChannels,
+              let createSamples,
+              let deltaFn,
+              let getName,
+              let getUnit,
+              let getInt else {
+            return (nil, nil, nil)
+        }
+        guard let current = createSamples(subscription, subbedChannels, nil)?.takeRetainedValue() else {
+            return (nil, nil, nil)
+        }
+        defer {
+            lastSample = current
+            lastSampleDate = now
+        }
+        guard let prev = lastSample, let prevDate = lastSampleDate else {
+            return (nil, nil, nil)
+        }
+        let dt = now.timeIntervalSince(prevDate)
+        guard dt >= 0.4 else {
+            return (nil, nil, nil)
+        }
+        guard let delta = deltaFn(prev, current, nil)?.takeRetainedValue() as? [String: Any],
+              let channels = delta["IOReportChannels"] as? [CFDictionary] else {
+            return (nil, nil, nil)
+        }
+
+        var cpuJoules: Double?
+        var gpuJoules: Double?
+        var aneJoules: Double?
+
+        for ch in channels {
+            guard let name = getName(ch)?.takeUnretainedValue() as String? else { continue }
+            let rawVal = Double(getInt(ch, 0))
+            guard rawVal >= 0, rawVal.isFinite else { continue }
+            let unit = (getUnit(ch)?.takeUnretainedValue() as String? ?? "mJ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let scale: Double
+            switch unit {
+            case "nJ": scale = 1e-9
+            case "uJ", "µJ": scale = 1e-6
+            case "mJ": scale = 1e-3
+            case "J": scale = 1.0
+            default: continue
+            }
+            let joules = rawVal * scale
+            if name == "CPU Energy" {
+                cpuJoules = (cpuJoules ?? 0) + joules
+            } else if name == "GPU Energy" {
+                gpuJoules = (gpuJoules ?? 0) + joules
+            } else if name.hasPrefix("ANE") && name.contains("Energy") {
+                aneJoules = (aneJoules ?? 0) + joules
+            }
+        }
+
+        func toWatts(_ joules: Double?) -> Double? {
+            guard let joules else { return nil }
+            let w = joules / dt
+            return (w.isFinite && w >= 0 && w < 300) ? w : nil
+        }
+
+        return (toWatts(cpuJoules), toWatts(gpuJoules), toWatts(aneJoules))
     }
 }

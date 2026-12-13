@@ -103,6 +103,7 @@ final class ToastHUDController {
 }
 
 private struct ToastHUDView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let message: String
     let symbol: String
     let accent: Color
@@ -112,6 +113,7 @@ private struct ToastHUDView: View {
         HStack(spacing: 8) {
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .semibold))
+                .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(accent)
             Text(message)
                 .font(.system(size: 13, weight: .medium))
@@ -125,17 +127,17 @@ private struct ToastHUDView: View {
         .background {
             if multiLine {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(.regularMaterial)
+                    .fill(.ultraThinMaterial)
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+                            .strokeBorder(OmniPalette.topSpecularBorder(colorScheme), lineWidth: 0.75)
                     )
             } else {
                 Capsule()
-                    .fill(.regularMaterial)
+                    .fill(.ultraThinMaterial)
                     .overlay(
                         Capsule()
-                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+                            .strokeBorder(OmniPalette.topSpecularBorder(colorScheme), lineWidth: 0.75)
                     )
             }
         }

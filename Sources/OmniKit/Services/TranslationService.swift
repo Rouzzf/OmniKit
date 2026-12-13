@@ -36,6 +36,7 @@ final class TranslationService {
     @ObservationIgnored private let monitorBag = TranslationMonitorBag()
     private let historyURL: URL
     private let vocabularyStore: TranslationVocabularyStore
+    private let glossaryStore: TranslationGlossaryStore
 
     var sourceLanguage: TranslationLanguage {
         didSet { UserDefaults.standard.set(sourceLanguage.rawValue, forKey: Keys.sourceLang) }
@@ -104,6 +105,11 @@ final class TranslationService {
             UserDefaults.standard.set(enableVisualOCRHover, forKey: Keys.visualOCRHover)
         }
     }
+    var excludedSelectionBundleIDs: Set<String> {
+        didSet {
+            UserDefaults.standard.set(Array(excludedSelectionBundleIDs).sorted(), forKey: Keys.excludedSelectionBundles)
+        }
+    }
 
     private(set) var isModuleEnabled: Bool = true
     var isFocusDNDActive: Bool = false {
@@ -113,6 +119,7 @@ final class TranslationService {
     private(set) var latestResult: TranslationResult?
     private(set) var history: [TranslationResult] = []
     private(set) var vocabulary: [VocabularyEntry] = []
+    private(set) var glossary: [GlossaryEntry] = []
 
     var onSelectionBadgeReady: ((NSPoint, String) -> Void)?
     /// Fired when a drag-selection ends but no text could be read because Accessibility is not granted.
@@ -136,11 +143,20 @@ final class TranslationService {
         static let selectionBadge = "omnikit.translator.selectionBadge"
         static let hoverTranslate = "omnikit.translator.hoverTranslate"
         static let visualOCRHover = "omnikit.translator.visualOCRHover"
+        static let excludedSelectionBundles = "omnikit.translator.excludedSelectionBundles"
     }
+
+    static let defaultExcludedSelectionBundleIDs: Set<String> = [
+        "com.apple.Terminal",
+        "com.googlecode.iterm2",
+        "dev.warp.Warp-Stable",
+        "com.mitchellh.ghostty"
+    ]
 
     init(storageDirectory: URL) {
         self.historyURL = storageDirectory.appendingPathComponent("translations.json")
         self.vocabularyStore = TranslationVocabularyStore(storageDirectory: storageDirectory)
+        self.glossaryStore = TranslationGlossaryStore(storageDirectory: storageDirectory)
         let defaults = UserDefaults.standard
 
         self.sourceLanguage = defaults.string(forKey: Keys.sourceLang)
@@ -178,9 +194,27 @@ final class TranslationService {
         self.enableSelectionBadge = defaults.object(forKey: Keys.selectionBadge) as? Bool ?? false
         self.enableHoverTranslate = defaults.object(forKey: Keys.hoverTranslate) as? Bool ?? false
         self.enableVisualOCRHover = defaults.object(forKey: Keys.visualOCRHover) as? Bool ?? true
+        if let savedExcluded = defaults.stringArray(forKey: Keys.excludedSelectionBundles) {
+            self.excludedSelectionBundleIDs = Set(savedExcluded)
+        } else {
+            self.excludedSelectionBundleIDs = Self.defaultExcludedSelectionBundleIDs
+        }
 
         loadHistory()
         self.vocabulary = vocabularyStore.entries
+        self.glossary = glossaryStore.entries
+    }
+
+    @discardableResult
+    func addGlossaryTerm(sourceTerm: String, targetTerm: String, caseSensitive: Bool = false, note: String? = nil) -> GlossaryEntry? {
+        let added = glossaryStore.addOrUpdate(sourceTerm: sourceTerm, targetTerm: targetTerm, caseSensitive: caseSensitive, note: note)
+        glossary = glossaryStore.entries
+        return added
+    }
+
+    func removeGlossaryTerm(id: UUID) {
+        glossaryStore.remove(id: id)
+        glossary = glossaryStore.entries
     }
 
     func isInVocabulary(_ result: TranslationResult) -> Bool {
@@ -271,18 +305,28 @@ final class TranslationService {
             }
         }
 
-        var result = await TranslationEngine.translate(
-            text: text,
-            source: source ?? sourceLanguage,
-            target: target ?? targetLanguage,
-            customAPI: activeCustomAPI
-        )
-        if activeCustomAPI != nil, let err = result.errorMessage, !err.isEmpty, fallbackToFreeOnAIError {
+        let glossaryPrompt = glossaryStore.promptInstruction(for: text)
+        var result: TranslationResult
+        if activeCustomAPI != nil {
             result = await TranslationEngine.translate(
                 text: text,
                 source: source ?? sourceLanguage,
                 target: target ?? targetLanguage,
-                customAPI: nil
+                customAPI: activeCustomAPI,
+                glossaryPrompt: glossaryPrompt
+            )
+            if let err = result.errorMessage, !err.isEmpty, fallbackToFreeOnAIError {
+                result = await translateWithProtectedGlossary(
+                    text: text,
+                    source: source ?? sourceLanguage,
+                    target: target ?? targetLanguage
+                )
+            }
+        } else {
+            result = await translateWithProtectedGlossary(
+                text: text,
+                source: source ?? sourceLanguage,
+                target: target ?? targetLanguage
             )
         }
         if mySeq == translationSequence {
@@ -298,6 +342,37 @@ final class TranslationService {
             saveHistory()
         }
         return result
+    }
+
+    private func translateWithProtectedGlossary(
+        text: String,
+        source: TranslationLanguage,
+        target: TranslationLanguage
+    ) async -> TranslationResult {
+        let protected = glossaryStore.protectTerms(in: text)
+        var raw = await TranslationEngine.translate(
+            text: protected.maskedText,
+            source: source,
+            target: target,
+            customAPI: nil
+        )
+        if !protected.replacements.isEmpty && !raw.translatedText.isEmpty {
+            let restored = glossaryStore.restoreTerms(in: raw.translatedText, replacements: protected.replacements)
+            raw = TranslationResult(
+                id: raw.id,
+                sourceText: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                translatedText: restored,
+                phonetic: raw.phonetic,
+                dictionaryDefinitions: raw.dictionaryDefinitions,
+                engineName: raw.engineName,
+                sourceLanguage: raw.sourceLanguage,
+                targetLanguage: raw.targetLanguage,
+                latencyMs: raw.latencyMs,
+                createdAt: raw.createdAt,
+                errorMessage: raw.errorMessage
+            )
+        }
+        return raw
     }
 
     func speak(_ text: String, languageCode: String? = nil) {
@@ -839,15 +914,107 @@ final class TranslationService {
 
     private func synthesizeCmdC() {
         // Use .privateState so physically held Option/Shift keys from ⌥D never bleed into ⌥⌘C
+        synthesizeCommandShortcut(keyCode: CGKeyCode(kVK_ANSI_C))
+    }
+
+    private func synthesizeCommandShortcut(keyCode: CGKeyCode) {
         guard let src = CGEventSource(stateID: .privateState),
-              let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true),
-              let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: false) else {
+              let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true),
+              let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false) else {
             return
         }
         down.flags = .maskCommand
         up.flags = .maskCommand
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
+    }
+
+    /// Reads selected text (or selects all in the active text input via ⌘A + ⌘C when no selection exists),
+    /// translates via active engine + Glossary, and pastes back in-place via ⌘V.
+    func performInPlaceInputTranslation(targetApp: NSRunningApplication?, clipboardMonitor: ClipboardMonitorService?) {
+        guard AXIsProcessTrusted() else {
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("输入框内就地翻译需要「辅助功能」权限，请在设置中开启"),
+                symbol: "hand.raised.fill",
+                accent: .orange
+            )
+            return
+        }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var grabbed = await self.captureSelectedText(targetApp: targetApp, clipboardMonitor: clipboardMonitor)
+            if grabbed == nil || grabbed?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
+                if let targetApp, targetApp.bundleIdentifier != Bundle.main.bundleIdentifier, !targetApp.isTerminated {
+                    targetApp.activate(options: [])
+                    try? await Task.sleep(for: .milliseconds(45))
+                }
+                clipboardMonitor?.ignoreNextCaptureCycle()
+                self.synthesizeCommandShortcut(keyCode: CGKeyCode(kVK_ANSI_A))
+                try? await Task.sleep(for: .milliseconds(35))
+                grabbed = await self.captureSelectedText(targetApp: targetApp, clipboardMonitor: clipboardMonitor)
+            }
+
+            guard let sourceText = grabbed?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !sourceText.isEmpty else {
+                ToastHUDController.shared.show(
+                    message: OmniL10n.loc("未获取到输入框中的文本"),
+                    symbol: "character.textbox",
+                    accent: .orange
+                )
+                return
+            }
+
+            let targetLang: TranslationLanguage = TranslationEngine.containsCJK(sourceText) ? .en : self.targetLanguage
+            let res = await self.translate(sourceText, source: .auto, target: targetLang, recordHistory: true)
+            let translated = res.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard res.errorMessage == nil, !translated.isEmpty else {
+                ToastHUDController.shared.show(
+                    message: res.errorMessage ?? OmniL10n.loc("就地翻译失败，请检查网络或引擎配置"),
+                    symbol: "exclamationmark.triangle.fill",
+                    accent: .red
+                )
+                return
+            }
+
+            let pb = NSPasteboard.general
+            let backupItems: [[NSPasteboard.PasteboardType: Data]] = (pb.pasteboardItems ?? []).map { item in
+                var map: [NSPasteboard.PasteboardType: Data] = [:]
+                for t in item.types {
+                    if let d = item.data(forType: t) { map[t] = d }
+                }
+                return map
+            }
+
+            clipboardMonitor?.ignoreNextCaptureCycle()
+            pb.clearContents()
+            pb.setString(translated, forType: .string)
+
+            if let targetApp, targetApp.bundleIdentifier != Bundle.main.bundleIdentifier, !targetApp.isTerminated {
+                targetApp.activate(options: [])
+                try? await Task.sleep(for: .milliseconds(35))
+            }
+            self.synthesizeCommandShortcut(keyCode: CGKeyCode(kVK_ANSI_V))
+            OmniHaptics.alignment()
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("已就地替换译文"),
+                symbol: "character.bubble.fill",
+                accent: .indigo
+            )
+
+            try? await Task.sleep(for: .milliseconds(420))
+            clipboardMonitor?.ignoreNextCaptureCycle()
+            pb.clearContents()
+            let restored = backupItems.compactMap { dict -> NSPasteboardItem? in
+                guard !dict.isEmpty else { return nil }
+                let item = NSPasteboardItem()
+                for (t, d) in dict { item.setData(d, forType: t) }
+                return item
+            }
+            if !restored.isEmpty {
+                pb.writeObjects(restored)
+            }
+        }
     }
 
     func syncPassiveMonitors() {
@@ -872,7 +1039,8 @@ final class TranslationService {
                 Task { @MainActor [weak self] in
                     guard let self, let start = self.dragStartPoint else { return }
                     self.dragStartPoint = nil
-                    if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier {
+                    if let bid = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                       bid == Bundle.main.bundleIdentifier || self.excludedSelectionBundleIDs.contains(bid) {
                         return
                     }
                     let end = NSEvent.mouseLocation

@@ -13,6 +13,7 @@ final class ClipboardMonitorService {
     private var timer: Timer?
     private var lastChangeCount: Int
     private var ignoreNextChangeCount: Int?
+    private var ignorePendingChangeCount: Int = 0
 
     private static let customExcludedBundlesKey = "omnikit.clipboard.excludedBundleIDs"
 
@@ -181,6 +182,13 @@ final class ClipboardMonitorService {
         ToastHUDController.shared.show(message: toastMessage, symbol: "checkmark.circle.fill", accent: .green)
     }
 
+    func ignoreNextCaptureCycle() {
+        ignorePendingChangeCount += 1
+        let pb = NSPasteboard.general
+        ignoreNextChangeCount = pb.changeCount
+        lastChangeCount = pb.changeCount
+    }
+
     func copyAndAutoPastePlainText(_ text: String, targetApp: NSRunningApplication?) {
         let pb = NSPasteboard.general
         pb.clearContents()
@@ -213,6 +221,10 @@ final class ClipboardMonitorService {
 
         if let ignore = ignoreNextChangeCount, ignore == current {
             ignoreNextChangeCount = nil
+            return
+        }
+        if ignorePendingChangeCount > 0 {
+            ignorePendingChangeCount -= 1
             return
         }
 

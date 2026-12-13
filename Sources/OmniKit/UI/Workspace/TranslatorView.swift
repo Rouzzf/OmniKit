@@ -17,8 +17,10 @@ struct TranslatorView: View {
     @State private var translationTask: Task<Void, Never>?
     @State private var suppressNextTargetChange = false
     @State private var showClearHistoryConfirm = false
-    @State private var sidebarTab = 0 // 0 = History, 1 = Vocabulary
+    @State private var sidebarTab = 0 // 0 = History, 1 = Vocabulary, 2 = Glossary
     @State private var vocabQuery = ""
+    @State private var newGlossarySource = ""
+    @State private var newGlossaryTarget = ""
     @State private var isImageDropTargeted = false
 
     private var service: TranslationService {
@@ -361,13 +363,14 @@ struct TranslatorView: View {
 
             Divider().opacity(0.5)
 
-            // Right Sidebar: History & Vocabulary Wordbook
+            // Right Sidebar: History, Vocabulary Wordbook & Personal Glossary
             VStack(spacing: 0) {
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     OmniSegmentedControl(
                         options: [
-                            (0, OmniL10n.locf("记录 (%@)", "\(service.history.count)")),
-                            (1, OmniL10n.locf("生词本 (%@)", "\(service.vocabulary.count)"))
+                            (0, OmniL10n.loc("记录")),
+                            (1, OmniL10n.loc("生词本")),
+                            (2, OmniL10n.loc("术语库"))
                         ],
                         selection: $sidebarTab
                     )
@@ -386,8 +389,8 @@ struct TranslatorView: View {
                                 showClearHistoryConfirm = true
                             }
                         }
-                    } else {
-                        Text(OmniL10n.loc("生词本"))
+                    } else if sidebarTab == 1 {
+                        Text(OmniL10n.locf("生词本 (%@)", "\(service.vocabulary.count)"))
                             .font(OmniFont.secondaryMedium)
                         Spacer()
                         if !service.vocabulary.isEmpty {
@@ -395,6 +398,10 @@ struct TranslatorView: View {
                                 exportVocabularyCSVPanel()
                             }
                         }
+                    } else {
+                        Text(OmniL10n.locf("个人术语库 (%@)", "\(service.glossary.count)"))
+                            .font(OmniFont.secondaryMedium)
+                        Spacer()
                     }
                 }
                 .padding(.horizontal, 12)
@@ -441,7 +448,7 @@ struct TranslatorView: View {
                             .padding(10)
                         }
                     }
-                } else {
+                } else if sidebarTab == 1 {
                     OmniSearchField(placeholder: OmniL10n.loc("筛选生词本…"), text: $vocabQuery)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
@@ -502,6 +509,67 @@ struct TranslatorView: View {
                             }
                             .padding(.horizontal, 10)
                             .padding(.bottom, 10)
+                        }
+                    }
+                } else {
+                    VStack(spacing: 6) {
+                        TextField(OmniL10n.loc("原文术语（如 OmniKit / Kubernetes）"), text: $newGlossarySource)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 11.5))
+                        HStack(spacing: 6) {
+                            TextField(OmniL10n.loc("固定译法（保留原文或指定翻译）"), text: $newGlossaryTarget)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 11.5))
+                            OmniActionButton(title: OmniL10n.loc("添加"), systemImage: "plus", role: .primary, height: 24) {
+                                if service.addGlossaryTerm(sourceTerm: newGlossarySource, targetTerm: newGlossaryTarget) != nil {
+                                    newGlossarySource = ""
+                                    newGlossaryTarget = ""
+                                    OmniHaptics.alignment()
+                                }
+                            }
+                            .disabled(newGlossarySource.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                || newGlossaryTarget.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                    .padding(10)
+
+                    Divider().opacity(0.45)
+
+                    if service.glossary.isEmpty {
+                        OmniEmptyState(
+                            icon: "text.badge.checkmark",
+                            title: OmniL10n.loc("暂无自定义术语"),
+                            subtitle: OmniL10n.loc("添加专有名词或固定译法后，翻译结果将优先遵守个人术语库")
+                        )
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 6) {
+                                ForEach(service.glossary) { term in
+                                    OmniCard(padding: 9, cornerRadius: 9) {
+                                        HStack(spacing: 6) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(term.sourceTerm)
+                                                    .font(.system(size: 12, weight: .semibold))
+                                                    .lineLimit(1)
+                                                Text("→ \(term.targetTerm)")
+                                                    .font(.system(size: 11.5))
+                                                    .foregroundStyle(.indigo)
+                                                    .lineLimit(1)
+                                            }
+                                            Spacer()
+                                            Button {
+                                                service.removeGlossaryTerm(id: term.id)
+                                            } label: {
+                                                Image(systemName: "trash")
+                                                    .font(.system(size: 10))
+                                                    .foregroundStyle(.tertiary)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(10)
                         }
                     }
                 }

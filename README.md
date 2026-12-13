@@ -20,13 +20,13 @@
 
 ---
 
-**OmniKit v2.3.0** brings **57 native macOS tools** into one interconnected productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
+**OmniKit v2.4.0** brings **57+ native macOS tools** into one interconnected Apple-crafted productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
 
-## What's New in v2.3.0
+## What's New in v2.4.0
 
-- **Screenshot Beautifier Studio & Smart Auto-Redact**: Live CoreGraphics canvas studio (`B` from Overlay, `Beautify` from Long Capture, context menu from Pin) with 7 gradient presets, padding/corner-radius/shadow/aspect-ratio controls, Light/Dark window chrome, full-resolution Copy/Save/Pin, plus one-click Vision `Smart Auto-Redact` (`M`, powered by `SensitiveDataDetector` for API keys, JWTs, emails, phones, IPv4 & Luhn-checked cards) and single-`⌘Z` batch undo.
-- **Clipboard 3.0 Image OCR & Translator 3.0 Vocabulary**: Background Vision OCR indexing on copied PNG/TIFF screenshots (`ocrText`) with inline extract copy and instant `cb `/`clip ` + `sn `/`snip ` search prefixes in Command Palette (`⌥Space`); persistent Vocabulary Book with Star save in HUD/Workspace + RFC-4180 CSV export, drag-and-drop Finder image OCR translation, and **Pause Translation Overlays During Focus**.
-- **AI Multi-Profile Keychain Switcher, Verified Updater & Modularization**: Save/switch multiple Keychain-backed AI configurations (`Profiles` menu & `aiprofile:` Command Palette entries), verify GitHub Release DMG downloads via `SHA256SUMS.txt` (`CryptoKit`), modular `AppState` extensions, **2,914** verified 6-locale keys, and **172** passing unit tests.
+- **Apple Craft Polish, OmniNotch Hub & Screenshot Quick Access**: Added gliding `matchedGeometryEffect` controls, `.ultraThinMaterial` HUDs with specular borders, Trackpad `OmniHaptics`, hover-expand Menu Bar collapse (`<`), opt-in **OmniNotch** (physical Notch + Dynamic Pill live activities & drag-drop tray), and CleanShot-style bottom-right **Screenshot Quick Access** drag card.
+- **App-In-Place Translation, Action Pill & Personal Glossary**: Translate & replace text directly inside any input field (`⌃⌥E`), act right from the Apple-glass selection **Action Pill** (Translate / AI Explain / AI Polish / Plain Copy) with Terminal/editor exclusions, and enforce **Personal Glossary** terms across both AI and free engines.
+- **Apple Silicon Wattage, Full Brew GUI, Docker Resources & LaunchAgents**: Live system/PD-adapter/SoC CPU·GPU·ANE power telemetry + Menu Bar `PWR` + **80% Charge Alert**, full **Homebrew Manager** (`leaves`/Casks/Pin/Doctor/Cleanup/`Brewfile`), Docker Images/Volumes/Stats/Prune/Shell hub, Xcode DeviceSupport & **LaunchAgents Inspector**, **3,005** verified 6-locale keys, and **177** passing unit tests.
 
 ## Screenshots
 
@@ -163,7 +163,7 @@ On first launch (or anytime in **Settings → Module Toggles**), choose a preset
 
 ### Option 1: Universal DMG or Homebrew Tap (macOS 14.0+ Sonoma / Sequoia, $0 Open-Source Builds)
 
-Download `OmniKit-v2.3.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
+Download `OmniKit-v2.4.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
 
 Or install via Homebrew by tapping this repository directly:
 
@@ -196,7 +196,7 @@ bash scripts/setup_local_codesign.sh
 python3 scripts/check_i18n.py --strict
 ruby -c Casks/omnikit.rb
 
-# Run unit tests (172 tests)
+# Run unit tests (177 tests)
 swift test
 
 # Build native .app bundle (add --universal for arm64 + x86_64 fat binary)
@@ -243,7 +243,7 @@ OmniKit/
 │       ├── App/                  # AppDelegate (single-instance), AppState (sleep/wake), Hotkeys, MenuBar
 │       ├── Services/             # Unified AI, ScreenRecorder, MeetingReminder, Clipboard, Proxy, Tunnels, Privacy...
 │       └── UI/                   # Popover, Command Palette, Onboarding, Settings (6 tabs), Mini Calendar, 57 Tool Views
-├── Tests/OmniKitTests/           # 172 unit tests covering OmniKitCore engines
+├── Tests/OmniKitTests/           # 177 unit tests covering OmniKitCore engines
 ├── examples/extensions/          # Community omnikit-extension.json starter extensions
 ├── docs/EXTENSIONS.md            # Community extension manifest specification
 └── scripts/                      # build_app.sh (--universal), build_dmg.sh, check_i18n.py, setup_local_codesign.sh, update_cask.sh
@@ -279,6 +279,10 @@ OmniKit/
   - [x] **Screenshot Beautifier Studio & Smart Auto-Redact**: 7 gradient presets, padding/corner-radius/shadow/aspect-ratio controls, Light/Dark window chrome, full-res Copy/Save/Pin (`B` / Long Capture / Pin), plus Vision `Smart Auto-Redact` (`M`, `SensitiveDataDetector` for secrets & PII) with single-`⌘Z` batch undo
   - [x] **Clipboard 3.0 Image OCR & Translator 3.0 Vocabulary**: Background Vision OCR indexing + `cb `/`sn ` Command Palette quick scopes, Star Vocabulary Book + CSV export, Finder image drag-drop OCR translate, and Focus Translation DND pause
   - [x] **AI Multi-Profile Switcher, Verified Updater & Modularization**: Keychain AI profile switcher (`aiprofile:` palette entries), SHA-256 `CryptoKit` GitHub Release DMG verification, modular `AppState` extensions, **2,914** 6-locale keys, and **172** unit tests
+- [x] **v2.4.0**:
+  - [x] **Apple Craft UI, OmniNotch Hub & Screenshot Quick Access**: `matchedGeometryEffect` gliding controls, specular `.ultraThinMaterial` HUDs, `OmniHaptics`, hover-expand Menu Bar collapse, adaptive **OmniNotch** + file drop tray, and CleanShot-style bottom-right **Screenshot Quick Access Card**
+  - [x] **App-In-Place Translation, Action Pill & Personal Glossary**: Active-field text translation/replacement (`⌃⌥E`), multi-action selection pill (`Translate`/`AI Explain`/`AI Polish`/`Plain Copy`) with per-app exclusions, and persistent `TranslationGlossaryStore`
+  - [x] **Power Telemetry, Full Brew GUI, Docker Resources & LaunchAgents**: Live System/PD-Adapter/SoC wattage + Menu Bar `PWR` + 80% Charge Alert, full Homebrew Manager (`leaves`/Casks/Pin/Doctor/Cleanup/`Brewfile`), Docker Images/Volumes/Stats/Prune/Shell, LaunchAgents ghost inspector, **3,005** 6-locale keys, and **177** unit tests
 
 ---
 

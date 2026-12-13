@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var shortcutCheatsheetController: ShortcutCheatsheetController?
     private var keystrokeHUDController: KeystrokeHUDController?
     private var onboardingWindowController: OnboardingWindowController?
+    private var omniNotchController: OmniNotchController?
     private var standaloneToolManager: StandaloneToolManager?
     private var reopenObserver: NSObjectProtocol?
 
@@ -44,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         shortcutCheatsheetController = ShortcutCheatsheetController(appState: appState)
         keystrokeHUDController = KeystrokeHUDController()
         onboardingWindowController = OnboardingWindowController(appState: appState)
+        omniNotchController = OmniNotchController(appState: appState)
         appState.screenRecorderService.keystrokeHUDController = keystrokeHUDController
         standaloneToolManager = StandaloneToolManager(appState: appState)
 
@@ -109,6 +111,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         appState.onMenuBarCollapseChanged = { [weak self] in
             self?.menuBarController.syncMenuBarCollapse()
         }
+        appState.onOmniNotchChanged = { [weak self] _ in
+            self?.omniNotchController?.syncEnabled()
+        }
+        appState.onPowerSleepChanged = { [weak self] sleeping in
+            self?.omniNotchController?.setPausedForSleep(sleeping)
+        }
         appState.onShowOnboarding = { [weak self] in
             self?.menuBarController.closePopover()
             self?.onboardingWindowController?.show()
@@ -136,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.standaloneToolManager?.syncAppearance(mode)
             self?.menuBarController.syncAppearance(mode)
             self?.onboardingWindowController?.syncAppearance(mode)
+            self?.omniNotchController?.syncAppearance(mode)
         }
         appState.onLanguageChanged = { [weak self] _ in
             self?.setupMainMenu()
@@ -175,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.reopenObserver = nil
         }
         keystrokeHUDController?.shutdown()
+        omniNotchController?.shutdown()
         appState?.tunnelService.stopAll(waitForTermination: true)
         appState?.packetCaptureService.stopForTermination()
         appState?.keepAwake.deactivate(showToast: false)

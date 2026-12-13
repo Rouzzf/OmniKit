@@ -708,6 +708,7 @@ struct SettingsView: View {
                     Toggle(appState.t("显示实时网速 (↑上行 / ↓下行双行)", "Show Network Rate (↑/↓)"), isOn: $appState.showNetInMenuBar)
                     Toggle(appState.t("显示磁盘 I/O 速率 (R / W 双行)", "Show Disk I/O (R/W)"), isOn: $appState.showDiskIOInMenuBar)
                     Toggle(appState.t("显示电池电量与充电状态", "Show Battery & Charging"), isOn: $appState.showBatteryInMenuBar)
+                    Toggle(OmniL10n.loc("显示实时整机功耗 (W)"), isOn: $appState.showPowerInMenuBar)
                     Toggle(appState.t("在菜单栏显示下一场会议倒计时（60 分钟内）", "Show Next Meeting Countdown (Within 60m)"), isOn: $appState.showNextMeetingInMenuBar)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -723,6 +724,7 @@ struct SettingsView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                     if appState.enableMenuBarCollapse {
+                        Toggle(OmniL10n.loc("鼠标悬停「<」自动展开收纳的菜单栏图标"), isOn: $appState.enableMenuBarHoverExpand)
                         HStack(spacing: 10) {
                             OmniActionButton(title: appState.t("切换折叠/展开", "Toggle Collapse"), systemImage: "menubar.rectangle", role: .secondary, height: 26) {
                                 appState.onToggleMenuBarCollapse?()
@@ -736,6 +738,18 @@ struct SettingsView: View {
                             )
                         }
                     }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            OmniCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(OmniL10n.loc("OmniNotch 灵动岛交互中枢"))
+                        .font(.system(size: 13.5, weight: .semibold))
+                    Toggle(OmniL10n.loc("启用顶部自适应灵动岛 / 药丸状态栏（悬停展开 & 拖入中转文件）"), isOn: $appState.enableOmniNotch)
+                    Text(OmniL10n.loc("有刘海的 MacBook 贴合刘海展开，外接显示器自动切换为顶部居中灵动药丸；关闭时零后台监听与零内存占用。",))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -853,6 +867,8 @@ struct SettingsView: View {
                     ))
 
                     Toggle(appState.t("在程序坞 (Dock) 中显示应用图标", "Show OmniKit icon in Dock"), isOn: $appState.showDockIcon)
+                    Toggle(OmniL10n.loc("截图复制或保存后在屏幕右下角显示迷你快传悬浮卡"), isOn: $appState.showScreenshotQuickAccess)
+                    Toggle(OmniL10n.loc("电池充电至 80% 时弹出护电池提醒"), isOn: $appState.batteryChargeAlertEnabled)
 
                     Divider().opacity(0.45)
 

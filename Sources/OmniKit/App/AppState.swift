@@ -211,6 +211,9 @@ final class AppState {
     var showBatteryInMenuBar: Bool {
         didSet { UserDefaults.standard.set(showBatteryInMenuBar, forKey: Keys.showBattery) }
     }
+    var showPowerInMenuBar: Bool {
+        didSet { UserDefaults.standard.set(showPowerInMenuBar, forKey: Keys.showPower) }
+    }
     var showDockIcon: Bool {
         didSet {
             UserDefaults.standard.set(showDockIcon, forKey: Keys.showDock)
@@ -223,12 +226,35 @@ final class AppState {
             onMenuBarCollapseChanged?()
         }
     }
+    var enableMenuBarHoverExpand: Bool {
+        didSet {
+            UserDefaults.standard.set(enableMenuBarHoverExpand, forKey: Keys.enableMenuBarHoverExpand)
+            onMenuBarCollapseChanged?()
+        }
+    }
     var menuBarAutoRehideSeconds: Int {
         didSet {
             UserDefaults.standard.set(menuBarAutoRehideSeconds, forKey: Keys.menuBarAutoRehideSeconds)
             onMenuBarCollapseChanged?()
         }
     }
+    var enableOmniNotch: Bool {
+        didSet {
+            UserDefaults.standard.set(enableOmniNotch, forKey: Keys.enableOmniNotch)
+            onOmniNotchChanged?(enableOmniNotch)
+        }
+    }
+    var showScreenshotQuickAccess: Bool {
+        didSet {
+            UserDefaults.standard.set(showScreenshotQuickAccess, forKey: Keys.showScreenshotQuickAccess)
+        }
+    }
+    var batteryChargeAlertEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(batteryChargeAlertEnabled, forKey: Keys.batteryChargeAlert80)
+        }
+    }
+    @ObservationIgnored private var didAlertBattery80 = false
     var activeRolePreset: RolePresetKind? {
         didSet {
             if let activeRolePreset {
@@ -285,6 +311,8 @@ final class AppState {
     var onToggleKeystrokeHUD: (() -> Void)?
     var onToggleMenuBarCollapse: (() -> Void)?
     var onMenuBarCollapseChanged: (() -> Void)?
+    var onOmniNotchChanged: ((Bool) -> Void)?
+    var onPowerSleepChanged: ((Bool) -> Void)?
     var onShowOnboarding: (() -> Void)?
     var onAppearanceChanged: ((AppAppearanceMode) -> Void)?
     var onLanguageChanged: ((AppLanguage) -> Void)?
@@ -315,6 +343,7 @@ final class AppState {
         static let showNet = "omnikit.menuBar.showNet"
         static let showDiskIO = "omnikit.menuBar.showDiskIO"
         static let showBattery = "omnikit.menuBar.showBattery"
+        static let showPower = "omnikit.menuBar.showPower"
         static let showDock = "omnikit.showDockIcon"
         static let appearanceMode = "omnikit.appearanceMode"
         static let defaultPanelsPinned = "omnikit.defaultPanelsPinned"
@@ -324,7 +353,11 @@ final class AppState {
         static let pinnedHubTools = "omnikit.hub.pinned"
         static let recentHubTools = "omnikit.hub.recent"
         static let enableMenuBarCollapse = "omnikit.menuBar.collapse"
+        static let enableMenuBarHoverExpand = "omnikit.menuBar.hoverExpand"
         static let menuBarAutoRehideSeconds = "omnikit.menuBar.rehideSeconds"
+        static let enableOmniNotch = "omnikit.enableOmniNotch"
+        static let showScreenshotQuickAccess = "omnikit.screenshot.quickAccess"
+        static let batteryChargeAlert80 = "omnikit.battery.chargeAlert80"
         static let activeRolePreset = "omnikit.rolePreset"
         static let hasCompletedOnboarding = "omnikit.hasCompletedOnboarding"
         static let appLanguage = "omnikit.appLanguage"
@@ -472,13 +505,18 @@ final class AppState {
         self.showNetInMenuBar = defaults.object(forKey: Keys.showNet) as? Bool ?? false
         self.showDiskIOInMenuBar = defaults.object(forKey: Keys.showDiskIO) as? Bool ?? false
         self.showBatteryInMenuBar = defaults.object(forKey: Keys.showBattery) as? Bool ?? false
+        self.showPowerInMenuBar = defaults.object(forKey: Keys.showPower) as? Bool ?? false
         self.showDockIcon = defaults.object(forKey: Keys.showDock) as? Bool ?? false
         self.defaultPanelsPinned = defaults.object(forKey: Keys.defaultPanelsPinned) as? Bool ?? false
         self.enableDropShelfShake = defaults.object(forKey: Keys.enableDropShelfShake) as? Bool ?? true
         self.autoCloseQuickPanelsOnBlur = defaults.object(forKey: Keys.autoCloseQuickPanelsOnBlur) as? Bool ?? false
         self.dragSnapEnabled = defaults.object(forKey: Keys.dragSnapEnabled) as? Bool ?? false
         self.enableMenuBarCollapse = defaults.object(forKey: Keys.enableMenuBarCollapse) as? Bool ?? false
+        self.enableMenuBarHoverExpand = defaults.object(forKey: Keys.enableMenuBarHoverExpand) as? Bool ?? true
         self.menuBarAutoRehideSeconds = defaults.object(forKey: Keys.menuBarAutoRehideSeconds) as? Int ?? 8
+        self.enableOmniNotch = defaults.object(forKey: Keys.enableOmniNotch) as? Bool ?? false
+        self.showScreenshotQuickAccess = defaults.object(forKey: Keys.showScreenshotQuickAccess) as? Bool ?? true
+        self.batteryChargeAlertEnabled = defaults.object(forKey: Keys.batteryChargeAlert80) as? Bool ?? false
         self.activeRolePreset = defaults.string(forKey: Keys.activeRolePreset).flatMap(RolePresetKind.init(rawValue:))
         self.hasCompletedOnboarding = defaults.object(forKey: Keys.hasCompletedOnboarding) as? Bool ?? false
         let initialLanguage = defaults.string(forKey: Keys.appLanguage).flatMap(AppLanguage.init(rawValue:)) ?? .system
@@ -514,6 +552,9 @@ final class AppState {
                 return self.aiService.config
             }
             inputPeripheralsService.clipboardMonitor = clipboardService
+            screenshotService.shouldShowQuickAccess = { [weak self] in
+                self?.showScreenshotQuickAccess ?? false
+            }
             hotkeyManager.onTrigger = { [weak self] action in
                 self?.handleHotkey(action)
             }
@@ -717,6 +758,19 @@ final class AppState {
                 accent: .orange
             )
         }
+
+        if batteryChargeAlertEnabled && snap.hasBattery {
+            if !snap.isPluggedIn || snap.batteryPercent < 75 {
+                didAlertBattery80 = false
+            } else if snap.isPluggedIn && snap.isCharging && snap.batteryPercent >= 80 && !didAlertBattery80 {
+                didAlertBattery80 = true
+                ToastHUDController.shared.show(
+                    message: OmniL10n.locf("电池已充至 %.0f%%，建议拔除电源以延长寿命", snap.batteryPercent),
+                    symbol: "battery.75",
+                    accent: .green
+                )
+            }
+        }
     }
 
     func applySanitizedPreviewNetwork(
@@ -831,6 +885,8 @@ final class AppState {
             triggerScrollingScreenshot()
         case .regionWatchTranslate:
             triggerRegionWatchTranslate()
+        case .inPlaceTranslate:
+            triggerInPlaceTranslation()
         case .windowLeftHalf:
             triggerWindowSnap(.leftHalf)
         case .windowRightHalf:
@@ -1052,6 +1108,18 @@ final class AppState {
             guard let self else { return }
             self.regionWatchTranslateService.start(permissionManager: self.permissionManager, translationService: self.translationService)
         }
+    }
+
+    func triggerInPlaceTranslation() {
+        onClosePopover?()
+        let front = NSWorkspace.shared.frontmostApplication
+        let targetApp = (front?.bundleIdentifier != Bundle.main.bundleIdentifier)
+            ? front
+            : windowManager.lastExternalApplication
+        translationService.performInPlaceInputTranslation(
+            targetApp: targetApp,
+            clipboardMonitor: clipboardService
+        )
     }
 
     func triggerScrollingScreenshot() {
@@ -1321,6 +1389,7 @@ final class AppState {
         meetingReminderService.pauseForSleep()
         windowManager.setDragSnapEnabled(false, permissionManager: permissionManager)
         regionWatchTranslateService.stop()
+        onPowerSleepChanged?(true)
     }
 
     private func resumeBackgroundTelemetryAfterWake() {
@@ -1329,6 +1398,7 @@ final class AppState {
         syncServicesWithModules()
         privacyGuardService.resumeFromSleep()
         meetingReminderService.resumeFromSleep()
+        onPowerSleepChanged?(false)
     }
 
 }

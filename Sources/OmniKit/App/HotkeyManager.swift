@@ -135,6 +135,7 @@ enum HotkeyAction: UInt32, CaseIterable {
     case aiAssistant = 28
     case scrollingCapture = 29
     case regionWatchTranslate = 30
+    case inPlaceTranslate = 31
 
     var requiredModule: ModuleID? {
         switch self {
@@ -146,7 +147,7 @@ enum HotkeyAction: UInt32, CaseIterable {
         case .dropShelf: return .dropShelf
         case .trafficMonitor: return .trafficMonitor
         case .packetCapture: return .packetCapture
-        case .translateSelection, .screenshotTranslate, .regionWatchTranslate: return .translator
+        case .translateSelection, .screenshotTranslate, .regionWatchTranslate, .inPlaceTranslate: return .translator
         case .rightClickMenu: return .rightClickHelper
         case .tunnelManager: return .tunnelManager
         case .scratchpad: return .scratchpad
@@ -206,6 +207,8 @@ enum HotkeyAction: UInt32, CaseIterable {
             return HotkeyCombo(keyCode: UInt32(kVK_ANSI_L), carbonModifiers: UInt32(controlKey | optionKey))
         case .regionWatchTranslate:
             return HotkeyCombo(keyCode: UInt32(kVK_ANSI_T), carbonModifiers: UInt32(controlKey | optionKey))
+        case .inPlaceTranslate:
+            return HotkeyCombo(keyCode: UInt32(kVK_ANSI_E), carbonModifiers: UInt32(controlKey | optionKey))
         case .windowLeftHalf:
             return HotkeyCombo(keyCode: UInt32(kVK_LeftArrow), carbonModifiers: UInt32(controlKey | optionKey))
         case .windowRightHalf:
@@ -252,6 +255,7 @@ enum HotkeyAction: UInt32, CaseIterable {
         case .aiAssistant: return OmniL10n.loc("AI 智能助手")
         case .scrollingCapture: return OmniL10n.loc("滚动长截图")
         case .regionWatchTranslate: return OmniL10n.loc("区域持续翻译")
+        case .inPlaceTranslate: return OmniL10n.loc("输入框内就地翻译")
         }
     }
 }

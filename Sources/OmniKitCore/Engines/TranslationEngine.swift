@@ -330,7 +330,8 @@ public enum TranslationEngine {
         text: String,
         source: TranslationLanguage = .auto,
         target: TranslationLanguage = .zhHans,
-        customAPI: CustomTranslateAPIConfig? = nil
+        customAPI: CustomTranslateAPIConfig? = nil,
+        glossaryPrompt: String? = nil
     ) async -> TranslationResult {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedTarget = resolveTargetLanguage(source: source, preferredTarget: target, text: trimmed)
@@ -351,7 +352,7 @@ public enum TranslationEngine {
 
         // 1. Custom OpenAI-compatible API if configured (do not silently leak to third-party endpoints on failure)
         if let api = customAPI, api.isConfigured {
-            switch await translateViaCustomAPI(text: trimmed, target: resolvedTarget, config: api) {
+            switch await translateViaCustomAPI(text: trimmed, target: resolvedTarget, config: api, glossaryPrompt: glossaryPrompt) {
             case .success(let customText):
                 let ms = max(1, Int((Date().timeIntervalSince(start) * 1000).rounded()))
                 return TranslationResult(
@@ -508,20 +509,25 @@ public enum TranslationEngine {
     private static func translateViaCustomAPI(
         text: String,
         target: TranslationLanguage,
-        config apiConfig: CustomTranslateAPIConfig
+        config apiConfig: CustomTranslateAPIConfig,
+        glossaryPrompt: String? = nil
     ) async -> CustomAPIResult {
         let base = apiConfig.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let endpointString = base.hasSuffix("/chat/completions") ? base : "\(base)/chat/completions"
         guard let url = URL(string: endpointString) else { return .failure(OmniL10n.loc("API 地址无效")) }
 
         let modelName = apiConfig.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        var sysPrompt = "You are a precise technical translator. Translate the user's input cleanly into \(target.title). Return only the translated result without extra explanation."
+        if let glossaryPrompt, !glossaryPrompt.isEmpty {
+            sysPrompt += " \(glossaryPrompt)"
+        }
         let body: [String: Any] = [
             "model": modelName.isEmpty ? "gpt-4o-mini" : modelName,
             "temperature": 0.2,
             "messages": [
                 [
                     "role": "system",
-                    "content": "You are a precise technical translator. Translate the user's input cleanly into \(target.title). Return only the translated result without extra explanation."
+                    "content": sysPrompt
                 ],
                 [
                     "role": "user",

@@ -102,6 +102,28 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum OmniHaptics {
+    @MainActor
+    static func alignment() {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+    }
+
+    @MainActor
+    static func levelChange() {
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .default)
+    }
+
+    @MainActor
+    static func generic() {
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .default)
+    }
+}
+
+enum OmniMotion {
+    static let snappy: Animation = .spring(response: 0.26, dampingFraction: 0.84)
+    static let gentle: Animation = .spring(response: 0.34, dampingFraction: 0.86)
+}
+
 enum OmniPalette {
     static func windowBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark
@@ -148,15 +170,31 @@ enum OmniPalette {
     static func specularBorder(_ scheme: ColorScheme) -> LinearGradient {
         if scheme == .dark {
             return LinearGradient(
-                colors: [Color.white.opacity(0.11), Color.white.opacity(0.05)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                colors: [Color.white.opacity(0.16), Color.white.opacity(0.05)],
+                startPoint: .top,
+                endPoint: .bottom
             )
         } else {
             return LinearGradient(
-                colors: [Color.black.opacity(0.055), Color.black.opacity(0.09)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                colors: [Color.white.opacity(0.70), Color.black.opacity(0.09)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+
+    static func topSpecularBorder(_ scheme: ColorScheme) -> LinearGradient {
+        if scheme == .dark {
+            return LinearGradient(
+                colors: [Color.white.opacity(0.22), Color.white.opacity(0.04)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        } else {
+            return LinearGradient(
+                colors: [Color.white.opacity(0.85), Color.black.opacity(0.10)],
+                startPoint: .top,
+                endPoint: .bottom
             )
         }
     }
@@ -304,6 +342,7 @@ struct OmniActionButton: View {
                 if let systemImage {
                     Image(systemName: systemImage)
                         .font(.system(size: 11.5, weight: .semibold))
+                        .symbolRenderingMode(.hierarchical)
                 }
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
@@ -369,6 +408,7 @@ struct OmniPillToggle: View {
 
 struct OmniSegmentedControl<Option: Hashable>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var segNS
     let options: [(value: Option, label: String)]
     @Binding var selection: Option
 
@@ -377,7 +417,10 @@ struct OmniSegmentedControl<Option: Hashable>: View {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                 let isSelected = selection == option.value
                 Button {
-                    selection = option.value
+                    withAnimation(OmniMotion.snappy) {
+                        selection = option.value
+                    }
+                    OmniHaptics.alignment()
                 } label: {
                     Text(option.label)
                         .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
@@ -386,11 +429,18 @@ struct OmniSegmentedControl<Option: Hashable>: View {
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 10)
                         .frame(height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isSelected ? OmniPalette.elevatedFill(colorScheme) : Color.clear)
-                        )
-                        .shadow(color: isSelected ? OmniPalette.shadowColor(colorScheme) : .clear, radius: 1.5, y: 0.5)
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(OmniPalette.elevatedFill(colorScheme))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .strokeBorder(OmniPalette.topSpecularBorder(colorScheme), lineWidth: 0.5)
+                                    )
+                                    .shadow(color: OmniPalette.shadowColor(colorScheme), radius: 1.5, y: 0.5)
+                                    .matchedGeometryEffect(id: "omniSegCapsule", in: segNS)
+                            }
+                        }
                 }
                 .buttonStyle(.plain)
             }

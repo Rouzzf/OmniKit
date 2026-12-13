@@ -27,6 +27,7 @@ final class MenuBarController: NSObject {
     // Menu bar icon collapse (Ice / Hidden Bar style)
     private var collapseToggleItem: NSStatusItem?
     private var collapseSpacerItem: NSStatusItem?
+    private var collapseHoverTracker: CollapseHoverTrackerView?
     private let collapsedDefaultsKey = "omnikit.menuBarCollapsed"
     private var isMenuBarCollapsed = UserDefaults.standard.bool(forKey: "omnikit.menuBarCollapsed")
     private var autoRehideTimer: Timer?
@@ -55,6 +56,8 @@ final class MenuBarController: NSObject {
         autoRehideTimer = nil
 
         guard appState.enableMenuBarCollapse else {
+            collapseHoverTracker?.removeFromSuperview()
+            collapseHoverTracker = nil
             if let t = collapseToggleItem { NSStatusBar.system.removeStatusItem(t) }
             if let s = collapseSpacerItem { NSStatusBar.system.removeStatusItem(s) }
             collapseToggleItem = nil
@@ -75,6 +78,24 @@ final class MenuBarController: NSObject {
             toggle.button?.target = self
             toggle.button?.action = #selector(handleCollapseToggle)
             collapseToggleItem = toggle
+        }
+        if appState.enableMenuBarHoverExpand, let btn = collapseToggleItem?.button {
+            if collapseHoverTracker == nil {
+                let tracker = CollapseHoverTrackerView(frame: btn.bounds)
+                tracker.autoresizingMask = [.width, .height]
+                tracker.onHoverEntered = { [weak self] in
+                    guard let self, self.isMenuBarCollapsed else { return }
+                    self.isMenuBarCollapsed = false
+                    UserDefaults.standard.set(false, forKey: self.collapsedDefaultsKey)
+                    self.applyCollapseState()
+                    OmniHaptics.alignment()
+                }
+                btn.addSubview(tracker)
+                collapseHoverTracker = tracker
+            }
+        } else {
+            collapseHoverTracker?.removeFromSuperview()
+            collapseHoverTracker = nil
         }
         applyCollapseState()
     }
@@ -613,6 +634,15 @@ struct MenuBarStatusLabelView: View {
                         valueColor: appState.metrics.isCharging ? .green : .primary
                     )
                 }
+                if appState.showPowerInMenuBar,
+                   let sysW = appState.metrics.systemPowerWatts ?? appState.metrics.batteryPowerWatts {
+                    sensorColumn(
+                        label: "PWR",
+                        value: String(format: "%.1fW", sysW),
+                        width: 38,
+                        valueColor: sysW >= 35 ? .orange : .primary
+                    )
+                }
             }
 
             if appState.isEnabled(.focusTimer) && appState.focusTimerService.isRunning {
@@ -639,6 +669,7 @@ struct MenuBarStatusLabelView: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(valueColor)
                 .monospacedDigit()
+                .contentTransition(.numericText())
         }
         .frame(width: width, alignment: .center)
     }
@@ -654,6 +685,7 @@ struct MenuBarStatusLabelView: View {
                     .font(.system(size: 8.5, weight: .medium))
                     .foregroundStyle(Color.primary.opacity(0.78))
                     .monospacedDigit()
+                    .contentTransition(.numericText())
                     .lineLimit(1)
             }
             HStack(spacing: 2) {
@@ -665,9 +697,40 @@ struct MenuBarStatusLabelView: View {
                     .font(.system(size: 8.5, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .monospacedDigit()
+                    .contentTransition(.numericText())
                     .lineLimit(1)
             }
         }
         .frame(minWidth: width, alignment: .leading)
+    }
+}
+
+@MainActor
+private final class CollapseHoverTrackerView: NSView {
+    var onHoverEntered: (() -> Void)?
+    private var trackingAreaRef: NSTrackingArea?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // Let clicks pass straight through to NSStatusBarButton
+        nil
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef {
+            removeTrackingArea(trackingAreaRef)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHoverEntered?()
     }
 }

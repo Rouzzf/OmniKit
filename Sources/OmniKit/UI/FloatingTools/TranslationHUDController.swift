@@ -165,9 +165,42 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
         pendingBadgeText = text
         badgeAutoHideTask?.cancel()
 
+        let showAI = appState.isAIReady
+        let badgeWidth: CGFloat = showAI ? 116 : 64
+        let badgeHeight: CGFloat = 28
+
+        let pill = SelectionActionPillView(
+            showAI: showAI,
+            onTranslate: { [weak self] in
+                guard let self else { return }
+                let captured = self.pendingBadgeText
+                let loc = NSEvent.mouseLocation
+                self.presentHUD(for: captured, at: loc, sourceLabel: OmniL10n.loc("划词气泡"))
+            },
+            onAIExplain: { [weak self] in
+                guard let self else { return }
+                let captured = self.pendingBadgeText
+                self.hideSelectionBadge()
+                self.appState.openAIAssistant(action: .explainError, initialInput: captured, autoRun: true)
+            },
+            onAIPolish: { [weak self] in
+                guard let self else { return }
+                let captured = self.pendingBadgeText
+                self.hideSelectionBadge()
+                self.appState.openAIAssistant(action: .polish, initialInput: captured, autoRun: true)
+            },
+            onCopyPlain: { [weak self] in
+                guard let self else { return }
+                let captured = self.pendingBadgeText
+                self.hideSelectionBadge()
+                self.appState.clipboardService.copyPlainText(captured, toastMessage: OmniL10n.loc("已复制纯文本"))
+                OmniHaptics.alignment()
+            }
+        )
+
         if badgeWindow == nil {
             let win = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 34, height: 30),
+                contentRect: NSRect(x: 0, y: 0, width: badgeWidth, height: badgeHeight),
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
@@ -178,35 +211,16 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
             win.hidesOnDeactivate = false
             win.hasShadow = true
             win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-
-            let pill = Button { [weak self] in
-                guard let self else { return }
-                let captured = self.pendingBadgeText
-                let loc = NSEvent.mouseLocation
-                self.presentHUD(for: captured, at: loc, sourceLabel: OmniL10n.loc("划词气泡"))
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "character.book.closed.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text(OmniL10n.loc("译"))
-                        .font(.system(size: 11.5, weight: .bold))
-                }
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 26)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.indigo))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 0.8))
-            }
-            .buttonStyle(.plain)
-
-            win.contentViewController = NSHostingController(rootView: pill)
             badgeWindow = win
         }
+        badgeWindow?.appearance = appState.appearanceMode.nsAppearance
+        badgeWindow?.contentViewController = NSHostingController(rootView: pill)
 
-        positionWindow(badgeWindow, near: point, width: 38, height: 28)
+        positionWindow(badgeWindow, near: point, width: badgeWidth, height: badgeHeight)
         badgeWindow?.orderFrontRegardless()
 
         badgeAutoHideTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(4.0))
+            try? await Task.sleep(for: .seconds(4.5))
             guard !Task.isCancelled else { return }
             self?.hideSelectionBadge()
         }
@@ -546,5 +560,57 @@ private struct TranslationHUDView: View {
         )
         .preferredColorScheme(appState.appearanceMode.colorScheme)
         .environment(\.omniLanguage, appState.appLanguage)
+    }
+}
+
+private struct SelectionActionPillView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let showAI: Bool
+    let onTranslate: () -> Void
+    let onAIExplain: () -> Void
+    let onAIPolish: () -> Void
+    let onCopyPlain: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: onTranslate) {
+                HStack(spacing: 3) {
+                    Image(systemName: "character.book.closed.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(OmniL10n.loc("译"))
+                        .font(.system(size: 11.5, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 7)
+                .frame(height: 22)
+                .background(Capsule().fill(Color.indigo))
+            }
+            .buttonStyle(.plain)
+            .help(OmniL10n.loc("翻译选中文本"))
+
+            if showAI {
+                pillIcon("questionmark.bubble", tint: .purple, help: OmniL10n.loc("AI 解释"), action: onAIExplain)
+                pillIcon("wand.and.stars", tint: .purple, help: OmniL10n.loc("AI 润色"), action: onAIPolish)
+            }
+            pillIcon("doc.on.doc", tint: .secondary, help: OmniL10n.loc("纯文本复制"), action: onCopyPlain)
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
+        .frame(height: 28)
+        .background(Capsule().fill(.ultraThinMaterial))
+        .overlay(Capsule().strokeBorder(OmniPalette.topSpecularBorder(colorScheme), lineWidth: 0.75))
+    }
+
+    private func pillIcon(_ icon: String, tint: Color, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .semibold))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(tint)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(Color.primary.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 }

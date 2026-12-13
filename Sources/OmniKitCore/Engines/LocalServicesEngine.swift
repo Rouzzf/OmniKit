@@ -47,7 +47,10 @@ public enum LocalServicesEngine {
             "/usr/local/bin/docker",
             "/opt/homebrew/bin/docker",
             "\(home)/.orbstack/bin/docker",
-            "/Applications/Docker.app/Contents/Resources/bin/docker"
+            "\(home)/.rd/bin/docker",
+            "/Applications/Docker.app/Contents/Resources/bin/docker",
+            "/opt/homebrew/bin/podman",
+            "/usr/local/bin/podman"
         ]
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
@@ -217,5 +220,172 @@ public enum LocalServicesEngine {
         } catch {
             return (-1, error.localizedDescription)
         }
+    }
+
+    // MARK: - Docker Stats, Images, Volumes & Shell Helpers
+
+    public struct DockerContainerStat: Sendable, Equatable {
+        public let containerID: String
+        public let cpuPercent: String
+        public let memUsage: String
+
+        public init(containerID: String, cpuPercent: String, memUsage: String) {
+            self.containerID = containerID
+            self.cpuPercent = cpuPercent
+            self.memUsage = memUsage
+        }
+    }
+
+    public struct DockerImageItem: Identifiable, Sendable, Equatable {
+        public let id: String
+        public let repository: String
+        public let tag: String
+        public let size: String
+        public let createdSince: String
+        public let isDangling: Bool
+
+        public init(id: String, repository: String, tag: String, size: String, createdSince: String, isDangling: Bool) {
+            self.id = id
+            self.repository = repository
+            self.tag = tag
+            self.size = size
+            self.createdSince = createdSince
+            self.isDangling = isDangling
+        }
+    }
+
+    public struct DockerVolumeItem: Identifiable, Sendable, Equatable {
+        public let id: String
+        public let name: String
+        public let driver: String
+
+        public init(id: String, name: String, driver: String) {
+            self.id = id
+            self.name = name
+            self.driver = driver
+        }
+    }
+
+    public static func parseDockerStatsOutput(_ output: String) -> [String: DockerContainerStat] {
+        var map: [String: DockerContainerStat] = [:]
+        for rawLine in output.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            let cols = line.components(separatedBy: "\t")
+            guard cols.count >= 3 else { continue }
+            let cid = cols[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cid.isEmpty else { continue }
+            let stat = DockerContainerStat(
+                containerID: cid,
+                cpuPercent: cols[1].trimmingCharacters(in: .whitespacesAndNewlines),
+                memUsage: cols[2].trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            map[cid] = stat
+            if cid.count > 12 {
+                map[String(cid.prefix(12))] = stat
+            }
+        }
+        return map
+    }
+
+    public static func parseDockerImagesOutput(_ output: String) -> [DockerImageItem] {
+        var seen = Set<String>()
+        var items: [DockerImageItem] = []
+        for rawLine in output.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            let cols = line.components(separatedBy: "\t")
+            guard cols.count >= 5 else { continue }
+            let id = cols[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            let repo = cols[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            let tag = cols[2].trimmingCharacters(in: .whitespacesAndNewlines)
+            let size = cols[3].trimmingCharacters(in: .whitespacesAndNewlines)
+            let created = cols[4].trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = "\(id):\(repo):\(tag)"
+            guard !id.isEmpty, seen.insert(key).inserted else { continue }
+            items.append(DockerImageItem(
+                id: key,
+                repository: repo,
+                tag: tag,
+                size: size,
+                createdSince: created,
+                isDangling: repo == "<none>" || tag == "<none>"
+            ))
+        }
+        return items
+    }
+
+    public static func parseDockerVolumesOutput(_ output: String) -> [DockerVolumeItem] {
+        var items: [DockerVolumeItem] = []
+        for rawLine in output.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            let cols = line.components(separatedBy: "\t")
+            guard cols.count >= 2 else { continue }
+            let name = cols[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            let driver = cols[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { continue }
+            items.append(DockerVolumeItem(id: name, name: name, driver: driver))
+        }
+        return items
+    }
+
+    public static func fetchDockerStats() -> [String: DockerContainerStat] {
+        guard let docker = discoverDockerExecutable() else { return [:] }
+        let res = runCommand(executable: docker, arguments: ["stats", "--no-stream", "--format", "{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}"])
+        guard res.exitCode == 0 else { return [:] }
+        return parseDockerStatsOutput(res.output)
+    }
+
+    public static func fetchDockerImages() -> [DockerImageItem] {
+        guard let docker = discoverDockerExecutable() else { return [] }
+        let res = runCommand(executable: docker, arguments: ["images", "--format", "{{.ID}}\t{{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}"])
+        guard res.exitCode == 0 else { return [] }
+        return parseDockerImagesOutput(res.output)
+    }
+
+    public static func fetchDockerVolumes() -> [DockerVolumeItem] {
+        guard let docker = discoverDockerExecutable() else { return [] }
+        let res = runCommand(executable: docker, arguments: ["volume", "ls", "--format", "{{.Name}}\t{{.Driver}}"])
+        guard res.exitCode == 0 else { return [] }
+        return parseDockerVolumesOutput(res.output)
+    }
+
+    public static func removeDockerImage(imageRefOrID: String) -> (ok: Bool, message: String) {
+        guard let docker = discoverDockerExecutable() else {
+            return (false, OmniL10n.loc("未找到 docker 可执行文件"))
+        }
+        let target = imageRefOrID.components(separatedBy: ":").first ?? imageRefOrID
+        let res = runCommand(executable: docker, arguments: ["rmi", target])
+        return (res.exitCode == 0, res.output.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    public static func removeDockerVolume(name: String) -> (ok: Bool, message: String) {
+        guard let docker = discoverDockerExecutable() else {
+            return (false, OmniL10n.loc("未找到 docker 可执行文件"))
+        }
+        let res = runCommand(executable: docker, arguments: ["volume", "rm", name])
+        return (res.exitCode == 0, res.output.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    public static func pruneDockerSystem() -> (ok: Bool, message: String) {
+        guard let docker = discoverDockerExecutable() else {
+            return (false, OmniL10n.loc("未找到 docker 可执行文件"))
+        }
+        let res = runCommand(executable: docker, arguments: ["system", "prune", "-f"])
+        return (res.exitCode == 0, res.output.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Validates container ID/name against safe characters before constructing an interactive Terminal exec command.
+    public static func shellCommand(forContainerName name: String) -> String? {
+        guard let docker = discoverDockerExecutable() else { return nil }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.unicodeScalars.allSatisfy({
+                  CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-" || $0 == "."
+              }) else {
+            return nil
+        }
+        return "\(docker) exec -it \(trimmed) /bin/sh -c 'command -v bash >/dev/null && exec bash || exec sh'"
     }
 }
