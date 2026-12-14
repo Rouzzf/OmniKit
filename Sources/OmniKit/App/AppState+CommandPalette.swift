@@ -526,6 +526,49 @@ extension AppState {
         }
 
         actions.append(CommandAction(
+            id: "cmd.focusMode",
+            title: focusModeService.isActive ? OmniL10n.loc("退出专注模式") : OmniL10n.loc("进入专注模式"),
+            subtitle: OmniL10n.loc("一键隐藏桌面图标、折叠菜单栏杂项并暂停划词翻译悬浮打扰"),
+            category: OmniL10n.loc("高效专注"),
+            sfSymbol: "moon.stars.fill",
+            keywords: ["focus", "zen", "dnd", "desktop", "zhuanzhu"],
+            payload: "action:focusMode"
+        ))
+
+        actions.append(CommandAction(
+            id: "cmd.archivePeek",
+            title: OmniL10n.loc("压缩包速览 (Archive Peek)"),
+            subtitle: OmniL10n.loc("不解压直接预览 .zip / .tar.gz / .omnikitext 内容与单文件提取"),
+            category: OmniL10n.loc("文件与归档"),
+            sfSymbol: "doc.zipper",
+            keywords: ["zip", "tar", "archive", "peek", "yasuo"],
+            payload: "action:archivePeek"
+        ))
+
+        actions.append(CommandAction(
+            id: "cmd.devEnvHub",
+            title: OmniL10n.loc("开发环境中心 (Toolchain / PATH / Git)"),
+            subtitle: OmniL10n.loc("一键切换 nvm/pyenv/rbenv/rustup 默认版本、PATH 体检、Git 多身份与 SSH 直连"),
+            category: OmniL10n.loc("开发工具"),
+            sfSymbol: "hammer.fill",
+            keywords: ["dev", "env", "nvm", "pyenv", "rbenv", "rustup", "path", "git", "ssh", "kaifa"],
+            payload: "action:devEnvHub"
+        ))
+
+        for pipeline in workflowPipelines {
+            actions.append(CommandAction(
+                id: "wf.\(pipeline.id.uuidString)",
+                title: OmniL10n.locf("工作流：%@", pipeline.name),
+                subtitle: pipeline.steps.map(\.title).joined(separator: " → "),
+                category: OmniL10n.loc("动作串联"),
+                sfSymbol: pipeline.sfSymbol,
+                shortcutLabel: "WF",
+                keywords: ["wf", "workflow", "pipeline", pipeline.name] + pipeline.steps.map(\.title),
+                payload: "wf:\(pipeline.id.uuidString)"
+            ))
+        }
+
+        actions.append(CommandAction(
             id: "cmd.hub",
             title: OmniL10n.loc("全部工具中心"),
             subtitle: OmniL10n.loc("平铺浏览所有模块与快捷入口"),
@@ -683,6 +726,20 @@ extension AppState {
             openStandaloneTool(.focusTimer)
         } else if payload == "action:tunnelManager" {
             openStandaloneTool(.tunnelManager)
+        } else if payload == "action:focusMode" {
+            toggleFocusMode()
+        } else if payload == "action:archivePeek" {
+            requestedDropShelfTab = 1
+            openStandaloneTool(.archivePeek)
+        } else if payload == "action:devEnvHub" {
+            requestedLocalServicesSection = 3
+            openWorkspace(destination: .module(.localServices))
+        } else if payload.hasPrefix("wf:") {
+            let raw = String(payload.dropFirst("wf:".count))
+            if let uuid = UUID(uuidString: raw),
+               let pipeline = workflowPipelines.first(where: { $0.id == uuid }) {
+                runWorkflowPipeline(pipeline)
+            }
         } else if payload == "action:hub" {
             openWorkspace(destination: .dashboard)
         } else if payload == "sys:toggleDark" {

@@ -20,13 +20,13 @@
 
 ---
 
-**OmniKit v2.4.0** 将 **57 项+ 原生 macOS 高频能力**融合成一套对标苹果生态质感的生产力套件：以纯原生低耗 Swift 单二进制为底座，提供 **OmniNotch 灵动岛中枢**、**App 内就地增强**、**ToolHandoffBus 跨工具总线**、**6 种主流语言实时热切换（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语）** 与 **全局统一 AI 智能引擎（Ollama 本地零密钥 / BYOK 云端密钥）**。支持 **4 大场景角色预设**，无需重启即可生效。
+**OmniKit v2.5.0** 将 **57 项+ 原生 macOS 高频能力**融合成一套对标苹果生态质感的生产力套件：以纯原生低耗 Swift 单二进制为底座，提供 **OmniNotch 灵动岛中枢**、**App 内就地增强**、**ToolHandoffBus 跨工具总线**、**6 种主流语言实时热切换（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语）** 与 **全局统一 AI 智能引擎（Ollama 本地零密钥 / BYOK 云端密钥）**。支持 **4 大场景角色预设**，无需重启即可生效。
 
-## v2.4.0 核心升级亮点
+## v2.5.0 核心升级亮点
 
-- **苹果生态质感、OmniNotch 灵动岛 & 截图右下角快传卡**：分段器接入 `matchedGeometryEffect` 滑动胶囊、`.ultraThinMaterial` 高光玻璃边框、数字 `.contentTransition(.numericText())`、触控板 `OmniHaptics` 震动与悬停 `<` 自动展开菜单栏图标；新增适配 MacBook 刘海/外接屏药丸的 **OmniNotch 灵动岛**（中转文件直接拖入、实时录屏/专注/防休眠/入会、系统读数）及 CleanShot 风格 **截图悬浮快传卡**。
-- **App 内就地翻译、划词动作条 & 个人术语库**：任意应用输入框内按 `⌃⌥E` 一键翻译并就地替换；划词徽标升级为轻玻璃多动作浮条（翻译 / AI 解释 / AI 润色 / 纯文本复制）且默认屏蔽终端应用防打扰；新增 **个人术语库** 并在 AI 与免费翻译引擎双链路强制生效。
-- **Apple Silicon 全维功耗、完整 Brew/Docker 管理 & 自启项体检**：新增整机功耗 / PD 适配器瓦数 / CPU·GPU·ANE SoC 功耗遥测、菜单栏 `PWR` 开关与 **80% 护电池提醒**；本地服务升级为 **Brew 包管理**（`leaves`/Cask/更新/锁定/Doctor/Cleanup/`Brewfile` 导出）与 **Docker 资源**（镜像/卷/`System Prune`/实时资源与一键进 Shell）中心；清理页新增 Xcode DeviceSupport 清理与 **LaunchAgents 幽灵自启项体检**；达成 **3,008** 条 6 语种词条与 **179** 项单元测试全绿。
+- **开发环境管理中心 & 动作串联流水线 (`WorkflowPipelineEngine`)**：本地服务新增 **Dev Environment** 第 4 页签，支持 `nvm`/`pyenv`/`rbenv`/`rustup` 一键切默认版本、`JAVA_HOME` 复制、`PATH` 体检、`Git` 多身份秒切与 SSH 别名直连；支持自定义并串联「截图→识字→翻译→复制」等多步动作，直接在 `⌥Space`（`wf:`）一键触发。
+- **智能命令面板、文件直达动作 & 专注模式**：命令面板支持中英自然语言意图匹配（`CommandIntentRouter`）、基于前台应用与剪贴板的 **场景推荐** 置顶、以及搜到文件后的 `⌘R` 访达显示 / `⌘Y` 快速预览 / `⌘D` 送入中转站；新增 **专注模式** 一键隐藏桌面图标、收起菜单栏与开启翻译防打扰，退出自动还原。
+- **压缩包速览、`.omnikitext` 扩展分享、整篇文档翻译 & 脱敏诊断**：支持免解压预览提取 `.zip`/`.tar.gz`/`.omnikitext`，防 Zip-Slip 与符号链接的扩展打包分享，保留代码块与个人术语库的 `.pdf`/`.md`/`.txt` 双语翻译导出，以及一键脱敏诊断报告导出；达成 **3,149** 条 6 语种词条与 **185** 项单元测试全绿。
 
 ## 实机预览
 
@@ -154,7 +154,7 @@
 
 ### 方式一：下载 Universal DMG 或通过 Homebrew Tap 安装（零付费开发者账号 · macOS 14.0+）
 
-从 [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases) 下载 `OmniKit-v2.4.0-universal.dmg`（由 `macos-15` 构建，原生支持 Apple Silicon 与 Intel 双架构），双击打开并将 **OmniKit.app** 拖入 **Applications（应用程序）** 文件夹。
+从 [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases) 下载 `OmniKit-v2.5.0-universal.dmg`（由 `macos-15` 构建，原生支持 Apple Silicon 与 Intel 双架构），双击打开并将 **OmniKit.app** 拖入 **Applications（应用程序）** 文件夹。
 
 或直接添加本仓库作为 Homebrew Tap 安装：
 
@@ -187,7 +187,7 @@ bash scripts/setup_local_codesign.sh
 python3 scripts/check_i18n.py --strict
 ruby -c Casks/omnikit.rb
 
-# 运行全量单元测试（179 项）
+# 运行全量单元测试（185 项）
 swift test
 
 # 编译 Release 版本 .app（追加 --universal 生成 Apple Silicon + Intel 通用二进制）
@@ -234,7 +234,7 @@ OmniKit/
 │       ├── App/                  # AppDelegate（单实例）、AppState（休眠管理）、快捷键、菜单栏
 │       ├── Services/             # 统一 AI 服务、流式录屏、会前提醒、剪贴板、抓包、隧道、隐私守卫…
 │       └── UI/                   # 托盘弹窗、命令面板、引导向导、设置（6 标签页）、极简日历及 57 项工具视图
-├── Tests/OmniKitTests/           # 179 项 OmniKitCore 单元测试用例
+├── Tests/OmniKitTests/           # 185 项 OmniKitCore 单元测试用例
 ├── examples/extensions/          # 社区 omnikit-extension.json 示例扩展
 ├── docs/EXTENSIONS.md            # 社区扩展开发与清单规范文档
 └── scripts/                      # build_app.sh、build_dmg.sh、check_i18n.py、setup_local_codesign.sh、update_cask.sh
@@ -278,6 +278,10 @@ OmniKit/
   - [x] **苹果质感重塑、OmniNotch 灵动岛 & 截图悬浮快传卡**：`matchedGeometryEffect` 滑动胶囊、`.ultraThinMaterial` 高光材质与触控板震动、悬停 `<` 自动展开收纳栏、自适应 **OmniNotch** 与文件拖入中转站及右下角截图快传悬浮卡
   - [x] **App 内就地翻译、划词动作条 & 个人术语库**：输入框内 `⌃⌥E` 一键翻译替换、带终端防误触名单的划词多动作浮条与持久化 `TranslationGlossaryStore`
   - [x] **功耗遥测、Brew/Docker 完整管理 & 自启项体检**：整机/适配器/SoC 功耗与 80% 充电提醒、Brew 完整管理（`leaves`/Cask/Pin/Doctor/Cleanup/`Brewfile`）、Docker 镜像卷清理与 Shell 直连、Xcode DeviceSupport 与 LaunchAgents 幽灵自启项体检、**3,008** 条 6 语种词条与 **179** 项单元测试全绿
+- [x] **v2.5.0**：
+  - [x] **开发环境管理中心 & 动作串联流水线**：`nvm`/`pyenv`/`rbenv`/`rustup` 一键切默认版本、`JAVA_HOME` 复制、`PATH` 体检、`GitIdentityStore` 多身份切换与 SSH 别名直连；自定义多步动作流水线并通过 `⌥Space`（`wf:`）一键运行
+  - [x] **智能命令面板、文件直达动作 & 专注模式**：中英自然语言意图匹配、场景智能置顶推荐、`⌘R`/`⌘Y`/`⌘D` 文件快操，以及自动还原桌面图标/菜单栏的 **专注模式**
+  - [x] **压缩包速览、`.omnikitext` 扩展分享、文档翻译 & 诊断导出**：免解压预览与单文件提取、防 Zip-Slip/符号链接的扩展打包分享、保留代码块与个人术语库的 `.pdf`/`.md`/`.txt` 双语翻译、脱敏诊断报告导出、**3,149** 条 6 语种词条与 **185** 项单元测试全绿
 
 ---
 

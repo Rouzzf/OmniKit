@@ -15,6 +15,7 @@ struct SettingsView: View {
         let id = UUID()
         let folderURL: URL
         let preview: InstalledOmniExtension
+        let tempRootToCleanup: URL?
     }
 
     @State private var inspectedExtension: InstalledOmniExtension?
@@ -22,7 +23,12 @@ struct SettingsView: View {
     @State private var runExtensionArgInput = ""
     @State private var pendingUninstallExtension: InstalledOmniExtension?
     @State private var pendingInstallExtension: PendingExtensionInstall?
+    @State private var lastPendingTempCleanup: URL?
+    @State private var archiveImportGen: Int = 0
     @State private var showCreateExtensionSheet = false
+    @State private var showCreateWorkflowSheet = false
+    @State private var newWorkflowName = ""
+    @State private var newWorkflowSteps: [PipelineStepKind] = [.readClipboard, .translateText, .copyToClipboard]
     @State private var newExtID = ""
     @State private var newExtName = ""
     @State private var newExtTrigger = ""
@@ -165,8 +171,11 @@ struct SettingsView: View {
         }
         .onDisappear {
             stopRecording()
+            cleanupPendingTempRoot()
         }
-        .sheet(item: $pendingInstallExtension) { pending in
+        .sheet(item: $pendingInstallExtension, onDismiss: {
+            cleanupPendingTempRoot()
+        }) { pending in
             let ext = pending.preview
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -201,13 +210,21 @@ struct SettingsView: View {
                     }
                     OmniActionButton(title: OmniL10n.loc("确认安装并启用", lang: appState.appLanguage), systemImage: "checkmark.circle.fill", role: .primary, height: 28) {
                         let url = pending.folderURL
+                        let tempRoot = pending.tempRootToCleanup
+                        lastPendingTempCleanup = nil
                         pendingInstallExtension = nil
                         _ = appState.installExtension(from: url)
+                        if let tempRoot {
+                            try? FileManager.default.removeItem(at: tempRoot)
+                        }
                     }
                 }
             }
             .padding(16)
             .frame(width: 560, height: 420)
+        }
+        .sheet(isPresented: $showCreateWorkflowSheet) {
+            createWorkflowSheet
         }
         .alert(
             OmniL10n.loc("确认卸载扩展？", lang: appState.appLanguage),
@@ -1042,6 +1059,15 @@ struct SettingsView: View {
                             OmniActionButton(title: appState.t("源码", "Source"), role: .secondary, height: 22) {
                                 inspectedExtension = ext
                             }
+                            Button {
+                                exportExtensionPackage(ext)
+                            } label: {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help(OmniL10n.loc("导出为单文件扩展包 (.omnikitext)"))
                             let isRunningExt = appState.runningExtensionIDs.contains(ext.id)
                             OmniActionButton(
                                 title: isRunningExt ? appState.t("运行中…", "Running…") : appState.t("运行", "Run"),
@@ -1083,6 +1109,9 @@ struct SettingsView: View {
                         OmniActionButton(title: appState.t("安装扩展目录…", "Install Extension Folder…"), systemImage: "plus.circle", role: .primary, height: 26) {
                             installExtensionFolder()
                         }
+                        OmniActionButton(title: OmniL10n.loc("导入 .omnikitext…"), systemImage: "doc.zipper", role: .secondary, height: 26) {
+                            importExtensionArchive()
+                        }
                         OmniActionButton(title: OmniL10n.loc("新建扩展模板…"), systemImage: "doc.badge.plus", role: .secondary, height: 26) {
                             newExtID = "my-custom-ext"
                             newExtName = "My Custom Extension"
@@ -1123,6 +1152,69 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+
+            // Workflows / Action Pipelines Card
+            OmniCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(OmniL10n.loc("动作串联工作流 (Workflow Pipelines)"))
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Spacer()
+                        OmniActionButton(title: OmniL10n.loc("新建工作流"), systemImage: "plus", role: .primary, height: 24) {
+                            newWorkflowName = ""
+                            newWorkflowSteps = [.readClipboard, .translateText, .copyToClipboard]
+                            showCreateWorkflowSheet = true
+                        }
+                        OmniActionButton(title: OmniL10n.loc("恢复默认"), role: .secondary, height: 24) {
+                            appState.resetDefaultWorkflowPipelines()
+                        }
+                    }
+                    Text(OmniL10n.loc("将截图、OCR、翻译、AI 总结、剪贴板串联成一键工作流，并自动注册到 ⌥Space 命令面板。"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+
+                    ForEach(appState.workflowPipelines) { wf in
+                        HStack(spacing: 8) {
+                            Image(systemName: wf.sfSymbol)
+                                .foregroundStyle(.indigo)
+                                .frame(width: 20)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(wf.name)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text(wf.steps.map(\.title).joined(separator: " → "))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            OmniActionButton(title: OmniL10n.loc("运行"), systemImage: "play.fill", role: .secondary, height: 22) {
+                                appState.runWorkflowPipeline(wf)
+                            }
+                            .disabled(appState.pipelineRunner.isRunning)
+                            if !wf.isBuiltIn {
+                                Button {
+                                    appState.removeWorkflowPipeline(id: wf.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func cleanupPendingTempRoot() {
+        if let tempRoot = lastPendingTempCleanup {
+            lastPendingTempCleanup = nil
+            try? FileManager.default.removeItem(at: tempRoot)
         }
     }
 
@@ -1134,11 +1226,171 @@ struct SettingsView: View {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 let preview = try ExtensionManifestEngine.inspectExtensionFolder(at: url)
-                pendingInstallExtension = PendingExtensionInstall(folderURL: url, preview: preview)
+                cleanupPendingTempRoot()
+                archiveImportGen &+= 1
+                pendingInstallExtension = PendingExtensionInstall(folderURL: url, preview: preview, tempRootToCleanup: nil)
             } catch {
                 ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
             }
         }
+    }
+
+    private func importExtensionArchive() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        var types: [UTType] = [.zip]
+        if let omniExt = UTType(filenameExtension: "omnikitext") {
+            types.insert(omniExt, at: 0)
+        }
+        panel.allowedContentTypes = types
+        panel.prompt = appState.t("检查并安装扩展", "Review & Install")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        archiveImportGen &+= 1
+        let gen = archiveImportGen
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let res = try ExtensionManifestEngine.inspectExtensionArchive(at: url)
+                Task { @MainActor in
+                    guard self.archiveImportGen == gen else {
+                        try? FileManager.default.removeItem(at: res.tempRoot)
+                        return
+                    }
+                    self.cleanupPendingTempRoot()
+                    self.lastPendingTempCleanup = res.tempRoot
+                    self.pendingInstallExtension = PendingExtensionInstall(
+                        folderURL: res.extractedFolder,
+                        preview: res.extensionInfo,
+                        tempRootToCleanup: res.tempRoot
+                    )
+                }
+            } catch {
+                Task { @MainActor in
+                    guard self.archiveImportGen == gen else { return }
+                    ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+                }
+            }
+        }
+    }
+
+    private func exportExtensionPackage(_ ext: InstalledOmniExtension) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(ext.manifest.id).omnikitext"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+        let srcDir = URL(fileURLWithPath: ext.directoryPath)
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try ExtensionManifestEngine.exportExtensionArchive(
+                    extensionDirectory: srcDir,
+                    to: dest
+                )
+                Task { @MainActor in
+                    ToastHUDController.shared.show(
+                        message: OmniL10n.locf("已导出扩展包：%@", dest.lastPathComponent),
+                        symbol: "square.and.arrow.up",
+                        accent: .green
+                    )
+                }
+            } catch {
+                Task { @MainActor in
+                    ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle.fill", accent: .red)
+                }
+            }
+        }
+    }
+
+    private var createWorkflowSheet: some View {
+        let currentOut = newWorkflowSteps.last?.outputKind ?? .none
+        let compatibleNextSteps = PipelineStepKind.allCases.filter { $0.inputKind == .none || $0.inputKind == currentOut }
+        let validationError = WorkflowPipelineEngine.validate(steps: newWorkflowSteps)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "arrow.triangle.branch")
+                    .font(.title3)
+                    .foregroundStyle(.indigo)
+                Text(OmniL10n.loc("新建动作串联工作流"))
+                    .font(.system(size: 15, weight: .bold))
+                Spacer()
+                OmniActionButton(title: OmniL10n.loc("关闭"), role: .secondary, height: 24) {
+                    showCreateWorkflowSheet = false
+                }
+            }
+
+            OmniTextField(placeholder: OmniL10n.loc("工作流名称（如 截图翻译并复制）"), text: $newWorkflowName)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(OmniL10n.loc("当前步骤链路："))
+                    .font(.system(size: 12, weight: .semibold))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(Array(newWorkflowSteps.enumerated()), id: \.offset) { idx, step in
+                            HStack(spacing: 4) {
+                                Label(step.title, systemImage: step.sfSymbol)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                if idx == newWorkflowSteps.count - 1 {
+                                    Button {
+                                        newWorkflowSteps.removeLast()
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(Color.indigo.opacity(0.14)))
+                            if idx < newWorkflowSteps.count - 1 {
+                                Image(systemName: "arrow.right")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text(OmniL10n.loc("追加兼容步骤："))
+                .font(.system(size: 12, weight: .semibold))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 8)], spacing: 8) {
+                ForEach(compatibleNextSteps) { step in
+                    OmniActionButton(title: step.title, systemImage: step.sfSymbol, role: .secondary, height: 26) {
+                        newWorkflowSteps.append(step)
+                    }
+                }
+            }
+
+            if let validationError {
+                Text(validationError)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.orange)
+            }
+
+            Spacer()
+
+            HStack {
+                Spacer()
+                OmniActionButton(title: OmniL10n.loc("保存工作流"), systemImage: "checkmark.circle.fill", role: .primary, height: 28) {
+                    let wf = WorkflowPipeline(
+                        name: newWorkflowName,
+                        sfSymbol: newWorkflowSteps.first?.sfSymbol ?? "arrow.triangle.branch",
+                        steps: newWorkflowSteps,
+                        isBuiltIn: false
+                    )
+                    if appState.saveWorkflowPipeline(wf) {
+                        showCreateWorkflowSheet = false
+                        ToastHUDController.shared.show(message: OmniL10n.locf("已保存工作流：%@", wf.name), symbol: "checkmark.circle.fill", accent: .green)
+                    }
+                }
+                .disabled(newWorkflowName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || validationError != nil)
+            }
+        }
+        .padding(16)
+        .frame(width: 560, height: 390)
     }
 
     private func chooseSyncFolder() {
@@ -1328,6 +1580,9 @@ struct SettingsView: View {
                     OmniActionButton(title: appState.t("复制诊断报告", "Copy Diagnostics"), systemImage: "doc.on.clipboard", role: .secondary, height: 28) {
                         copyDiagnosticsReport()
                     }
+                    OmniActionButton(title: OmniL10n.loc("导出脱敏诊断包…"), systemImage: "shield.lefthalf.filled", role: .primary, height: 28) {
+                        exportSanitizedDiagnosticBundle()
+                    }
                 }
             }
         }
@@ -1367,6 +1622,24 @@ struct SettingsView: View {
         ]
         let report = reportLines.joined(separator: "\n")
         appState.clipboardService.copyPlainText(report, toastMessage: OmniL10n.loc("已复制 Markdown 系统诊断报告"))
+    }
+
+    private func exportSanitizedDiagnosticBundle() {
+        let report = appState.generateDiagnosticReport()
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "OmniKit-Diagnostics-Sanitized.md"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Data(report.utf8).write(to: url, options: .atomic)
+            ToastHUDController.shared.show(
+                message: OmniL10n.locf("已导出脱敏诊断包：%@", url.lastPathComponent),
+                symbol: "shield.lefthalf.filled",
+                accent: .green
+            )
+        } catch {
+            ToastHUDController.shared.show(message: String(error.localizedDescription.prefix(80)), symbol: "exclamationmark.triangle.fill", accent: .red)
+        }
     }
 
     private func setLaunchAtLogin(enabled: Bool) {

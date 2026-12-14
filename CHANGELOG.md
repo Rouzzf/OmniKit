@@ -5,6 +5,20 @@ All notable changes to **OmniKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-14
+
+### Added
+- **Developer Environment Hub (`Local Services → Dev Environment` & `cmd.devEnvHub`)**: Added `DevEnvironmentManagerEngine` and 4th Hub tab for one-click `nvm` / `pyenv` / `rbenv` / `rustup` default toolchain switching, `JAVA_HOME` quick copy, `PATH` health diagnostics (missing/duplicate entries), `GitIdentityStore` multi-identity profile switching, and `~/.ssh/config` host quick-connect in Terminal.
+- **Action Chains (`WorkflowPipelineEngine` & `WorkflowPipelineRunner`)**: Added composable multi-step pipelines (Screenshot / Read Clipboard / OCR / Translate / AI Summarize / AI Polish / Format JSON / Base64 / Copy / Pin Image / Toast) with 4 built-in templates, custom pipeline builder in Settings, and `wf:<uuid>` execution in `⌥Space`.
+- **Smart Command Palette (`CommandIntentRouter` + Contextual Strip + File Quick Actions)**: Added zero-latency Chinese & English natural-language intent matching, contextual top-3 recommendations based on frontmost app + clipboard kind, and Finder Quick Actions (`⌘R` Reveal, `⌘Y` QuickLook, `⌘D` Drop Shelf, `⌥↩` Copy Path) plus full-width `？` help prefix support.
+- **Focus Mode (`FocusModeService`)**: Added one-click distraction-free session (`cmd.focusMode`, Menu Bar strip, OmniNotch live strip) combining Finder desktop icon hiding, Menu Bar auto-collapse, optional translation DND, and timed auto-restore on exit or app termination.
+- **Archive Peek & `.omnikitext` Single-File Sharing (`ArchivePeekEngine`, `ExtensionManifestEngine`, `DropShelfWorkspaceView`)**: Added non-extracting `.zip` / `.tar.gz` / `.omnikitext` inspection, text/binary entry preview, and safe single-file extraction in the 2-tab Drop Shelf workspace, plus Zip-Slip & symlink-protected `.omnikitext` community extension export/import in Settings.
+- **Full Document Translation & Sanitized Diagnostic Bundle (`DocumentTranslationEngine`, `DiagnosticBundleEngine`)**: Added `.pdf` / `.md` / `.txt` block translation in Translator preserving fenced code blocks and Personal Glossary terms with bilingual Markdown export, plus one-click path/API-key/token-redacted diagnostic report export in Settings.
+
+### Changed & Polished
+- Hardened Zip-Slip & symlink archive guards across `ArchivePeekEngine`, `ExtensionManifestEngine`, and Drop Shelf Archive Peek UI, fixed `DocumentTranslationEngine` unspaced paragraph termination & multiline blockquote quoting, synchronized `ScreenshotService` pipeline cancellation and `FocusModeService` main-actor safety, added generation guards across async UI loaders, and wrapped Menu Bar / OmniNotch live activity strips in horizontal scroll views.
+- Expanded 6-locale `.lproj` catalogs to **3,149** verified keys across `zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es` (`check_i18n.py --strict`, 0 unwrapped UI strings) and expanded the unit test suite to **185** passing tests (`V250Batch1Tests`, `V250Batch2Tests`).
+
 ## [2.4.0] - 2026-12-13
 
 ### Added

@@ -5,87 +5,337 @@ import UniformTypeIdentifiers
 
 struct DropShelfWorkspaceView: View {
     let appState: AppState
+    @State private var activeTab = 0 // 0: Drop Shelf, 1: Archive Peek
     @State private var isDropTargeted = false
+
+    // Archive Peek state
+    @State private var archiveURL: URL? = nil
+    @State private var archiveEntries: [ArchiveEntry] = []
+    @State private var archiveError: String? = nil
+    @State private var archiveQuery = ""
+    @State private var isLoadingArchive = false
+    @State private var selectedPreviewEntry: ArchiveEntry? = nil
+    @State private var entryPreviewText = ""
+    @State private var isLoadingEntryPreview = false
+    @State private var isArchiveDropTargeted = false
+    @State private var archiveLoadGen = 0
+    @State private var previewLoadGen = 0
+
+    private var filteredArchiveEntries: [ArchiveEntry] {
+        let q = archiveQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return archiveEntries }
+        return archiveEntries.filter { $0.path.lowercased().contains(q) }
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     SectionTitleHeader(
-                        title: appState.t("文件拖拽中转站", "Drop Shelf"),
-                        subtitle: appState.hotkeyManager.activeDisplayLabel(for: .dropShelf).map {
-                            OmniL10n.locf("随时按 %@ 呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径", "\($0)")
-                        } ?? OmniL10n.loc("随时呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径")
+                        title: activeTab == 0 ? appState.t("文件拖拽中转站", "Drop Shelf") : OmniL10n.loc("压缩包速览 (Archive Peek)"),
+                        subtitle: activeTab == 0
+                            ? (appState.hotkeyManager.activeDisplayLabel(for: .dropShelf).map {
+                                OmniL10n.locf("随时按 %@ 呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径", "\($0)")
+                            } ?? OmniL10n.loc("随时呼出迷你悬浮窗，跨应用拖拽暂存与批量导出路径"))
+                            : OmniL10n.loc("不解压直接浏览 .zip / .tar.gz / .omnikitext 目录树，支持文本预览与单文件提取")
                     )
                     Spacer()
-                    let shelfBtnTitle = appState.hotkeyManager.activeDisplayLabel(for: .dropShelf).map {
-                        OmniL10n.locf("呼出悬浮中转窗 (%@)", "\($0)")
-                    } ?? OmniL10n.loc("呼出悬浮中转窗")
-                    OmniActionButton(title: shelfBtnTitle, systemImage: "tray.and.arrow.down.fill", role: .primary) {
-                        appState.onToggleDropShelf?()
+                    OmniSegmentedControl(
+                        options: [
+                            (0, OmniL10n.loc("文件中转站")),
+                            (1, OmniL10n.loc("压缩包速览"))
+                        ],
+                        selection: $activeTab
+                    )
+                    if activeTab == 0 {
+                        let shelfBtnTitle = appState.hotkeyManager.activeDisplayLabel(for: .dropShelf).map {
+                            OmniL10n.locf("呼出悬浮中转窗 (%@)", "\($0)")
+                        } ?? OmniL10n.loc("呼出悬浮中转窗")
+                        OmniActionButton(title: shelfBtnTitle, systemImage: "tray.and.arrow.down.fill", role: .primary) {
+                            appState.onToggleDropShelf?()
+                        }
                     }
                 }
 
-                OmniCard(highlightBorder: isDropTargeted ? Color.accentColor : nil) {
-                    VStack(spacing: 12) {
-                        Image(systemName: "tray.and.arrow.down.fill")
-                            .font(.system(size: 32))
-                            .foregroundStyle(.pink)
-                        Text(OmniL10n.locf("当前暂存文件：%@ 个（支持直接拖入此处）", "\(appState.dropShelfURLs.count)"))
-                            .font(.headline)
+                if activeTab == 0 {
+                    OmniCard(highlightBorder: isDropTargeted ? Color.accentColor : nil) {
+                        VStack(spacing: 12) {
+                            Image(systemName: "tray.and.arrow.down.fill")
+                                .font(.system(size: 32))
+                                .foregroundStyle(.pink)
+                            Text(OmniL10n.locf("当前暂存文件：%@ 个（支持直接拖入此处）", "\(appState.dropShelfURLs.count)"))
+                                .font(.headline)
 
-                        HStack(spacing: 10) {
-                            OmniActionButton(title: appState.t("选择文件加入", "Add Files"), systemImage: "plus", role: .secondary) {
-                                pickFiles()
+                            HStack(spacing: 10) {
+                                OmniActionButton(title: appState.t("选择文件加入", "Add Files"), systemImage: "plus", role: .secondary) {
+                                    pickFiles()
+                                }
+
+                                if !appState.dropShelfURLs.isEmpty {
+                                    OmniActionButton(title: OmniL10n.loc("复制全部路径"), systemImage: "doc.on.doc", role: .secondary) {
+                                        let paths = appState.dropShelfURLs.map(\.path).joined(separator: "\n")
+                                        appState.clipboardService.copyPlainText(paths, toastMessage: OmniL10n.locf("已复制 %@ 个路径", "\(appState.dropShelfURLs.count)"))
+                                    }
+                                    OmniActionButton(title: appState.t("清空列表", "Clear All"), systemImage: "trash", role: .destructive) {
+                                        appState.clearDropShelf()
+                                    }
+                                }
                             }
 
                             if !appState.dropShelfURLs.isEmpty {
-                                OmniActionButton(title: OmniL10n.loc("复制全部路径"), systemImage: "doc.on.doc", role: .secondary) {
-                                    let paths = appState.dropShelfURLs.map(\.path).joined(separator: "\n")
-                                    appState.clipboardService.copyPlainText(paths, toastMessage: OmniL10n.locf("已复制 %@ 个路径", "\(appState.dropShelfURLs.count)"))
-                                }
-                                OmniActionButton(title: appState.t("清空列表", "Clear All"), systemImage: "trash", role: .destructive) {
-                                    appState.clearDropShelf()
+                                Divider().opacity(0.5)
+                                ForEach(appState.dropShelfURLs, id: \.self) { url in
+                                    HStack {
+                                        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                                            .resizable()
+                                            .frame(width: 20, height: 20)
+                                        Text(url.lastPathComponent)
+                                            .font(.system(size: 13))
+                                        Spacer()
+                                        CopyActionButton(title: OmniL10n.loc("复制路径"), valueToCopy: url.path)
+                                        OmniActionButton(title: OmniL10n.loc("移除"), systemImage: "trash", role: .destructive, height: 26) {
+                                            appState.removeDropShelfURL(url)
+                                        }
+                                    }
                                 }
                             }
                         }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                    }
+                    .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                        var accepted = false
+                        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                            accepted = true
+                            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                                guard let url else { return }
+                                Task { @MainActor in
+                                    appState.addDropShelfURLs([url])
+                                }
+                            }
+                        }
+                        return accepted
+                    }
+                } else {
+                    archivePeekBody
+                }
+            }
+            .padding(16)
+        }
+        .onAppear {
+            if let req = appState.requestedDropShelfTab {
+                activeTab = req
+                appState.requestedDropShelfTab = nil
+            }
+        }
+        .onChange(of: appState.requestedDropShelfTab) { _, req in
+            if let req {
+                activeTab = req
+                appState.requestedDropShelfTab = nil
+            }
+        }
+    }
 
-                        if !appState.dropShelfURLs.isEmpty {
-                            Divider().opacity(0.5)
-                            ForEach(appState.dropShelfURLs, id: \.self) { url in
-                                HStack {
-                                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                                        .resizable()
-                                        .frame(width: 20, height: 20)
-                                    Text(url.lastPathComponent)
-                                        .font(.system(size: 13))
-                                    Spacer()
-                                    CopyActionButton(title: OmniL10n.loc("复制路径"), valueToCopy: url.path)
-                                    OmniActionButton(title: OmniL10n.loc("移除"), systemImage: "trash", role: .destructive, height: 26) {
-                                        appState.removeDropShelfURL(url)
+    private var archivePeekBody: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            OmniCard(highlightBorder: isArchiveDropTargeted ? Color.indigo : nil) {
+                HStack(spacing: 12) {
+                    Image(systemName: "doc.zipper")
+                        .font(.system(size: 28))
+                        .foregroundStyle(.indigo)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(archiveURL?.lastPathComponent ?? OmniL10n.loc("拖入压缩包到此处，或点击选择 .zip / .tar.gz / .omnikitext"))
+                            .font(.system(size: 13.5, weight: .semibold))
+                        if let archiveURL {
+                            Text(archiveURL.path)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    Spacer()
+                    OmniActionButton(title: OmniL10n.loc("选择压缩包…"), systemImage: "folder", role: .primary) {
+                        pickArchiveFile()
+                    }
+                }
+            }
+            .onDrop(of: [.fileURL], isTargeted: $isArchiveDropTargeted) { providers in
+                for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                    _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                        guard let url else { return }
+                        Task { @MainActor in
+                            inspectArchive(at: url)
+                        }
+                    }
+                    return true
+                }
+                return false
+            }
+
+            if isLoadingArchive {
+                ProgressView(OmniL10n.loc("正在读取压缩包索引…"))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 32)
+            } else if let archiveError {
+                OmniEmptyState(
+                    icon: "exclamationmark.triangle",
+                    title: OmniL10n.loc("读取压缩包失败"),
+                    subtitle: archiveError
+                )
+            } else if let _ = archiveURL {
+                HStack(spacing: 10) {
+                    OmniSearchField(placeholder: OmniL10n.loc("筛选归档内文件路径…"), text: $archiveQuery)
+                        .frame(maxWidth: 320)
+                    Spacer()
+                    OmniBadge(text: OmniL10n.locf("共 %@ 项", "\(archiveEntries.count)"), color: .indigo)
+                }
+
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(filteredArchiveEntries) { entry in
+                        OmniCard(padding: 9, cornerRadius: 9, highlightBorder: selectedPreviewEntry?.id == entry.id ? Color.indigo : nil) {
+                            HStack(spacing: 10) {
+                                Image(systemName: entry.isDirectory ? "folder.fill" : (entry.isSymbolicLink ? "link" : "doc.text"))
+                                    .foregroundStyle(entry.isDirectory ? .blue : (entry.isSymbolicLink ? .orange : .secondary))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.path)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Text("\(SystemMetricsFormatter.formatBytes(entry.sizeBytes)) · \(entry.modifiedText)")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if entry.isSymbolicLink {
+                                    OmniBadge(text: "Symlink", color: .orange)
+                                } else if !entry.isDirectory {
+                                    OmniActionButton(title: OmniL10n.loc("预览"), systemImage: "eye", role: .secondary, height: 24) {
+                                        previewArchiveEntry(entry)
+                                    }
+                                    OmniActionButton(title: OmniL10n.loc("提取…"), systemImage: "square.and.arrow.down", role: .primary, height: 24) {
+                                        extractArchiveEntry(entry)
                                     }
                                 }
                             }
                         }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
                 }
-                .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-                    var accepted = false
-                    for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                        accepted = true
-                        _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                            guard let url else { return }
-                            Task { @MainActor in
-                                appState.addDropShelfURLs([url])
+
+                if let selectedPreviewEntry {
+                    OmniCard(padding: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(selectedPreviewEntry.path)
+                                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                                Spacer()
+                                CopyActionButton(title: OmniL10n.loc("复制内容"), valueToCopy: entryPreviewText)
+                            }
+                            if isLoadingEntryPreview {
+                                ProgressView()
+                            } else {
+                                OmniCodeViewer(title: selectedPreviewEntry.fileName, text: entryPreviewText, language: .plain)
+                                    .frame(height: 220)
                             }
                         }
                     }
-                    return accepted
                 }
             }
-            .padding(16)
+        }
+    }
+
+    private func inspectArchive(at url: URL) {
+        archiveLoadGen &+= 1
+        previewLoadGen &+= 1
+        let gen = archiveLoadGen
+        archiveURL = url
+        archiveError = nil
+        selectedPreviewEntry = nil
+        entryPreviewText = ""
+        isLoadingEntryPreview = false
+        isLoadingArchive = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = ArchivePeekEngine.listEntries(archiveURL: url)
+            Task { @MainActor in
+                guard self.archiveLoadGen == gen else { return }
+                self.isLoadingArchive = false
+                switch res {
+                case .success(let items):
+                    self.archiveEntries = items
+                case .failure(let err):
+                    self.archiveEntries = []
+                    self.archiveError = err.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func previewArchiveEntry(_ entry: ArchiveEntry) {
+        guard let archiveURL, !entry.isSymbolicLink else { return }
+        previewLoadGen &+= 1
+        let gen = previewLoadGen
+        selectedPreviewEntry = entry
+        isLoadingEntryPreview = true
+        entryPreviewText = ""
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = ArchivePeekEngine.readEntryData(archiveURL: archiveURL, entryPath: entry.path, maxBytes: 1_048_576)
+            Task { @MainActor in
+                guard self.previewLoadGen == gen else { return }
+                self.isLoadingEntryPreview = false
+                switch res {
+                case .success(let data):
+                    if let str = String(data: data, encoding: .utf8) {
+                        self.entryPreviewText = str
+                    } else {
+                        self.entryPreviewText = OmniL10n.locf("[二进制文件 · %@ · 仅支持提取导出]", SystemMetricsFormatter.formatBytes(UInt64(data.count)))
+                    }
+                case .failure(let err):
+                    self.entryPreviewText = err.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func extractArchiveEntry(_ entry: ArchiveEntry) {
+        guard let archiveURL else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = entry.fileName
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let destURL = panel.url else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = ArchivePeekEngine.extractSingleEntry(archiveURL: archiveURL, entryPath: entry.path, to: destURL)
+            Task { @MainActor in
+                switch res {
+                case .success(let outURL):
+                    ToastHUDController.shared.show(
+                        message: OmniL10n.locf("已提取至 %@", outURL.lastPathComponent),
+                        symbol: "checkmark.circle.fill",
+                        accent: .green
+                    )
+                case .failure(let err):
+                    ToastHUDController.shared.show(
+                        message: err.localizedDescription,
+                        symbol: "exclamationmark.triangle.fill",
+                        accent: .red
+                    )
+                }
+            }
+        }
+    }
+
+    private func pickArchiveFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        var types: [UTType] = [.zip, .gzip, .bz2]
+        for ext in ["omnikitext", "tar", "tgz", "xz"] {
+            if let ut = UTType(filenameExtension: ext) {
+                types.append(ut)
+            }
+        }
+        panel.allowedContentTypes = types
+        if panel.runModal() == .OK, let url = panel.url {
+            inspectArchive(at: url)
         }
     }
 

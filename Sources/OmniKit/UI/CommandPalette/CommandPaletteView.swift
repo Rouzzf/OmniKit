@@ -9,6 +9,7 @@ struct CommandPaletteView: View {
     let onOpenTool: (CommandAction) -> Void
     let onConfigureAI: () -> Void
     let onRevealFile: (String) -> Void
+    let onQuickLookFile: (String) -> Void
     let onAddToDropShelf: (String) -> Void
     let onQueryOrScopeChanged: () -> Void
     let onSelectionChanged: () -> Void
@@ -139,6 +140,40 @@ struct CommandPaletteView: View {
                 .background(Color.orange.opacity(0.10))
             }
 
+            // Contextual Recommendations Strip (idle + active app/clipboard awareness)
+            if !state.recommendedActions.isEmpty {
+                HStack(spacing: 6) {
+                    Label(OmniL10n.loc("场景推荐"), systemImage: "wand.and.rays")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.indigo)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(state.recommendedActions) { rec in
+                                Button {
+                                    onExecute(rec)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: rec.sfSymbol)
+                                            .font(.system(size: 10.5))
+                                        Text(rec.title)
+                                            .font(.system(size: 11, weight: .medium))
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .frame(height: 22)
+                                    .background(Capsule().fill(Color.indigo.opacity(0.12)))
+                                    .foregroundStyle(.primary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 5)
+                .background(Color.indigo.opacity(0.05))
+            }
+
             Divider().opacity(0.55)
 
             // Results Area (1-column or 2-column with Inline Preview)
@@ -238,19 +273,24 @@ struct CommandPaletteView: View {
                     Spacer()
                 }
 
-                HStack(spacing: 6) {
-                    OmniActionButton(title: OmniL10n.loc("打开 ↩"), systemImage: "arrow.up.forward.app", role: .primary, height: 24) {
-                        onExecute(action)
-                    }
-                    OmniActionButton(title: OmniL10n.loc("访达显示"), systemImage: "folder", role: .secondary, height: 24) {
-                        onRevealFile(filePath)
-                    }
-                    OmniActionButton(title: OmniL10n.loc("复制路径"), systemImage: "doc.on.doc", role: .secondary, height: 24) {
-                        onCopyValue(filePath)
-                    }
-                    if action.previewLanguage == "file" {
-                        OmniActionButton(title: OmniL10n.loc("中转站"), systemImage: "tray.and.arrow.down", role: .secondary, height: 24) {
-                            onAddToDropShelf(filePath)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        OmniActionButton(title: OmniL10n.loc("打开 ↩"), systemImage: "arrow.up.forward.app", role: .primary, height: 24) {
+                            onExecute(action)
+                        }
+                        OmniActionButton(title: OmniL10n.loc("访达显示"), systemImage: "folder", role: .secondary, height: 24) {
+                            onRevealFile(filePath)
+                        }
+                        OmniActionButton(title: OmniL10n.loc("复制路径"), systemImage: "doc.on.doc", role: .secondary, height: 24) {
+                            onCopyValue(filePath)
+                        }
+                        if action.previewLanguage == "file" {
+                            OmniActionButton(title: OmniL10n.loc("预览 ⌘Y"), systemImage: "eye", role: .secondary, height: 24) {
+                                onQuickLookFile(filePath)
+                            }
+                            OmniActionButton(title: OmniL10n.loc("中转站"), systemImage: "tray.and.arrow.down", role: .secondary, height: 24) {
+                                onAddToDropShelf(filePath)
+                            }
                         }
                     }
                 }
@@ -428,9 +468,14 @@ struct CommandPaletteView: View {
             } else if let selected, selected.filePath != nil {
                 Label(OmniL10n.loc("↩ 打开"), systemImage: "return")
                     .foregroundStyle(Color.accentColor)
-                Label(OmniL10n.loc("⌘↩ 访达显示"), systemImage: "folder")
+                Label(OmniL10n.loc("⌘R 访达显示"), systemImage: "folder")
                 Label(OmniL10n.loc("⌥↩ 复制路径"), systemImage: "doc.on.doc")
-                Label(OmniL10n.loc("Tab 切换范围"), systemImage: "line.3.horizontal.decrease.circle")
+                if selected.previewLanguage == "file" {
+                    Label(OmniL10n.loc("⌘Y 预览"), systemImage: "eye")
+                    Label(OmniL10n.loc("⌘D 中转站"), systemImage: "tray.and.arrow.down")
+                } else {
+                    Label(OmniL10n.loc("Tab 切换范围"), systemImage: "line.3.horizontal.decrease.circle")
+                }
             } else if let selected, selected.instantCopyValue != nil && (selected.id.hasPrefix("smart.") || selected.id.hasPrefix("live.")) {
                 if selected.payload.hasPrefix("killport:") {
                     Label(OmniL10n.loc("↩ 结束进程"), systemImage: "xmark.circle")

@@ -70,6 +70,10 @@ final class AppState {
     let commandFrecencyStore: CommandFrecencyStore
     let meetingReminderService: MeetingReminderService
     let aiService: AIAssistantService
+    let focusModeService = FocusModeService()
+    let pipelineStore: WorkflowPipelineStore
+    let pipelineRunner = WorkflowPipelineRunner()
+    let gitIdentityStore: GitIdentityStore
 
     // MARK: - Live Telemetry
     @ObservationIgnored private let metricsSamplerBox = MetricsSamplerBox()
@@ -99,6 +103,8 @@ final class AppState {
     var installedExtensions: [InstalledOmniExtension] = []
     var runningExtensionIDs: Set<String> = []
     private(set) var windowWorkspaces: [WindowWorkspacePreset] = []
+    var workflowPipelines: [WorkflowPipeline] = []
+    var gitProfiles: [GitIdentityProfile] = []
     private(set) var isPowerPaused: Bool = false
     @ObservationIgnored private var sleepObservers: [NSObjectProtocol] = []
 
@@ -155,6 +161,8 @@ final class AppState {
     var selectedDestination: WorkspaceDestination = .dashboard
     var selectedSettingsTab: Int = 0
     var systemMonitorTab: Int = 0
+    var requestedLocalServicesSection: Int? = nil
+    var requestedDropShelfTab: Int? = nil
     var inspectedProcessPID: Int32? = nil
     var isRecordingHotkey: Bool = false
     var languageRevision: Int = 0
@@ -311,6 +319,8 @@ final class AppState {
     var onToggleKeystrokeHUD: (() -> Void)?
     var onToggleMenuBarCollapse: (() -> Void)?
     var onMenuBarCollapseChanged: (() -> Void)?
+    var onSetMenuBarCollapsed: ((Bool) -> Void)?
+    var isMenuBarCollapsedProvider: (() -> Bool)?
     var onOmniNotchChanged: ((Bool) -> Void)?
     var onPowerSleepChanged: ((Bool) -> Void)?
     var onShowOnboarding: (() -> Void)?
@@ -390,6 +400,8 @@ final class AppState {
         self.commandFrecencyStore = CommandFrecencyStore(storageURL: supportDir.appendingPathComponent("command_frecency.json"))
         self.meetingReminderService = MeetingReminderService(smokeTestMode: smokeTestMode)
         self.aiService = AIAssistantService(storageDirectory: supportDir)
+        self.pipelineStore = WorkflowPipelineStore(storageDirectory: supportDir)
+        self.gitIdentityStore = GitIdentityStore(storageDirectory: supportDir)
         if !translationService.customAPI.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && aiService.config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             aiService.syncFromTranslatorConfig(translationService.customAPI)
@@ -399,6 +411,8 @@ final class AppState {
         self.rightClickConfig = rightClickConfigStore.loadOrDiscover()
         self.scratchpadNotes = scratchpadStore.notes
         self.windowWorkspaces = windowWorkspaceStore.presets
+        self.workflowPipelines = pipelineStore.pipelines
+        self.gitProfiles = gitIdentityStore.profiles
         self.focusTimerService.keepAwakeService = self.keepAwake
         self.focusTimerService.translationService = self.translationService
 
@@ -1324,6 +1338,80 @@ final class AppState {
     func deleteWindowWorkspace(id: UUID) {
         windowWorkspaceStore.delete(id: id)
         windowWorkspaces = windowWorkspaceStore.presets
+    }
+
+    // MARK: - Focus Mode, Workflows, Git Profiles & Diagnostics
+
+    func toggleFocusMode() {
+        focusModeService.toggle(appState: self)
+    }
+
+    func runWorkflowPipeline(_ pipeline: WorkflowPipeline) {
+        pipelineRunner.run(pipeline, appState: self)
+    }
+
+    @discardableResult
+    func saveWorkflowPipeline(_ pipeline: WorkflowPipeline) -> Bool {
+        let ok = pipelineStore.addOrUpdate(pipeline)
+        workflowPipelines = pipelineStore.pipelines
+        return ok
+    }
+
+    func removeWorkflowPipeline(id: UUID) {
+        pipelineStore.remove(id: id)
+        workflowPipelines = pipelineStore.pipelines
+    }
+
+    func resetDefaultWorkflowPipelines() {
+        pipelineStore.resetDefaults()
+        workflowPipelines = pipelineStore.pipelines
+    }
+
+    @discardableResult
+    func saveGitIdentityProfile(name: String, userName: String, userEmail: String, signingKey: String? = nil) -> Bool {
+        let created = gitIdentityStore.addOrUpdate(name: name, userName: userName, userEmail: userEmail, signingKey: signingKey)
+        gitProfiles = gitIdentityStore.profiles
+        return created != nil
+    }
+
+    func removeGitIdentityProfile(id: UUID) {
+        gitIdentityStore.remove(id: id)
+        gitProfiles = gitIdentityStore.profiles
+    }
+
+    func generateDiagnosticReport(extraNotes: String = "") -> String {
+        let arch: String = {
+            #if arch(arm64)
+            return "arm64"
+            #elseif arch(x86_64)
+            return "x86_64"
+            #else
+            return "unknown"
+            #endif
+        }()
+        let aiCategory: String = {
+            guard isEnabled(.aiAssistant) else { return "Disabled" }
+            if aiService.config.provider == .ollama || aiService.config.provider == .lmStudio || aiService.config.isLocalEndpoint {
+                return "Local / LAN Endpoint"
+            }
+            return "Remote / Cloud HTTPS Endpoint"
+        }()
+        let permList = SystemPermission.allCases.map { perm in
+            (title: perm.title, granted: permissionManager.isGranted(perm))
+        }
+        let ctx = DiagnosticReportContext(
+            appVersion: OmniKitMetadata.version,
+            buildNumber: OmniKitMetadata.buildNumber,
+            osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
+            architecture: arch,
+            enabledModuleCount: enabledModules.count,
+            totalModuleCount: ModuleID.allCases.count,
+            permissionSummary: permList,
+            aiEndpointCategory: aiCategory,
+            installedExtensionCount: installedExtensions.count,
+            workflowPipelineCount: workflowPipelines.count
+        )
+        return DiagnosticBundleEngine.generateSanitizedReport(ctx, extraNotes: extraNotes)
     }
 
     // MARK: - Role Presets & Sleep-Aware Power Management

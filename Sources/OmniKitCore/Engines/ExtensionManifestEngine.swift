@@ -817,4 +817,122 @@ public enum ExtensionManifestEngine {
             try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
         }
     }
+
+    // MARK: - Single-File .omnikitext Export & Verified Import
+
+    /// Packages an inspected extension folder into a shareable `.omnikitext` zip archive.
+    public static func exportExtensionArchive(extensionDirectory: URL, to destinationURL: URL) throws {
+        _ = try inspectExtensionFolder(at: extensionDirectory)
+        let fm = FileManager.default
+        if fm.fileExists(atPath: destinationURL.path) {
+            try fm.removeItem(at: destinationURL)
+        }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        proc.arguments = ["-c", "-k", "--norsrc", "--keepParent", extensionDirectory.path, destinationURL.path]
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        proc.standardOutput = stdoutPipe
+        proc.standardError = stderrPipe
+        guard (try? proc.run()) != nil else {
+            throw ExtensionManifestError.invalidManifest(OmniL10n.loc("无法启动打包工具"))
+        }
+        var stderrData = Data()
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
+        }
+        _ = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        group.wait()
+        proc.waitUntilExit()
+        if proc.terminationStatus != 0 {
+            let msg = String(data: stderrData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            throw ExtensionManifestError.invalidManifest(msg.isEmpty ? OmniL10n.loc("导出扩展归档失败") : msg)
+        }
+    }
+
+    /// Inspects a `.omnikitext` / `.zip` extension package safely (rejecting Zip-Slip paths) in a temporary folder.
+    /// Caller is responsible for deleting `tempRoot` once installation completes or is cancelled.
+    public static func inspectExtensionArchive(
+        at archiveURL: URL
+    ) throws -> (extensionInfo: InstalledOmniExtension, extractedFolder: URL, tempRoot: URL) {
+        let listed = try ArchivePeekEngine.listEntries(archiveURL: archiveURL).get()
+        for entry in listed {
+            guard ArchivePeekEngine.isSafeEntryPath(entry.path), !entry.isSymbolicLink else {
+                throw ArchivePeekError.unsafeEntryPath(entry.path)
+            }
+        }
+
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("omnikit-ext-import-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+
+        do {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            proc.arguments = ["-x", "-k", archiveURL.path, tempRoot.path]
+            let stdoutPipe = Pipe()
+            let stderrPipe = Pipe()
+            proc.standardOutput = stdoutPipe
+            proc.standardError = stderrPipe
+            guard (try? proc.run()) != nil else {
+                throw ExtensionManifestError.invalidManifest(OmniL10n.loc("无法解包扩展文件"))
+            }
+            var stderrData = Data()
+            let group = DispatchGroup()
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                group.leave()
+            }
+            _ = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+            group.wait()
+            proc.waitUntilExit()
+            if proc.terminationStatus != 0 {
+                let msg = String(data: stderrData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                throw ExtensionManifestError.invalidManifest(msg.isEmpty ? OmniL10n.loc("解压扩展归档失败") : msg)
+            }
+
+            let rootManifest = tempRoot.appendingPathComponent(manifestFileName)
+            let candidateFolder: URL
+            if fm.fileExists(atPath: rootManifest.path) {
+                candidateFolder = tempRoot
+            } else {
+                let children = (try? fm.contentsOfDirectory(
+                    at: tempRoot,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles]
+                )) ?? []
+                if let dir = children.first(where: {
+                    (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                        && fm.fileExists(atPath: $0.appendingPathComponent(manifestFileName).path)
+                }) {
+                    candidateFolder = dir
+                } else {
+                    throw ExtensionManifestError.invalidManifest(OmniL10n.locf("归档内缺少 %@", "\(manifestFileName)"))
+                }
+            }
+
+            // Verify zero symbolic links exist inside extracted tree before inspecting/installing
+            if let enumerator = fm.enumerator(
+                at: candidateFolder,
+                includingPropertiesForKeys: [.isSymbolicLinkKey],
+                options: []
+            ) {
+                for case let url as URL in enumerator {
+                    if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+                        throw ExtensionManifestError.unsafeEntryScript(url.lastPathComponent)
+                    }
+                }
+            }
+
+            let inspected = try inspectExtensionFolder(at: candidateFolder)
+            return (inspected, candidateFolder, tempRoot)
+        } catch {
+            try? fm.removeItem(at: tempRoot)
+            throw error
+        }
+    }
 }

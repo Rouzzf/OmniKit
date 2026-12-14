@@ -92,68 +92,78 @@ struct MenuBarPopoverView: View {
             || appState.regionWatchTranslateService.isActive
             || appState.packetCaptureService.isRunning
             || appState.tunnelService.activeTunnelCount > 0
+            || appState.focusModeService.isActive
             || (appState.isEnabled(.privacyGuard) && (appState.privacyGuardService.isMicActive || appState.privacyGuardService.isCameraActive))
             || (appState.isEnabled(.focusTimer) && (appState.focusTimerService.isRunning || appState.focusTimerService.isPaused))
     }
 
     private var liveActivityStrip: some View {
-        HStack(spacing: 6) {
-            if appState.screenRecorderService.isRecording {
-                Button {
-                    appState.screenRecorderService.stopRecording()
-                } label: {
-                    HStack(spacing: 4) {
-                        Circle().fill(Color.red).frame(width: 6, height: 6)
-                        Text(appState.t("停止录屏", "Stop Rec"))
-                            .font(.system(size: 11, weight: .semibold))
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                if appState.screenRecorderService.isRecording {
+                    Button {
+                        appState.screenRecorderService.stopRecording()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Circle().fill(Color.red).frame(width: 6, height: 6)
+                            Text(appState.t("停止录屏", "Stop Rec"))
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 22)
+                        .background(Capsule().fill(Color.red.opacity(0.20)))
+                        .foregroundStyle(.red)
                     }
-                    .padding(.horizontal, 8)
-                    .frame(height: 22)
-                    .background(Capsule().fill(Color.red.opacity(0.20)))
-                    .foregroundStyle(.red)
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-            }
-            if appState.regionWatchTranslateService.isActive {
-                Button {
-                    appState.regionWatchTranslateService.stop()
-                } label: {
-                    OmniBadge(text: OmniL10n.loc("停止区域翻译"), color: .green, showDot: true)
+                if appState.regionWatchTranslateService.isActive {
+                    Button {
+                        appState.regionWatchTranslateService.stop()
+                    } label: {
+                        OmniBadge(text: OmniL10n.loc("停止区域翻译"), color: .green, showDot: true)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-            }
-            if appState.packetCaptureService.isRunning {
-                Button { appState.openStandaloneTool(.packetCapture) } label: {
-                    OmniBadge(text: OmniL10n.loc("抓包中"), color: .green, showDot: true)
+                if appState.packetCaptureService.isRunning {
+                    Button { appState.openStandaloneTool(.packetCapture) } label: {
+                        OmniBadge(text: OmniL10n.loc("抓包中"), color: .green, showDot: true)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-            }
-            if appState.tunnelService.activeTunnelCount > 0 {
-                Button { appState.openStandaloneTool(.tunnelManager) } label: {
-                    OmniBadge(text: OmniL10n.locf("穿透 %@", "\(appState.tunnelService.activeTunnelCount)"), color: .cyan, showDot: true)
+                if appState.tunnelService.activeTunnelCount > 0 {
+                    Button { appState.openStandaloneTool(.tunnelManager) } label: {
+                        OmniBadge(text: OmniL10n.locf("穿透 %@", "\(appState.tunnelService.activeTunnelCount)"), color: .cyan, showDot: true)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-            }
-            if appState.isEnabled(.privacyGuard),
-               (appState.privacyGuardService.isMicActive || appState.privacyGuardService.isCameraActive) {
-                Button { appState.openStandaloneTool(.privacyGuard) } label: {
-                    OmniBadge(
-                        text: appState.privacyGuardService.isCameraActive ? OmniL10n.loc("摄像头调用中") : OmniL10n.loc("麦克风调用中"),
-                        color: appState.privacyGuardService.isCameraActive ? .red : .orange,
-                        showDot: true
-                    )
+                if appState.focusModeService.isActive {
+                    Button {
+                        appState.toggleFocusMode()
+                    } label: {
+                        OmniBadge(text: OmniL10n.loc("退出专注模式"), color: .indigo, showDot: true)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-            }
-            if appState.isEnabled(.focusTimer),
-               (appState.focusTimerService.isRunning || appState.focusTimerService.isPaused) {
-                let isBreak = appState.focusTimerService.preset.isBreak
-                Button { appState.openStandaloneTool(.focusTimer) } label: {
-                    OmniBadge(text: appState.focusTimerService.menuBarLabel, color: isBreak ? .green : Color(hex: "#F43F5E"), showDot: appState.focusTimerService.isRunning)
+                if appState.isEnabled(.privacyGuard),
+                   (appState.privacyGuardService.isMicActive || appState.privacyGuardService.isCameraActive) {
+                    Button { appState.openStandaloneTool(.privacyGuard) } label: {
+                        OmniBadge(
+                            text: appState.privacyGuardService.isCameraActive ? OmniL10n.loc("摄像头调用中") : OmniL10n.loc("麦克风调用中"),
+                            color: appState.privacyGuardService.isCameraActive ? .red : .orange,
+                            showDot: true
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+                if appState.isEnabled(.focusTimer),
+                   (appState.focusTimerService.isRunning || appState.focusTimerService.isPaused) {
+                    let isBreak = appState.focusTimerService.preset.isBreak
+                    Button { appState.openStandaloneTool(.focusTimer) } label: {
+                        OmniBadge(text: appState.focusTimerService.menuBarLabel, color: isBreak ? .green : Color(hex: "#F43F5E"), showDot: appState.focusTimerService.isRunning)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            Spacer(minLength: 0)
         }
     }
 

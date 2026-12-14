@@ -22,6 +22,15 @@ struct TranslatorView: View {
     @State private var newGlossarySource = ""
     @State private var newGlossaryTarget = ""
     @State private var isImageDropTargeted = false
+    @State private var showDocTranslateSheet = false
+    @State private var docFileName = ""
+    @State private var docBlocks: [DocumentTranslationBlock] = []
+    @State private var docIsTranslating = false
+    @State private var docProgressDone = 0
+    @State private var docProgressTotal = 0
+    @State private var docBilingual = true
+    @State private var docTranslateTask: Task<Void, Never>?
+    @State private var docTranslateGen = 0
 
     private var service: TranslationService {
         appState.translationService
@@ -139,6 +148,11 @@ struct TranslatorView: View {
                             appState.triggerRegionWatchTranslate()
                         }
                         .help(OmniL10n.loc("框选视频字幕等区域，内容变化时自动 OCR 并翻译，译文显示在区域下方"))
+
+                        OmniActionButton(title: OmniL10n.loc("文档翻译"), systemImage: "doc.text.magnifyingglass", role: .secondary, height: 26) {
+                            showDocTranslateSheet = true
+                        }
+                        .help(OmniL10n.loc("导入 PDF / Markdown / TXT 整篇保留代码块分页翻译并导出双语对照"))
                     }
                 }
 
@@ -601,6 +615,10 @@ struct TranslatorView: View {
         .onDisappear {
             translationTask?.cancel()
             translationTask = nil
+            docTranslateGen &+= 1
+            docTranslateTask?.cancel()
+            docTranslateTask = nil
+            docIsTranslating = false
         }
         .alert(OmniL10n.loc("确认清空所有翻译记录？"), isPresented: $showClearHistoryConfirm) {
             Button(OmniL10n.loc("取消"), role: .cancel) {}
@@ -609,6 +627,150 @@ struct TranslatorView: View {
             }
         } message: {
             Text(OmniL10n.loc("历史翻译记录将全部清除。"))
+        }
+        .sheet(isPresented: $showDocTranslateSheet, onDismiss: {
+            docTranslateGen &+= 1
+            docTranslateTask?.cancel()
+            docTranslateTask = nil
+            docIsTranslating = false
+        }) {
+            documentTranslateSheet
+        }
+    }
+
+    private var documentTranslateSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "doc.text.magnifyingglass")
+                    .font(.title3)
+                    .foregroundStyle(.indigo)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(OmniL10n.loc("整篇文档翻译 (保留 Markdown 代码块与个人术语库)"))
+                        .font(.system(size: 14.5, weight: .bold))
+                    Text(docFileName.isEmpty ? OmniL10n.loc("支持 .pdf / .md / .txt 文件") : docFileName)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle(OmniL10n.loc("双语对照导出"), isOn: $docBilingual)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                OmniActionButton(title: OmniL10n.loc("关闭"), role: .secondary, height: 26) {
+                    showDocTranslateSheet = false
+                }
+            }
+
+            HStack(spacing: 8) {
+                OmniActionButton(title: OmniL10n.loc("选择文档 (.pdf/.md/.txt)…"), systemImage: "doc.badge.plus", role: .primary, height: 28) {
+                    pickAndTranslateDocument()
+                }
+                .disabled(docIsTranslating)
+
+                if docIsTranslating {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("\(docProgressDone) / \(docProgressTotal)")
+                        .font(.system(size: 12, design: .monospaced))
+                    OmniActionButton(title: OmniL10n.loc("停止"), role: .destructive, height: 26) {
+                        docTranslateGen &+= 1
+                        docTranslateTask?.cancel()
+                        docTranslateTask = nil
+                        docIsTranslating = false
+                    }
+                } else if !docBlocks.isEmpty {
+                    let rendered = DocumentTranslationEngine.renderOutput(blocks: docBlocks, bilingual: docBilingual)
+                    CopyActionButton(title: OmniL10n.loc("复制结果"), valueToCopy: rendered)
+                    OmniActionButton(title: OmniL10n.loc("导出 Markdown…"), systemImage: "square.and.arrow.up", role: .secondary, height: 26) {
+                        exportTranslatedDocument(rendered)
+                    }
+                }
+                Spacer()
+            }
+
+            if docBlocks.isEmpty {
+                OmniEmptyState(
+                    icon: "doc.text",
+                    title: OmniL10n.loc("请选择需要翻译的文档"),
+                    subtitle: OmniL10n.loc("自动识别并保护 ``` 代码块不被误译，优先遵守你的个人术语库")
+                )
+            } else {
+                OmniCodeViewer(
+                    title: docFileName,
+                    text: DocumentTranslationEngine.renderOutput(blocks: docBlocks, bilingual: docBilingual),
+                    language: .plain
+                )
+            }
+        }
+        .padding(16)
+        .frame(width: 740, height: 540)
+    }
+
+    private func pickAndTranslateDocument() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.pdf, .plainText, UTType(filenameExtension: "md") ?? .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        docFileName = url.lastPathComponent
+        docTranslateGen &+= 1
+        let gen = docTranslateGen
+        docTranslateTask?.cancel()
+        docIsTranslating = true
+
+        docTranslateTask = Task {
+            let ext = url.pathExtension.lowercased()
+            let rawText: String? = await Task.detached(priority: .userInitiated) {
+                if ext == "pdf" {
+                    return try? PDFToolsEngine.extractText(from: url, maxCharacters: 40_000)
+                }
+                return try? String(contentsOf: url, encoding: .utf8)
+            }.value
+
+            guard !Task.isCancelled, self.docTranslateGen == gen else { return }
+            guard let rawText, !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                docIsTranslating = false
+                ToastHUDController.shared.show(message: OmniL10n.loc("无法读取文档文字内容"), symbol: "exclamationmark.triangle", accent: .orange)
+                return
+            }
+
+            var blocks = DocumentTranslationEngine.splitIntoBlocks(rawText)
+            docBlocks = blocks
+            let proseIndices = blocks.indices.filter { blocks[$0].kind == .prose }
+            docProgressDone = 0
+            docProgressTotal = proseIndices.count
+
+            for idx in proseIndices {
+                if Task.isCancelled || self.docTranslateGen != gen { return }
+                let chunk = blocks[idx].originalText
+                let res = await service.translate(chunk, recordHistory: false)
+                if Task.isCancelled || self.docTranslateGen != gen { return }
+                if !res.translatedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    blocks[idx].translatedText = res.translatedText
+                    docBlocks = blocks
+                }
+                docProgressDone += 1
+            }
+            guard !Task.isCancelled, self.docTranslateGen == gen else { return }
+            docIsTranslating = false
+        }
+    }
+
+    private func exportTranslatedDocument(_ content: String) {
+        let panel = NSSavePanel()
+        let stem = (docFileName as NSString).deletingPathExtension
+        panel.nameFieldStringValue = "\(stem.isEmpty ? "Translated" : stem)_translated.md"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Data(content.utf8).write(to: url, options: .atomic)
+            ToastHUDController.shared.show(
+                message: OmniL10n.locf("已导出至 %@", url.lastPathComponent),
+                symbol: "checkmark.circle.fill",
+                accent: .green
+            )
+        } catch {
+            ToastHUDController.shared.show(message: String(error.localizedDescription.prefix(80)), symbol: "exclamationmark.triangle.fill", accent: .red)
         }
     }
 

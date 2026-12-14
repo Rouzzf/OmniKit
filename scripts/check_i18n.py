@@ -39,6 +39,7 @@ DATA_WHITELIST_PATHS = {
     "Sources/OmniKitCore/Engines/RightClickHelperEngine.swift",
     "Sources/OmniKitCore/Engines/LANShareEngine.swift",
     "Sources/OmniKitCore/Engines/RolePresetEngine.swift",
+    "Sources/OmniKitCore/Engines/CommandIntentRouter.swift",
     "Sources/OmniKitCore/Models/OmniModule.swift",
     "Sources/OmniKit/App/PreviewSnapshotRenderer.swift",
 }

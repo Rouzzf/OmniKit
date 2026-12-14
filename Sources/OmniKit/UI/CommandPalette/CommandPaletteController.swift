@@ -99,8 +99,12 @@ final class CommandPaletteState {
     var snippets: [SnippetItem] = [] {
         didSet { if !suppressRebuild { rebuildFilteredActions() } }
     }
+    var lastFrontmostBundleID: String? = nil {
+        didSet { if !suppressRebuild { rebuildFilteredActions() } }
+    }
 
     private(set) var filteredActions: [CommandAction] = []
+    private(set) var recommendedActions: [CommandAction] = []
     @ObservationIgnored private var suppressRebuild = false
     @ObservationIgnored private var cachedGeneratedUUID: String = UUID().uuidString.lowercased()
     @ObservationIgnored private var cachedGeneratedNanoID: String = DevToolsEngine.generateNanoIDs(count: 1, length: 21).first ?? ""
@@ -118,6 +122,19 @@ final class CommandPaletteState {
     func rebuildFilteredActions() {
         let computed = computeFilteredActions()
         filteredActions = computed
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (scope == .all || scope == .tools)
+            && extensionListTitle == nil {
+            let latestClip = clipboardHistoryItems.first
+            let recIDs = CommandIntentRouter.contextualRecommendations(
+                frontmostBundleID: lastFrontmostBundleID,
+                latestClipboardKind: latestClip?.kind,
+                latestClipboardText: latestClip?.text
+            )
+            recommendedActions = recIDs.compactMap { rid in actions.first(where: { $0.id == rid }) }
+        } else {
+            recommendedActions = []
+        }
         if computed.isEmpty {
             selectedIndex = 0
         } else if selectedIndex >= computed.count {
@@ -245,7 +262,50 @@ final class CommandPaletteState {
             ? dynamicActions + liveQueryMatches
             : liveQueryMatches + dynamicActions
         let searchTerm = term.isEmpty ? trimmed : term
+        let lowerTrimmed = trimmed.lowercased()
+        let isSpecialQuery = lowerTrimmed.hasPrefix("?")
+            || lowerTrimmed.hasPrefix("？")
+            || lowerTrimmed.hasPrefix("ai ")
+            || lowerTrimmed.hasPrefix("cb ")
+            || lowerTrimmed.hasPrefix("clip ")
+            || lowerTrimmed.hasPrefix("sn ")
+            || lowerTrimmed.hasPrefix("snip ")
+            || lowerTrimmed.hasPrefix(":")
+            || lowerTrimmed.hasPrefix("port ")
+            || lowerTrimmed.hasPrefix("kill ")
+            || lowerTrimmed.hasPrefix("/")
+            || lowerTrimmed.hasPrefix("~")
+
+        var intentBoostedActions: [CommandAction] = []
+        var intentBoostedIDs: Set<String> = []
+        if !isSpecialQuery && parsed != .filesOnly(term) {
+            let intents = CommandIntentRouter.matchNaturalLanguage(query: trimmed)
+            for match in intents {
+                if let hit = actions.first(where: { $0.id == match.actionID }),
+                   intentBoostedIDs.insert(hit.id).inserted {
+                    intentBoostedActions.append(CommandAction(
+                        id: hit.id,
+                        title: hit.title,
+                        subtitle: "\(match.reason) · \(hit.subtitle)",
+                        category: match.reason,
+                        sfSymbol: hit.sfSymbol,
+                        shortcutLabel: hit.shortcutLabel,
+                        keywords: hit.keywords,
+                        payload: hit.payload,
+                        initialInput: hit.initialInput,
+                        instantCopyValue: hit.instantCopyValue,
+                        previewTitle: hit.previewTitle,
+                        previewContent: hit.previewContent,
+                        previewLanguage: hit.previewLanguage,
+                        secondaryToolPayload: hit.secondaryToolPayload,
+                        filePath: hit.filePath
+                    ))
+                }
+            }
+        }
+
         let rankedActions: [CommandAction] = actions
+            .filter { !intentBoostedIDs.contains($0.id) }
             .compactMap { action -> (CommandAction, Int)? in
                 guard let base = bestScore(query: searchTerm, for: action) else { return nil }
                 return (action, base + (frecencyBoostProvider?(action.id) ?? 0))
@@ -254,7 +314,7 @@ final class CommandPaletteState {
             .map(\.0)
 
         if scope == .tools {
-            return prioritizedLivePrefix + rankedActions
+            return prioritizedLivePrefix + intentBoostedActions + rankedActions
         }
 
         // Scope == .all
@@ -284,7 +344,7 @@ final class CommandPaletteState {
             }
             mergedToolAndApp.append(contentsOf: appMatches.prefix(10))
             mergedToolAndApp.sort { $0.score > $1.score }
-            return prioritizedLivePrefix + mergedToolAndApp.map(\.action) + Array(fileResults.prefix(10))
+            return prioritizedLivePrefix + intentBoostedActions + mergedToolAndApp.map(\.action) + Array(fileResults.prefix(10))
         }
     }
 
@@ -632,6 +692,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             paletteState.localIP = appState.metrics.localIPAddress
             paletteState.clipboardHistoryItems = appState.isEnabled(.clipboard) ? appState.clipboardService.items : []
             paletteState.snippets = appState.isEnabled(.snippets) ? appState.snippets : []
+            paletteState.lastFrontmostBundleID = previousExternalApp?.bundleIdentifier
         }
 
         let shouldScanApps = paletteState.installedApps.isEmpty
@@ -780,7 +841,9 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         if hasPreview {
             return 468
         }
-        let headerAndFooter: CGFloat = 134 + (paletteState.clipboardPreviewText != nil && paletteState.query.isEmpty ? 34 : 0)
+        let headerAndFooter: CGFloat = 134
+            + (paletteState.clipboardPreviewText != nil && paletteState.query.isEmpty ? 34 : 0)
+            + (!paletteState.recommendedActions.isEmpty ? 34 : 0)
         if list.isEmpty {
             return headerAndFooter + 165
         }
@@ -812,6 +875,20 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         panel.setFrame(NSRect(x: x, y: y, width: width, height: h), display: true, animate: false)
     }
 
+    private func quickLookFile(at filePath: String) {
+        hide()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/qlmanage")
+            proc.arguments = ["-p", filePath]
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
+            if (try? proc.run()) != nil {
+                proc.waitUntilExit()
+            }
+        }
+    }
+
     private func ensurePanel() -> NSPanel {
         if let panel { return panel }
 
@@ -839,6 +916,9 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             onRevealFile: { [weak self] path in
                 self?.hide()
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            },
+            onQuickLookFile: { [weak self] path in
+                self?.quickLookFile(at: path)
             },
             onAddToDropShelf: { [weak self] path in
                 self?.hide()
@@ -1021,6 +1101,28 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
                let filePath = selected.filePath {
                 self.hide()
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: filePath)])
+                return nil
+            }
+
+            // ⌘Y previews file via QuickLook (/usr/bin/qlmanage -p)
+            if mods.contains(.command),
+               event.charactersIgnoringModifiers?.lowercased() == "y",
+               let selected = self.paletteState.selectedAction,
+               selected.previewLanguage == "file",
+               let filePath = selected.filePath {
+                self.quickLookFile(at: filePath)
+                return nil
+            }
+
+            // ⌘D sends selected file to Drop Shelf
+            if mods.contains(.command),
+               event.charactersIgnoringModifiers?.lowercased() == "d",
+               let selected = self.paletteState.selectedAction,
+               selected.previewLanguage == "file",
+               let filePath = selected.filePath {
+                self.hide()
+                self.appState.addDropShelfURLs([URL(fileURLWithPath: filePath)])
+                self.appState.onShowDropShelf?()
                 return nil
             }
 

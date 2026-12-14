@@ -12,12 +12,14 @@ struct LocalServicesView: View {
         case services = 0
         case brew = 1
         case docker = 2
+        case devEnv = 3
 
         var title: String {
             switch self {
             case .services: return OmniL10n.loc("后台服务")
             case .brew: return OmniL10n.loc("Brew 包管理")
             case .docker: return OmniL10n.loc("Docker 资源")
+            case .devEnv: return OmniL10n.loc("开发环境")
             }
         }
     }
@@ -71,6 +73,16 @@ struct LocalServicesView: View {
     @State private var isLoadingDockerRes = false
     @State private var showDockerPruneConfirm = false
     @State private var dockerDeleteTarget: (isImage: Bool, id: String, label: String)? = nil
+
+    // Section 3: Developer Environment Hub
+    @State private var devEnvSnapshot: DevEnvironmentSnapshot?
+    @State private var isLoadingDevEnv = false
+    @State private var devEnvReloadGen = 0
+    @State private var switchingToolchainID: String? = nil
+    @State private var isApplyingGitProfile = false
+    @State private var newGitProfileName = ""
+    @State private var newGitUserName = ""
+    @State private var newGitEmail = ""
 
     private var filteredServices: [LocalManagedService] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -135,16 +147,35 @@ struct LocalServicesView: View {
             case .services: servicesBody
             case .brew: brewManagerBody
             case .docker: dockerResourcesBody
+            case .devEnv: devEnvBody
             }
         }
         .onAppear {
-            if services.isEmpty { reloadServices() }
+            if let req = appState.requestedLocalServicesSection, let sec = HubSection(rawValue: req) {
+                activeSection = sec
+                appState.requestedLocalServicesSection = nil
+            }
+            if activeSection == .services && services.isEmpty {
+                reloadServices()
+            } else if activeSection == .devEnv && devEnvSnapshot == nil {
+                reloadDevEnv()
+            }
+        }
+        .onChange(of: appState.requestedLocalServicesSection) { _, req in
+            if let req, let sec = HubSection(rawValue: req) {
+                activeSection = sec
+                appState.requestedLocalServicesSection = nil
+            }
         }
         .onChange(of: activeSection) { _, next in
-            if next == .brew && brewPackages.isEmpty && !isLoadingBrew {
+            if next == .services && services.isEmpty && !isLoading {
+                reloadServices()
+            } else if next == .brew && brewPackages.isEmpty && !isLoadingBrew {
                 reloadBrewPackages()
             } else if next == .docker && dockerImages.isEmpty && dockerVolumes.isEmpty && !isLoadingDockerRes {
                 reloadDockerResources()
+            } else if next == .devEnv && devEnvSnapshot == nil && !isLoadingDevEnv {
+                reloadDevEnv()
             }
         }
         .sheet(item: $logTargetService) { svc in
@@ -209,6 +240,7 @@ struct LocalServicesView: View {
         case .services: return isLoading
         case .brew: return isLoadingBrew
         case .docker: return isLoadingDockerRes
+        case .devEnv: return isLoadingDevEnv
         }
     }
 
@@ -547,6 +579,224 @@ struct LocalServicesView: View {
         }
     }
 
+    // MARK: - Section 3: Developer Environment Hub
+
+    private var devEnvBody: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if isLoadingDevEnv && devEnvSnapshot == nil {
+                    ProgressView(OmniL10n.loc("正在扫描本地开发工具链、PATH 与 Git/SSH 环境…"))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 40)
+                } else if let snap = devEnvSnapshot {
+                    // Toolchains & Version Switcher
+                    OmniCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Label(OmniL10n.loc("语言版本与工具链管理"), systemImage: "wrench.and.screwdriver.fill")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                Spacer()
+                                OmniBadge(text: OmniL10n.locf("%@ 个已检测", "\(snap.toolchains.count)"), color: .indigo)
+                            }
+                            if snap.toolchains.isEmpty {
+                                Text(OmniL10n.loc("未检测到 nvm / pyenv / rbenv / rustup / JDK / Go 等本地多版本目录"))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(snap.toolchains) { tc in
+                                    HStack(spacing: 10) {
+                                        Image(systemName: tc.ecosystem.sfSymbol)
+                                            .foregroundStyle(Color(hex: tc.ecosystem.accentHex))
+                                            .frame(width: 20)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 6) {
+                                                Text("\(tc.ecosystem.rawValue) (\(tc.managerName))")
+                                                    .font(.system(size: 12.5, weight: .semibold))
+                                                if let active = tc.activeVersion {
+                                                    OmniBadge(text: active, color: .green)
+                                                }
+                                            }
+                                            Text(OmniL10n.locf("已装 %@ 个版本: %@", "\(tc.installedVersions.count)", tc.installedVersions.prefix(4).joined(separator: ", ")))
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                        if tc.canSwitchDefault && !tc.installedVersions.isEmpty {
+                                            let isSwitching = switchingToolchainID == tc.id
+                                            Menu {
+                                                ForEach(tc.installedVersions, id: \.self) { ver in
+                                                    Button {
+                                                        switchToolchainVersion(tc, version: ver)
+                                                    } label: {
+                                                        if ver == tc.activeVersion {
+                                                            Label(ver, systemImage: "checkmark")
+                                                        } else {
+                                                            Text(ver)
+                                                        }
+                                                    }
+                                                }
+                                            } label: {
+                                                Label(
+                                                    isSwitching ? OmniL10n.loc("切换中…") : OmniL10n.loc("切换默认版本"),
+                                                    systemImage: "arrow.left.arrow.right"
+                                                )
+                                                .font(.system(size: 11.5, weight: .medium))
+                                                .padding(.horizontal, 9)
+                                                .padding(.vertical, 5)
+                                                .background(RoundedRectangle(cornerRadius: 7).fill(Color.accentColor.opacity(0.14)))
+                                            }
+                                            .disabled(switchingToolchainID != nil)
+                                        } else if tc.ecosystem == .java, let javaHome = tc.switchHint {
+                                            CopyActionButton(title: "JAVA_HOME", valueToCopy: javaHome)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                            }
+                        }
+                    }
+
+                    // PATH Health Doctor
+                    OmniCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Label(OmniL10n.loc("PATH 环境变量体检"), systemImage: "stethoscope")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                Spacer()
+                                OmniBadge(
+                                    text: snap.pathIssues.isEmpty
+                                        ? OmniL10n.loc("健康无冲突")
+                                        : OmniL10n.locf("%@ 项异常", "\(snap.pathIssues.count)"),
+                                    color: snap.pathIssues.isEmpty ? .green : .orange,
+                                    showDot: true
+                                )
+                            }
+                            if snap.pathIssues.isEmpty {
+                                Text(OmniL10n.locf("已扫描 %@ 条 PATH 路径，未发现重复、失效目录或同名二进制遮蔽冲突。", "\(snap.pathEntries.count)"))
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(snap.pathIssues.prefix(8)) { issue in
+                                    HStack(spacing: 8) {
+                                        OmniBadge(text: issue.kind.title, color: issue.kind == .shadowed ? .orange : .yellow)
+                                        Text(issue.entry)
+                                            .font(.system(size: 11.5, design: .monospaced))
+                                            .lineLimit(1)
+                                        Text(issue.detail)
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Spacer()
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Git Multi-Identity Switcher
+                    OmniCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Label(OmniL10n.loc("Git 多身份切换"), systemImage: "person.2.badge.key.fill")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                Spacer()
+                                if !snap.activeGitName.isEmpty || !snap.activeGitEmail.isEmpty {
+                                    OmniBadge(text: "\(snap.activeGitName) <\(snap.activeGitEmail)>", color: .blue)
+                                }
+                            }
+
+                            HStack(spacing: 8) {
+                                OmniTextField(placeholder: OmniL10n.loc("身份名称（如 公司 / 个人）"), text: $newGitProfileName)
+                                OmniTextField(placeholder: "user.name", text: $newGitUserName)
+                                OmniTextField(placeholder: "user.email", text: $newGitEmail)
+                                OmniActionButton(title: OmniL10n.loc("保存"), systemImage: "plus", role: .primary, height: 28) {
+                                    if appState.saveGitIdentityProfile(name: newGitProfileName, userName: newGitUserName, userEmail: newGitEmail) {
+                                        newGitProfileName = ""
+                                        newGitUserName = ""
+                                        newGitEmail = ""
+                                    }
+                                }
+                                .disabled(newGitProfileName.trimmingCharacters(in: .whitespaces).isEmpty
+                                    || newGitUserName.trimmingCharacters(in: .whitespaces).isEmpty
+                                    || newGitEmail.trimmingCharacters(in: .whitespaces).isEmpty)
+                            }
+
+                            ForEach(appState.gitProfiles) { prof in
+                                let isActive = (prof.userName == snap.activeGitName && prof.userEmail == snap.activeGitEmail)
+                                HStack(spacing: 8) {
+                                    Text(prof.name)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text("\(prof.userName) <\(prof.userEmail)>")
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    if isActive {
+                                        OmniBadge(text: OmniL10n.loc("当前使用"), color: .green, showDot: true)
+                                    } else {
+                                        OmniActionButton(title: OmniL10n.loc("切换"), role: .secondary, height: 24) {
+                                            applyGitProfile(prof)
+                                        }
+                                        .disabled(isApplyingGitProfile)
+                                    }
+                                    Button {
+                                        appState.removeGitIdentityProfile(id: prof.id)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+
+                    // SSH Hosts Quick Connect
+                    OmniCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Label(OmniL10n.loc("SSH Config 主机快捷直连"), systemImage: "terminal.fill")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                Spacer()
+                                OmniBadge(text: "\(snap.sshHosts.count)", color: .cyan)
+                            }
+                            if snap.sshHosts.isEmpty {
+                                Text(OmniL10n.loc("未在 ~/.ssh/config 中发现具名 Host 别名"))
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 8)], spacing: 8) {
+                                    ForEach(snap.sshHosts, id: \.self) { alias in
+                                        HStack(spacing: 6) {
+                                            Image(systemName: "server.rack")
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(.cyan)
+                                            Text(alias)
+                                                .font(.system(size: 12, design: .monospaced))
+                                                .lineLimit(1)
+                                            Spacer()
+                                            OmniActionButton(title: OmniL10n.loc("连接"), systemImage: "terminal", role: .secondary, height: 22) {
+                                                if let cmd = DevEnvironmentManagerEngine.sshTerminalCommand(forAlias: alias) {
+                                                    openTerminalCommand(cmd)
+                                                }
+                                            }
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(14)
+        }
+    }
+
     // MARK: - Sheets & Helpers
 
     private func logViewerSheet(for svc: LocalManagedService) -> some View {
@@ -599,13 +849,19 @@ struct LocalServicesView: View {
 
     private func openDockerShell(containerName: String) {
         guard let cmd = LocalServicesEngine.shellCommand(forContainerName: containerName) else { return }
+        openTerminalCommand(cmd)
+    }
+
+    private func openTerminalCommand(_ cmd: String) {
         let escaped = cmd.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         let script = "tell application \"Terminal\"\nactivate\ndo script \"\(escaped)\"\nend tell"
         DispatchQueue.global(qos: .userInitiated).async {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             proc.arguments = ["-e", script]
-            try? proc.run()
+            if (try? proc.run()) != nil {
+                proc.waitUntilExit()
+            }
         }
     }
 
@@ -629,6 +885,59 @@ struct LocalServicesView: View {
         case .services: reloadServices()
         case .brew: reloadBrewPackages()
         case .docker: reloadDockerResources()
+        case .devEnv: reloadDevEnv()
+        }
+    }
+
+    private func reloadDevEnv() {
+        devEnvReloadGen &+= 1
+        let gen = devEnvReloadGen
+        isLoadingDevEnv = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let snap = DevEnvironmentManagerEngine.captureSnapshot()
+            Task { @MainActor in
+                guard self.devEnvReloadGen == gen else { return }
+                self.devEnvSnapshot = snap
+                self.isLoadingDevEnv = false
+            }
+        }
+    }
+
+    private func switchToolchainVersion(_ tc: DevToolchainInfo, version: String) {
+        guard switchingToolchainID == nil else { return }
+        switchingToolchainID = tc.id
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = DevEnvironmentManagerEngine.switchDefaultVersion(managerName: tc.managerName, version: version)
+            Task { @MainActor in
+                self.switchingToolchainID = nil
+                ToastHUDController.shared.show(
+                    message: res.message,
+                    symbol: res.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                    accent: res.ok ? .green : .red
+                )
+                self.reloadDevEnv()
+            }
+        }
+    }
+
+    private func applyGitProfile(_ prof: GitIdentityProfile) {
+        guard !isApplyingGitProfile else { return }
+        isApplyingGitProfile = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = DevEnvironmentManagerEngine.applyGitIdentity(
+                name: prof.userName,
+                email: prof.userEmail,
+                signingKey: prof.signingKey
+            )
+            Task { @MainActor in
+                self.isApplyingGitProfile = false
+                ToastHUDController.shared.show(
+                    message: res.message,
+                    symbol: res.ok ? "person.badge.shield.checkmark.fill" : "exclamationmark.triangle.fill",
+                    accent: res.ok ? .green : .red
+                )
+                self.reloadDevEnv()
+            }
         }
     }
 

@@ -437,38 +437,47 @@ private struct OmniNotchHubView: View {
             }
 
             // Live Activity Controls
-            HStack(spacing: 8) {
-                if appState.screenRecorderService.isRecording {
-                    activityButton(
-                        title: OmniL10n.locf("停止录屏 (%@)", SystemMetricsFormatter.formatCountdown(appState.screenRecorderService.elapsedSeconds)),
-                        icon: "stop.circle.fill",
-                        tint: .red
-                    ) {
-                        appState.screenRecorderService.stopRecording()
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if appState.screenRecorderService.isRecording {
+                        activityButton(
+                            title: OmniL10n.locf("停止录屏 (%@)", SystemMetricsFormatter.formatCountdown(appState.screenRecorderService.elapsedSeconds)),
+                            icon: "stop.circle.fill",
+                            tint: .red
+                        ) {
+                            appState.screenRecorderService.stopRecording()
+                        }
                     }
-                }
-                if appState.focusTimerService.isRunning {
-                    activityButton(
-                        title: OmniL10n.locf("专注 %@", appState.focusTimerService.menuBarLabel),
-                        icon: "pause.circle.fill",
-                        tint: .pink
-                    ) {
-                        appState.focusTimerService.pause()
+                    if appState.focusTimerService.isRunning {
+                        activityButton(
+                            title: OmniL10n.locf("专注 %@", appState.focusTimerService.menuBarLabel),
+                            icon: "pause.circle.fill",
+                            tint: .pink
+                        ) {
+                            appState.focusTimerService.pause()
+                        }
                     }
-                }
-                activityButton(
-                    title: appState.keepAwake.isActive ? OmniL10n.loc("防休眠中") : OmniL10n.loc("防休眠"),
-                    icon: appState.keepAwake.isActive ? "cup.and.saucer.fill" : "cup.and.saucer",
-                    tint: appState.keepAwake.isActive ? .orange : .secondary
-                ) {
-                    appState.keepAwake.toggle()
-                    OmniHaptics.alignment()
-                }
-                if let nextMeet = appState.meetingReminderService.nextUpcomingMeeting,
-                   let url = nextMeet.meetingLink?.url {
-                    activityButton(title: OmniL10n.loc("一键入会"), icon: "video.fill", tint: .green) {
-                        NSWorkspace.shared.open(url)
-                        onExpandChanged(false)
+                    activityButton(
+                        title: appState.focusModeService.isActive ? OmniL10n.loc("退出专注") : OmniL10n.loc("专注模式"),
+                        icon: appState.focusModeService.isActive ? "moon.stars.fill" : "moon.stars",
+                        tint: appState.focusModeService.isActive ? .indigo : .secondary
+                    ) {
+                        appState.toggleFocusMode()
+                    }
+                    activityButton(
+                        title: appState.keepAwake.isActive ? OmniL10n.loc("防休眠中") : OmniL10n.loc("防休眠"),
+                        icon: appState.keepAwake.isActive ? "cup.and.saucer.fill" : "cup.and.saucer",
+                        tint: appState.keepAwake.isActive ? .orange : .secondary
+                    ) {
+                        appState.keepAwake.toggle()
+                        OmniHaptics.alignment()
+                    }
+                    if let nextMeet = appState.meetingReminderService.nextUpcomingMeeting,
+                       let url = nextMeet.meetingLink?.url {
+                        activityButton(title: OmniL10n.loc("一键入会"), icon: "video.fill", tint: .green) {
+                            NSWorkspace.shared.open(url)
+                            onExpandChanged(false)
+                        }
                     }
                 }
             }

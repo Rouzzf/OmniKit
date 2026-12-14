@@ -100,6 +100,18 @@ final class MenuBarController: NSObject {
         applyCollapseState()
     }
 
+    var isCollapsedForFocus: Bool { isMenuBarCollapsed }
+
+    func setMenuBarCollapsed(_ collapsed: Bool) {
+        if collapsed && !appState.enableMenuBarCollapse {
+            appState.enableMenuBarCollapse = true
+        }
+        guard appState.enableMenuBarCollapse || !collapsed else { return }
+        isMenuBarCollapsed = collapsed
+        UserDefaults.standard.set(collapsed, forKey: collapsedDefaultsKey)
+        applyCollapseState()
+    }
+
     func toggleMenuBarCollapse() {
         if !appState.enableMenuBarCollapse {
             appState.enableMenuBarCollapse = true

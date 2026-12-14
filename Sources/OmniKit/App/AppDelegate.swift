@@ -111,6 +111,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         appState.onMenuBarCollapseChanged = { [weak self] in
             self?.menuBarController.syncMenuBarCollapse()
         }
+        appState.onSetMenuBarCollapsed = { [weak self] collapsed in
+            self?.menuBarController.setMenuBarCollapsed(collapsed)
+        }
+        appState.isMenuBarCollapsedProvider = { [weak self] in
+            self?.menuBarController.isCollapsedForFocus ?? false
+        }
         appState.onOmniNotchChanged = { [weak self] _ in
             self?.omniNotchController?.syncEnabled()
         }
@@ -170,6 +176,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let state = appState {
+            state.focusModeService.shutdown(appState: state)
+        }
         appState?.aiService.commitAPIKeyNow()
         appState?.scratchpadStore.flushImmediately()
         appState?.focusTimerService.pause()

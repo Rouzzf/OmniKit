@@ -22,7 +22,14 @@ final class ScreenshotService {
     private var longCapturePreviewController: LongCaptureResultWindowController?
     private var beautifierController: ScreenshotBeautifierWindowController?
     private var quickAccessController: ScreenshotQuickAccessController?
+    private var pendingPipelineFinish: (() -> Void)?
     var shouldShowQuickAccess: (() -> Bool)?
+
+    private func cancelPendingPipelineCapture() {
+        let finish = pendingPipelineFinish
+        pendingPipelineFinish = nil
+        finish?()
+    }
     private var isCapturing = false
     private lazy var scrollingCaptureService: ScrollingCaptureService = {
         let service = ScrollingCaptureService()
@@ -61,6 +68,7 @@ final class ScreenshotService {
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
         guard let screen = targetScreen else { return }
 
+        cancelPendingPipelineCapture()
         quickAccessController?.dismiss()
         overlayWindow?.closeOverlay()
         overlayWindow = nil
@@ -80,6 +88,79 @@ final class ScreenshotService {
                     symbol: "exclamationmark.triangle.fill",
                     accent: .red
                 )
+            }
+        }
+    }
+
+    /// Captures a single region/window image for a Workflow Pipeline without mutating the clipboard or showing Quick Access.
+    func captureRegionForPipeline(permissionManager: PermissionManager, completion: @escaping @MainActor (CGImage?) -> Void) {
+        guard !isCapturing else {
+            completion(nil)
+            return
+        }
+        guard CGPreflightScreenCaptureAccess() else {
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("需要屏幕录制权限以进行截图"),
+                symbol: "camera.viewfinder",
+                accent: .orange
+            )
+            permissionManager.request(.screenRecording)
+            completion(nil)
+            return
+        }
+        let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+        guard let screen = targetScreen else {
+            completion(nil)
+            return
+        }
+
+        cancelPendingPipelineCapture()
+        quickAccessController?.dismiss()
+        overlayWindow?.closeOverlay()
+        overlayWindow = nil
+        ToastHUDController.shared.hideNow()
+
+        var finished = false
+        @MainActor
+        func finishOnce(_ result: CGImage?) {
+            guard !finished else { return }
+            finished = true
+            self.pendingPipelineFinish = nil
+            self.overlayWindow = nil
+            completion(result)
+        }
+        self.pendingPipelineFinish = { finishOnce(nil) }
+
+        let windowRects = Self.collectOnScreenWindowRects(for: screen)
+        isCapturing = true
+        Task {
+            defer { self.isCapturing = false }
+            do {
+                let image = try await captureScreenImage(for: screen)
+                guard !finished else { return }
+                let overlay = ScreenshotOverlayWindow(
+                    capturedImage: image,
+                    screen: screen,
+                    mode: .ocrOnly,
+                    windowRects: windowRects,
+                    isAIReady: false,
+                    onCopy: { img in finishOnce(img) },
+                    onSave: { img in finishOnce(img) },
+                    onPin: { img, _ in finishOnce(img) },
+                    onOCR: { img in finishOnce(img) },
+                    onTranslate: { img in finishOnce(img) },
+                    onCopyColorHex: { _ in finishOnce(nil) },
+                    onCancel: { finishOnce(nil) }
+                )
+                self.overlayWindow = overlay
+                overlay.showOverlay()
+            } catch {
+                ToastHUDController.shared.show(
+                    message: OmniL10n.locf("截屏失败：%@", "\(error.localizedDescription)"),
+                    symbol: "exclamationmark.triangle.fill",
+                    accent: .red
+                )
+                finishOnce(nil)
             }
         }
     }
@@ -139,6 +220,7 @@ final class ScreenshotService {
     }
 
     private func presentOverlay(image: CGImage, screen: NSScreen, mode: ScreenshotCaptureMode, windowRects: [CGRect], permissionManager: PermissionManager) {
+        cancelPendingPipelineCapture()
         overlayWindow?.closeOverlay()
 
         let aiReady = isAIEnabled?() ?? false

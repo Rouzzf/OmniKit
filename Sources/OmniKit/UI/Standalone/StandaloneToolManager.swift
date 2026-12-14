@@ -47,6 +47,7 @@ enum StandaloneToolID: Hashable, Sendable {
     case apiClient
     case pdfTools
     case batchRename
+    case archivePeek
     case lanShare
     case localServices
     case screenRecorder
@@ -103,6 +104,7 @@ enum StandaloneToolID: Hashable, Sendable {
         case .apiClient: return OmniL10n.loc("API 请求调试器")
         case .pdfTools: return OmniL10n.loc("PDF 工具箱")
         case .batchRename: return OmniL10n.loc("文件批量重命名")
+        case .archivePeek: return OmniL10n.loc("压缩包速览")
         case .lanShare: return OmniL10n.loc("局域网扫码快传")
         case .localServices: return OmniL10n.loc("本地服务管理 (Brew / Docker)")
         case .screenRecorder: return OmniL10n.loc("区域录屏 (GIF / MP4)")
@@ -161,6 +163,7 @@ enum StandaloneToolID: Hashable, Sendable {
         case .apiClient: return "apiClient"
         case .pdfTools: return "pdfTools"
         case .batchRename: return "batchRename"
+        case .archivePeek: return "archivePeek"
         case .lanShare: return "lanShare"
         case .localServices: return "localServices"
         case .screenRecorder: return "screenRecorder"
@@ -219,6 +222,7 @@ enum StandaloneToolID: Hashable, Sendable {
         case .apiClient: return "paperplane.circle.fill"
         case .pdfTools: return "doc.richtext.fill"
         case .batchRename: return "pencil.and.list.clipboard"
+        case .archivePeek: return "doc.zipper"
         case .lanShare: return "qrcode.viewfinder"
         case .localServices: return "server.rack"
         case .screenRecorder: return "record.circle.fill"
@@ -269,6 +273,7 @@ enum StandaloneToolID: Hashable, Sendable {
         case .apiClient: return Color(hex: "#3B82F6")
         case .pdfTools: return Color(hex: "#EF4444")
         case .batchRename: return Color(hex: "#8B5CF6")
+        case .archivePeek: return Color(hex: "#6366F1")
         case .lanShare: return Color(hex: "#06B6D4")
         case .localServices: return Color(hex: "#10B981")
         case .screenRecorder: return Color(hex: "#EF4444")
@@ -317,7 +322,7 @@ enum StandaloneToolID: Hashable, Sendable {
             return NSSize(width: 1020, height: 680)
         case .aiAssistant:
             return NSSize(width: 980, height: 660)
-        case .systemCleaner, .hostsManager, .portManager, .clipboard, .snippets, .imageOptimizer, .colorPicker, .translator, .rightClickHelper, .appUpdater, .pdfTools, .batchRename, .lanShare, .localServices, .screenRecorder, .inputPeripherals, .usbInspector, .diskLens, .privacyGuard, .miniCalendar, .settings:
+        case .systemCleaner, .hostsManager, .portManager, .clipboard, .snippets, .imageOptimizer, .colorPicker, .translator, .rightClickHelper, .appUpdater, .pdfTools, .batchRename, .archivePeek, .lanShare, .localServices, .screenRecorder, .inputPeripherals, .usbInspector, .diskLens, .privacyGuard, .miniCalendar, .settings:
             return NSSize(width: 880, height: 600)
         }
     }
@@ -741,6 +746,8 @@ enum StandaloneToolBodyFactory {
             PDFToolsView(appState: appState)
         case .batchRename:
             BatchRenameView(appState: appState)
+        case .archivePeek:
+            DropShelfWorkspaceView(appState: appState)
         case .lanShare:
             LANShareView(appState: appState)
         case .localServices:

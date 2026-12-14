@@ -120,6 +120,7 @@ enum PreviewSnapshotRenderer {
                 onOpenTool: { _ in },
                 onConfigureAI: {},
                 onRevealFile: { _ in },
+                onQuickLookFile: { _ in },
                 onAddToDropShelf: { _ in },
                 onQueryOrScopeChanged: {},
                 onSelectionChanged: {}

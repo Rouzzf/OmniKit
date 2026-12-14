@@ -20,13 +20,13 @@
 
 ---
 
-**OmniKit v2.4.0** brings **57+ native macOS tools** into one interconnected Apple-crafted productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
+**OmniKit v2.5.0** brings **57+ native macOS tools** into one interconnected Apple-crafted productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
 
-## What's New in v2.4.0
+## What's New in v2.5.0
 
-- **Apple Craft Polish, OmniNotch Hub & Screenshot Quick Access**: Added gliding `matchedGeometryEffect` controls, `.ultraThinMaterial` HUDs with specular borders, Trackpad `OmniHaptics`, hover-expand Menu Bar collapse (`<`), opt-in **OmniNotch** (physical Notch + Dynamic Pill live activities & drag-drop tray), and CleanShot-style bottom-right **Screenshot Quick Access** drag card.
-- **App-In-Place Translation, Action Pill & Personal Glossary**: Translate & replace text directly inside any input field (`⌃⌥E`), act right from the Apple-glass selection **Action Pill** (Translate / AI Explain / AI Polish / Plain Copy) with Terminal/editor exclusions, and enforce **Personal Glossary** terms across both AI and free engines.
-- **Apple Silicon Wattage, Full Brew GUI, Docker Resources & LaunchAgents**: Live system/PD-adapter/SoC CPU·GPU·ANE power telemetry + Menu Bar `PWR` + **80% Charge Alert**, full **Homebrew Manager** (`leaves`/Casks/Pin/Doctor/Cleanup/`Brewfile`), Docker Images/Volumes/Stats/Prune/Shell hub, Xcode DeviceSupport & **LaunchAgents Inspector**, **3,008** verified 6-locale keys, and **179** passing unit tests.
+- **Dev Environment Hub & Action Chains (`WorkflowPipelineEngine`)**: Added a 4th Local Services tab for one-click `nvm`/`pyenv`/`rbenv`/`rustup` switching, `JAVA_HOME` copy, `PATH` diagnostics, Git multi-identity profiles, and SSH host quick-connect; plus composable Action Chains (`Capture → OCR → Translate → Copy`, etc.) runnable directly from `⌥Space` (`wf:`).
+- **Smart Command Palette, File Quick Actions & Focus Mode**: Added zero-latency ZH/EN natural-language intent matching (`CommandIntentRouter`), contextual top-3 recommendations (`场景推荐`), Finder Quick Actions (`⌘R` Reveal, `⌘Y` QuickLook, `⌘D` Drop Shelf), and one-click **Focus Mode** (desktop icon hiding + Menu Bar collapse + Translation DND with auto-restore).
+- **Archive Peek, `.omnikitext` Sharing, Document Translate & Redacted Diagnostics**: Inspect `.zip`/`.tar.gz`/`.omnikitext` without unpacking, export/import community extensions safely, translate `.pdf`/`.md`/`.txt` preserving code blocks & Personal Glossary, export sanitized diagnostic bundles, and ship **3,149** verified 6-locale keys with **185** passing unit tests.
 
 ## Screenshots
 
@@ -163,7 +163,7 @@ On first launch (or anytime in **Settings → Module Toggles**), choose a preset
 
 ### Option 1: Universal DMG or Homebrew Tap (macOS 14.0+ Sonoma / Sequoia, $0 Open-Source Builds)
 
-Download `OmniKit-v2.4.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
+Download `OmniKit-v2.5.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
 
 Or install via Homebrew by tapping this repository directly:
 
@@ -196,7 +196,7 @@ bash scripts/setup_local_codesign.sh
 python3 scripts/check_i18n.py --strict
 ruby -c Casks/omnikit.rb
 
-# Run unit tests (179 tests)
+# Run unit tests (185 tests)
 swift test
 
 # Build native .app bundle (add --universal for arm64 + x86_64 fat binary)
@@ -243,7 +243,7 @@ OmniKit/
 │       ├── App/                  # AppDelegate (single-instance), AppState (sleep/wake), Hotkeys, MenuBar
 │       ├── Services/             # Unified AI, ScreenRecorder, MeetingReminder, Clipboard, Proxy, Tunnels, Privacy...
 │       └── UI/                   # Popover, Command Palette, Onboarding, Settings (6 tabs), Mini Calendar, 57 Tool Views
-├── Tests/OmniKitTests/           # 179 unit tests covering OmniKitCore engines
+├── Tests/OmniKitTests/           # 185 unit tests covering OmniKitCore engines
 ├── examples/extensions/          # Community omnikit-extension.json starter extensions
 ├── docs/EXTENSIONS.md            # Community extension manifest specification
 └── scripts/                      # build_app.sh (--universal), build_dmg.sh, check_i18n.py, setup_local_codesign.sh, update_cask.sh
@@ -283,6 +283,10 @@ OmniKit/
   - [x] **Apple Craft UI, OmniNotch Hub & Screenshot Quick Access**: `matchedGeometryEffect` gliding controls, specular `.ultraThinMaterial` HUDs, `OmniHaptics`, hover-expand Menu Bar collapse, adaptive **OmniNotch** + file drop tray, and CleanShot-style bottom-right **Screenshot Quick Access Card**
   - [x] **App-In-Place Translation, Action Pill & Personal Glossary**: Active-field text translation/replacement (`⌃⌥E`), multi-action selection pill (`Translate`/`AI Explain`/`AI Polish`/`Plain Copy`) with per-app exclusions, and persistent `TranslationGlossaryStore`
   - [x] **Power Telemetry, Full Brew GUI, Docker Resources & LaunchAgents**: Live System/PD-Adapter/SoC wattage + Menu Bar `PWR` + 80% Charge Alert, full Homebrew Manager (`leaves`/Casks/Pin/Doctor/Cleanup/`Brewfile`), Docker Images/Volumes/Stats/Prune/Shell, LaunchAgents ghost inspector, **3,008** 6-locale keys, and **179** unit tests
+- [x] **v2.5.0**:
+  - [x] **Dev Environment Hub & Composable Action Chains**: One-click `nvm`/`pyenv`/`rbenv`/`rustup` switching, `JAVA_HOME` copy, `PATH` doctor, `GitIdentityStore` multi-profile switcher, SSH Config quick-connect, plus multi-step `WorkflowPipelineEngine` chains runnable via `wf:` in `⌥Space`
+  - [x] **Smart Command Palette, File Quick Actions & Focus Mode**: ZH/EN natural-language intent boosting, contextual top-3 recommendations, `⌘R`/`⌘Y`/`⌘D` file actions, and one-click **Focus Mode** with clean desktop & menu bar restore
+  - [x] **Archive Peek, `.omnikitext` Sharing, Full Doc Translate & Diagnostics**: Non-extracting `.zip`/`.tar.gz`/`.omnikitext` inspection, Zip-Slip/symlink-safe community extension export/import, `.pdf`/`.md`/`.txt` document translation preserving code fences & Glossary, sanitized diagnostic export, **3,149** 6-locale keys, and **185** unit tests
 
 ---
 
