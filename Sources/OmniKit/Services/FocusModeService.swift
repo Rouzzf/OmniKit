@@ -43,7 +43,7 @@ final class FocusModeService {
 
     init() {
         let d = UserDefaults.standard
-        self.hideDesktopIcons = d.object(forKey: Keys.hideDesktopIcons) as? Bool ?? true
+        self.hideDesktopIcons = d.object(forKey: Keys.hideDesktopIcons) as? Bool ?? false
         self.collapseMenuBar = d.object(forKey: Keys.collapseMenuBar) as? Bool ?? true
         self.pauseTranslationOverlays = d.object(forKey: Keys.pauseTranslation) as? Bool ?? true
         self.startFocusTimer = d.object(forKey: Keys.startFocusTimer) as? Bool ?? false
@@ -122,8 +122,16 @@ final class FocusModeService {
         }
 
         OmniHaptics.alignment()
+        var activeEffects: [String] = []
+        if hideDesktopIcons { activeEffects.append(OmniL10n.loc("桌面图标已隐藏")) }
+        if didModifyMenuBar { activeEffects.append(OmniL10n.loc("菜单栏已收起")) }
+        if didPauseTranslation { activeEffects.append(OmniL10n.loc("翻译浮窗已暂停")) }
+        if didStartTimer { activeEffects.append(OmniL10n.loc("番茄钟已开始")) }
+        let msg = activeEffects.isEmpty
+            ? OmniL10n.loc("已进入专注模式")
+            : OmniL10n.locf("已进入专注模式（%@）", activeEffects.joined(separator: " · "))
         ToastHUDController.shared.show(
-            message: OmniL10n.loc("已进入专注模式（桌面与菜单栏已收起）"),
+            message: msg,
             symbol: "moon.stars.fill",
             accent: .indigo
         )

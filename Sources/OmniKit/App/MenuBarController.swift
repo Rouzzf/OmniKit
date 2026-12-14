@@ -436,7 +436,8 @@ final class MenuBarController: NSObject {
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: OmniL10n.tr("退出 OmniKit", "Quit OmniKit", lang: lang), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: OmniL10n.tr("退出 OmniKit", "Quit OmniKit", lang: lang), action: #selector(quitAppAction), keyEquivalent: "q")
+        quitItem.target = self
         menu.addItem(quitItem)
 
         statusItem.menu = menu
@@ -542,6 +543,10 @@ final class MenuBarController: NSObject {
 
     @objc private func openInputPeripheralsAction() {
         appState.openStandaloneTool(.inputPeripherals)
+    }
+
+    @objc private func quitAppAction() {
+        appState.confirmAndQuit()
     }
 
     @objc private func openOnboardingAction() {

@@ -17,7 +17,17 @@ private final class WindowObserverBag {
 final class WindowManagerService {
     private(set) var lastExternalApplication: NSRunningApplication?
     private let observerBag = WindowObserverBag()
-    private var axWarmupEnabled: Bool = false
+    private nonisolated static func asAXUIElement(_ ref: CFTypeRef?) -> AXUIElement? {
+        guard let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
+        return unsafeDowncast(ref, to: AXUIElement.self)
+    }
+
+    private nonisolated static func asAXValue(_ ref: CFTypeRef?) -> AXValue? {
+        guard let ref, CFGetTypeID(ref) == AXValueGetTypeID() else { return nil }
+        return unsafeDowncast(ref, to: AXValue.self)
+    }
+
+    private var previousFrameOrder: [String] = []
     private var previousFramesByKey: [String: (frame: CGRect, pid: pid_t)] = [:]
     private var lastSnappedKey: String?
 
@@ -46,6 +56,8 @@ final class WindowManagerService {
         }
     }
 
+    private var axWarmupEnabled: Bool = false
+
     func setAXWarmupEnabled(_ enabled: Bool) {
         axWarmupEnabled = enabled
     }
@@ -73,16 +85,16 @@ final class WindowManagerService {
         }
 
         let appElement = AXUIElementCreateApplication(targetApp.processIdentifier)
+        AXUIElementSetMessagingTimeout(appElement, 0.2)
         var focusedValue: CFTypeRef?
         var err = AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &focusedValue)
         if err != .success || focusedValue == nil {
             err = AXUIElementCopyAttributeValue(appElement, kAXMainWindowAttribute as CFString, &focusedValue)
         }
-        guard err == .success, let windowCF = focusedValue else {
+        guard err == .success, let windowElement = Self.asAXUIElement(focusedValue) else {
             ToastHUDController.shared.show(message: OmniL10n.loc("当前应用没有可调整的聚焦窗口"), symbol: "macwindow", accent: .secondary)
             return
         }
-        let windowElement = windowCF as! AXUIElement
 
         if isWindowFullScreen(windowElement) {
             ToastHUDController.shared.show(message: OmniL10n.loc("全屏窗口不支持分屏，请先退出全屏"), symbol: "macwindow", accent: .orange)
@@ -155,29 +167,32 @@ final class WindowManagerService {
             if err != .success || focusedValue == nil {
                 err = AXUIElementCopyAttributeValue(appElement, kAXMainWindowAttribute as CFString, &focusedValue)
             }
-            if err == .success, let windowCF = focusedValue {
-                let win = windowCF as! AXUIElement
+            if err == .success, let win = Self.asAXUIElement(focusedValue) {
                 let key = windowSnapshotKey(window: win, pid: targetApp.processIdentifier)
-                if let saved = previousFramesByKey.removeValue(forKey: key),
-                   applyFrame(saved.frame, to: win, appElement: appElement) {
-                    if lastSnappedKey == key { lastSnappedKey = nil }
-                    ToastHUDController.shared.show(message: OmniL10n.loc("已撤销窗口分屏"), symbol: "arrow.uturn.backward", accent: .indigo)
-                    return
+                if let saved = previousFramesByKey.removeValue(forKey: key) {
+                    previousFrameOrder.removeAll { $0 == key }
+                    if applyFrame(saved.frame, to: win, appElement: appElement) {
+                        if lastSnappedKey == key { lastSnappedKey = nil }
+                        ToastHUDController.shared.show(message: OmniL10n.loc("已撤销窗口分屏"), symbol: "arrow.uturn.backward", accent: .indigo)
+                        return
+                    }
                 }
             }
         }
 
         if let lastKey = lastSnappedKey,
            let saved = previousFramesByKey.removeValue(forKey: lastKey) {
+            previousFrameOrder.removeAll { $0 == lastKey }
             lastSnappedKey = nil
             let appElem = AXUIElementCreateApplication(saved.pid)
+            AXUIElementSetMessagingTimeout(appElem, 0.2)
             var winRef: CFTypeRef?
             var err = AXUIElementCopyAttributeValue(appElem, kAXFocusedWindowAttribute as CFString, &winRef)
             if err != .success || winRef == nil {
                 err = AXUIElementCopyAttributeValue(appElem, kAXMainWindowAttribute as CFString, &winRef)
             }
-            if err == .success, let winCF = winRef,
-               applyFrame(saved.frame, to: winCF as! AXUIElement, appElement: appElem) {
+            if err == .success, let winEl = Self.asAXUIElement(winRef),
+               applyFrame(saved.frame, to: winEl, appElement: appElem) {
                 ToastHUDController.shared.show(message: OmniL10n.loc("已撤销窗口分屏"), symbol: "arrow.uturn.backward", accent: .indigo)
                 return
             }
@@ -197,9 +212,12 @@ final class WindowManagerService {
 
     private func recordUndoFrame(_ axFrame: CGRect, for window: AXUIElement, pid: pid_t) {
         let key = windowSnapshotKey(window: window, pid: pid)
-        if previousFramesByKey.count >= 20 {
-            previousFramesByKey.removeAll()
+        previousFrameOrder.removeAll { $0 == key }
+        while previousFrameOrder.count >= 20 {
+            let evicted = previousFrameOrder.removeFirst()
+            previousFramesByKey.removeValue(forKey: evicted)
         }
+        previousFrameOrder.append(key)
         previousFramesByKey[key] = (axFrame, pid)
         lastSnappedKey = key
     }
@@ -235,21 +253,27 @@ final class WindowManagerService {
         }
     }
 
-    private func readWindowFrame(_ window: AXUIElement) -> CGRect? {
+    private nonisolated static func readWindowFrameSync(_ window: AXUIElement) -> CGRect? {
         var posRef: CFTypeRef?
         var sizeRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posRef) == .success,
               AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRef) == .success,
-              let posVal = posRef,
-              let sizeVal = sizeRef else {
+              let posVal = asAXValue(posRef),
+              let sizeVal = asAXValue(sizeRef) else {
             return nil
         }
 
         var origin = CGPoint.zero
         var size = CGSize.zero
-        AXValueGetValue(posVal as! AXValue, .cgPoint, &origin)
-        AXValueGetValue(sizeVal as! AXValue, .cgSize, &size)
+        guard AXValueGetValue(posVal, .cgPoint, &origin),
+              AXValueGetValue(sizeVal, .cgSize, &size) else {
+            return nil
+        }
         return CGRect(origin: origin, size: size)
+    }
+
+    private func readWindowFrame(_ window: AXUIElement) -> CGRect? {
+        Self.readWindowFrameSync(window)
     }
 
     private func applyFrame(_ rect: CGRect, to window: AXUIElement, appElement: AXUIElement) -> Bool {
@@ -297,6 +321,9 @@ final class WindowManagerService {
     private var dragCandidateApp: AXUIElement?
     private var dragCandidatePID: pid_t = 0
     private var dragStartFrame: CGRect?
+    private var dragHasConfirmedMove = false
+    private var dragProbeGeneration: Int = 0
+    private var dragMoveProbeInFlight = false
     private var dragCurrentZone: WindowSnapAction?
     private var dragPreviewWindow: NSWindow?
 
@@ -318,72 +345,94 @@ final class WindowManagerService {
             for monitor in dragSnapMonitors { NSEvent.removeMonitor(monitor) }
             dragSnapMonitors.removeAll()
             hideDragPreview()
+            dragProbeGeneration &+= 1
             dragCandidateWindow = nil
             dragCandidateApp = nil
+            dragHasConfirmedMove = false
+            dragMoveProbeInFlight = false
             dragCurrentZone = nil
         }
     }
 
     private func dragSnapMouseDown() {
+        dragProbeGeneration &+= 1
+        let gen = dragProbeGeneration
         dragCandidateWindow = nil
         dragCandidateApp = nil
         dragCandidatePID = 0
+        dragHasConfirmedMove = false
+        dragMoveProbeInFlight = false
         dragCurrentZone = nil
         guard AXIsProcessTrusted(), let primary = NSScreen.screens.first else { return }
 
         let mouse = NSEvent.mouseLocation
         let axPoint = CGPoint(x: mouse.x, y: primary.frame.height - mouse.y)
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let front = NSWorkspace.shared.frontmostApplication
+        let frontPID = (front?.bundleIdentifier != Bundle.main.bundleIdentifier) ? front?.processIdentifier : nil
 
-        // Hit-test directly under cursor first so unfocused background windows can also be dragged & snapped.
-        var resolvedWindow: AXUIElement?
-        var resolvedPID: pid_t = 0
-        let systemWide = AXUIElementCreateSystemWide()
-        var hitRef: AXUIElement?
-        if AXUIElementCopyElementAtPosition(systemWide, Float(mouse.x), Float(axPoint.y), &hitRef) == .success,
-           let hit = hitRef {
-            var hitPID: pid_t = 0
-            if AXUIElementGetPid(hit, &hitPID) == .success,
-               hitPID > 0,
-               hitPID != ProcessInfo.processInfo.processIdentifier {
-                var winRef: CFTypeRef?
-                if AXUIElementCopyAttributeValue(hit, kAXWindowAttribute as CFString, &winRef) == .success,
-                   let winCF = winRef {
-                    resolvedWindow = (winCF as! AXUIElement)
-                    resolvedPID = hitPID
-                } else {
-                    var roleRef: CFTypeRef?
-                    if AXUIElementCopyAttributeValue(hit, kAXRoleAttribute as CFString, &roleRef) == .success,
-                       (roleRef as? String) == kAXWindowRole {
-                        resolvedWindow = hit
+        // Execute cross-process AX hit-testing off MainActor with a short 0.15s timeout so hung apps never stall UI.
+        DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+            var resolvedWindow: AXUIElement?
+            var resolvedPID: pid_t = 0
+            let systemWide = AXUIElementCreateSystemWide()
+            AXUIElementSetMessagingTimeout(systemWide, 0.15)
+            var hitRef: AXUIElement?
+            if AXUIElementCopyElementAtPosition(systemWide, Float(mouse.x), Float(axPoint.y), &hitRef) == .success,
+               let hit = hitRef {
+                var hitPID: pid_t = 0
+                if AXUIElementGetPid(hit, &hitPID) == .success,
+                   hitPID > 0,
+                   hitPID != ownPID {
+                    AXUIElementSetMessagingTimeout(hit, 0.15)
+                    var winRef: CFTypeRef?
+                    if AXUIElementCopyAttributeValue(hit, kAXWindowAttribute as CFString, &winRef) == .success,
+                       let winEl = Self.asAXUIElement(winRef) {
+                        resolvedWindow = winEl
                         resolvedPID = hitPID
+                    } else {
+                        var roleRef: CFTypeRef?
+                        if AXUIElementCopyAttributeValue(hit, kAXRoleAttribute as CFString, &roleRef) == .success,
+                           (roleRef as? String) == kAXWindowRole {
+                            resolvedWindow = hit
+                            resolvedPID = hitPID
+                        }
                     }
                 }
             }
-        }
 
-        if resolvedWindow == nil,
-           let front = NSWorkspace.shared.frontmostApplication,
-           front.bundleIdentifier != Bundle.main.bundleIdentifier {
-            let appEl = AXUIElementCreateApplication(front.processIdentifier)
-            var focusedValue: CFTypeRef?
-            if AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &focusedValue) == .success,
-               let windowCF = focusedValue {
-                resolvedWindow = (windowCF as! AXUIElement)
-                resolvedPID = front.processIdentifier
+            if resolvedWindow == nil, let frontPID {
+                let appEl = AXUIElementCreateApplication(frontPID)
+                AXUIElementSetMessagingTimeout(appEl, 0.15)
+                var focusedValue: CFTypeRef?
+                if AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &focusedValue) == .success,
+                   let winEl = Self.asAXUIElement(focusedValue) {
+                    resolvedWindow = winEl
+                    resolvedPID = frontPID
+                }
+            }
+
+            guard let windowElement = resolvedWindow, resolvedPID > 0 else { return }
+            AXUIElementSetMessagingTimeout(windowElement, 0.15)
+            var fsRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(windowElement, "AXFullScreen" as CFString, &fsRef) == .success,
+               (fsRef as? Bool) == true {
+                return
+            }
+            guard let frame = Self.readWindowFrameSync(windowElement) else { return }
+            let titlebar = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: 52)
+            guard titlebar.contains(axPoint) else { return }
+            let appEl = AXUIElementCreateApplication(resolvedPID)
+            AXUIElementSetMessagingTimeout(appEl, 0.15)
+
+            Task { @MainActor [weak self] in
+                guard let self, self.dragProbeGeneration == gen else { return }
+                self.dragCandidateWindow = windowElement
+                self.dragCandidateApp = appEl
+                self.dragCandidatePID = resolvedPID
+                self.dragStartFrame = frame
             }
         }
-
-        guard let windowElement = resolvedWindow, resolvedPID > 0 else { return }
-        guard !isWindowFullScreen(windowElement),
-              let frame = readWindowFrame(windowElement) else { return }
-
-        // Hit-test the top 52pt titlebar/unified toolbar zone in AX coordinates.
-        let titlebar = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: 52)
-        guard titlebar.contains(axPoint) else { return }
-        dragCandidateWindow = windowElement
-        dragCandidateApp = AXUIElementCreateApplication(resolvedPID)
-        dragCandidatePID = resolvedPID
-        dragStartFrame = frame
     }
 
     private func dragZone(forMouse mouse: NSPoint) -> (action: WindowSnapAction, screen: NSScreen)? {
@@ -430,14 +479,34 @@ final class WindowManagerService {
     }
 
     private func dragSnapMouseDragged() {
-        guard let windowElement = dragCandidateWindow else { return }
-        if let start = dragStartFrame, let now = readWindowFrame(windowElement),
-           abs(now.minX - start.minX) < 2, abs(now.minY - start.minY) < 2,
-           abs(now.width - start.width) < 2, abs(now.height - start.height) < 2 {
-            dragCurrentZone = nil
-            hideDragPreview()
+        guard let windowElement = dragCandidateWindow, let start = dragStartFrame else { return }
+        if !dragHasConfirmedMove {
+            if !dragMoveProbeInFlight {
+                dragMoveProbeInFlight = true
+                let gen = dragProbeGeneration
+                let unsafeWin = UnsafeSendableAX(element: windowElement)
+                DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+                    let now = Self.readWindowFrameSync(unsafeWin.element)
+                    let moved = now.map {
+                        abs($0.minX - start.minX) >= 2 || abs($0.minY - start.minY) >= 2
+                            || abs($0.width - start.width) >= 2 || abs($0.height - start.height) >= 2
+                    } ?? false
+                    Task { @MainActor [weak self] in
+                        guard let self, self.dragProbeGeneration == gen else { return }
+                        self.dragMoveProbeInFlight = false
+                        if moved {
+                            self.dragHasConfirmedMove = true
+                            self.updateDragZonePreview()
+                        }
+                    }
+                }
+            }
             return
         }
+        updateDragZonePreview()
+    }
+
+    private func updateDragZonePreview() {
         let mouse = NSEvent.mouseLocation
         guard let (action, screen) = dragZone(forMouse: mouse) else {
             dragCurrentZone = nil
@@ -450,34 +519,40 @@ final class WindowManagerService {
     }
 
     private func dragSnapMouseUp() {
-        defer {
-            dragCandidateWindow = nil
-            dragCandidateApp = nil
-            dragCandidatePID = 0
-            dragCurrentZone = nil
-            dragStartFrame = nil
-            hideDragPreview()
-        }
-        guard let action = dragCurrentZone,
-              let windowElement = dragCandidateWindow,
-              let appElement = dragCandidateApp,
-              let primary = NSScreen.screens.first else { return }
-        // Only snap when the window itself actually moved during the drag.
-        // Drags that leave the frame untouched (e.g. pulling a browser tab out
-        // of the tab strip, reordering tabs) must not resize the window.
-        if let start = dragStartFrame, let now = readWindowFrame(windowElement),
-           abs(now.minX - start.minX) < 2, abs(now.minY - start.minY) < 2,
-           abs(now.width - start.width) < 2, abs(now.height - start.height) < 2 {
+        let gen = dragProbeGeneration
+        dragProbeGeneration &+= 1
+        let capturedAction = dragCurrentZone
+        let capturedWindow = dragCandidateWindow
+        let capturedApp = dragCandidateApp
+        let capturedPID = dragCandidatePID
+        let capturedStart = dragStartFrame
+        let confirmedMove = dragHasConfirmedMove
+        let primary = NSScreen.screens.first
+
+        dragCandidateWindow = nil
+        dragCandidateApp = nil
+        dragCandidatePID = 0
+        dragCurrentZone = nil
+        dragStartFrame = nil
+        dragHasConfirmedMove = false
+        dragMoveProbeInFlight = false
+        hideDragPreview()
+
+        guard confirmedMove,
+              let action = capturedAction,
+              let windowElement = capturedWindow,
+              let appElement = capturedApp,
+              let primary else {
+            _ = gen
             return
         }
         let mouse = NSEvent.mouseLocation
         guard let (_, screen) = dragZone(forMouse: mouse) else { return }
-        if let startFrame = dragStartFrame, dragCandidatePID > 0 {
-            recordUndoFrame(startFrame, for: windowElement, pid: dragCandidatePID)
+        if let startFrame = capturedStart, capturedPID > 0 {
+            recordUndoFrame(startFrame, for: windowElement, pid: capturedPID)
         }
         let targetAppKit = WindowSnapGeometry.targetRect(for: action, in: screen.visibleFrame, currentWindowSize: nil, gap: 0)
         let targetAX = WindowSnapGeometry.toAXCoordinates(appKitRect: targetAppKit, primaryScreenHeight: primary.frame.height)
-        // The drop may land a few ms before the app finishes its own drag; apply slightly after.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             _ = self?.applyFrame(targetAX, to: windowElement, appElement: appElement)
         }
@@ -523,72 +598,129 @@ final class WindowManagerService {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let list = WindowSwitcherEngine.enumerateWindows(excludingPID: ownPID)
 
-        var seenBundles: Set<String> = []
+        var entriesPerBundle: [String: Int] = [:]
+        var capturedAppPIDs: Set<pid_t> = []
         var entries: [WindowLayoutEntry] = []
 
         for item in list where item.isOnScreen {
-            guard let running = NSRunningApplication(processIdentifier: item.pid),
-                  let bundleID = running.bundleIdentifier,
-                  !seenBundles.contains(bundleID) else { continue }
+            guard capturedAppPIDs.insert(item.pid).inserted,
+                  let running = NSRunningApplication(processIdentifier: item.pid),
+                  let bundleID = running.bundleIdentifier else { continue }
 
             let appElem = AXUIElementCreateApplication(item.pid)
-            var focusedRef: CFTypeRef?
-            var err = AXUIElementCopyAttributeValue(appElem, kAXFocusedWindowAttribute as CFString, &focusedRef)
-            if err != .success || focusedRef == nil {
-                err = AXUIElementCopyAttributeValue(appElem, kAXMainWindowAttribute as CFString, &focusedRef)
+            AXUIElementSetMessagingTimeout(appElem, 0.2)
+            var axWindows: [AXUIElement] = []
+            var listRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(appElem, kAXWindowsAttribute as CFString, &listRef) == .success,
+               let arr = listRef as? [AnyObject] {
+                for raw in arr {
+                    if let el = Self.asAXUIElement(raw as CFTypeRef) {
+                        axWindows.append(el)
+                    }
+                }
             }
-            guard err == .success, let winCF = focusedRef,
-                  let axFrame = readWindowFrame(winCF as! AXUIElement),
-                  axFrame.width >= 100, axFrame.height >= 80 else {
-                continue
+            if axWindows.isEmpty {
+                var focusedRef: CFTypeRef?
+                var err = AXUIElementCopyAttributeValue(appElem, kAXFocusedWindowAttribute as CFString, &focusedRef)
+                if err != .success || focusedRef == nil {
+                    err = AXUIElementCopyAttributeValue(appElem, kAXMainWindowAttribute as CFString, &focusedRef)
+                }
+                if err == .success, let el = Self.asAXUIElement(focusedRef) {
+                    axWindows.append(el)
+                }
             }
 
-            let appKitRect = WindowSnapGeometry.fromAXCoordinates(axRect: axFrame, primaryScreenHeight: primaryHeight)
-            let targetScreen = screenForWindow(appKitRect: appKitRect, screens: screens) ?? fallbackScreen
-            let vf = targetScreen.visibleFrame
-            let displayID = (targetScreen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
-            let relX = max(0, min(1, Double((appKitRect.minX - vf.minX) / max(1, vf.width))))
-            let relY = max(0, min(1, Double((appKitRect.minY - vf.minY) / max(1, vf.height))))
-            let relW = max(0.1, min(1, Double(appKitRect.width / max(1, vf.width))))
-            let relH = max(0.1, min(1, Double(appKitRect.height / max(1, vf.height))))
+            var seenFrames: [CGRect] = []
+            for winEl in axWindows.prefix(4) {
+                if isWindowFullScreen(winEl) { continue }
+                guard let axFrame = readWindowFrame(winEl),
+                      axFrame.width >= 100, axFrame.height >= 80 else {
+                    continue
+                }
+                if seenFrames.contains(where: {
+                    abs($0.minX - axFrame.minX) < 6 && abs($0.minY - axFrame.minY) < 6 && abs($0.width - axFrame.width) < 6
+                }) {
+                    continue
+                }
+                seenFrames.append(axFrame)
 
-            seenBundles.insert(bundleID)
-            entries.append(WindowLayoutEntry(
-                bundleID: bundleID,
-                appName: item.appName,
-                relX: relX,
-                relY: relY,
-                relWidth: relW,
-                relHeight: relH,
-                displayID: displayID
-            ))
+                let appKitRect = WindowSnapGeometry.fromAXCoordinates(axRect: axFrame, primaryScreenHeight: primaryHeight)
+                let targetScreen = screenForWindow(appKitRect: appKitRect, screens: screens) ?? fallbackScreen
+                let vf = targetScreen.visibleFrame
+                let displayID = (targetScreen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+                let relX = max(0, min(1, Double((appKitRect.minX - vf.minX) / max(1, vf.width))))
+                let relY = max(0, min(1, Double((appKitRect.minY - vf.minY) / max(1, vf.height))))
+                let relW = max(0.1, min(1, Double(appKitRect.width / max(1, vf.width))))
+                let relH = max(0.1, min(1, Double(appKitRect.height / max(1, vf.height))))
+
+                entriesPerBundle[bundleID, default: 0] += 1
+                entries.append(WindowLayoutEntry(
+                    bundleID: bundleID,
+                    appName: item.appName,
+                    relX: relX,
+                    relY: relY,
+                    relWidth: relW,
+                    relHeight: relH,
+                    displayID: displayID
+                ))
+            }
         }
         return entries
     }
 
     @discardableResult
-    func applyWorkspace(_ preset: WindowWorkspacePreset, permissionManager: PermissionManager) -> Int {
+    func applyWorkspace(_ preset: WindowWorkspacePreset, permissionManager: PermissionManager) -> (restored: Int, skippedApps: [String]) {
         guard AXIsProcessTrusted() else {
             ToastHUDController.shared.show(message: OmniL10n.loc("需要辅助功能权限才能恢复窗口布局"), symbol: "hand.raised.fill", accent: .orange)
             permissionManager.request(.accessibility)
-            return 0
+            return (0, [])
         }
         let screens = NSScreen.screens
-        guard let fallbackScreen = NSScreen.main ?? screens.first else { return 0 }
+        guard let fallbackScreen = NSScreen.main ?? screens.first else { return (0, []) }
         let primaryHeight = screens.first?.frame.height ?? fallbackScreen.frame.height
         var restored = 0
+        var skippedApps: [String] = []
+        var usedWindowIndexByBundle: [String: Int] = [:]
 
         for entry in preset.entries {
             let matches = NSRunningApplication.runningApplications(withBundleIdentifier: entry.bundleID)
-            guard let app = matches.first else { continue }
+            guard let app = matches.first else {
+                if !skippedApps.contains(entry.appName) {
+                    skippedApps.append(entry.appName)
+                }
+                continue
+            }
             app.activate(options: [])
             let appElem = AXUIElementCreateApplication(app.processIdentifier)
-            var winRef: CFTypeRef?
-            var err = AXUIElementCopyAttributeValue(appElem, kAXFocusedWindowAttribute as CFString, &winRef)
-            if err != .success || winRef == nil {
-                err = AXUIElementCopyAttributeValue(appElem, kAXMainWindowAttribute as CFString, &winRef)
+            AXUIElementSetMessagingTimeout(appElem, 0.2)
+
+            let winIndex = usedWindowIndexByBundle[entry.bundleID, default: 0]
+            var targetWin: AXUIElement?
+            var listRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(appElem, kAXWindowsAttribute as CFString, &listRef) == .success,
+               let arr = listRef as? [AnyObject] {
+                let validWindows = arr.compactMap { Self.asAXUIElement($0 as CFTypeRef) }.filter { !isWindowFullScreen($0) }
+                if winIndex < validWindows.count {
+                    targetWin = validWindows[winIndex]
+                }
             }
-            guard err == .success, let winCF = winRef else { continue }
+            if targetWin == nil && winIndex == 0 {
+                var winRef: CFTypeRef?
+                var err = AXUIElementCopyAttributeValue(appElem, kAXFocusedWindowAttribute as CFString, &winRef)
+                if err != .success || winRef == nil {
+                    err = AXUIElementCopyAttributeValue(appElem, kAXMainWindowAttribute as CFString, &winRef)
+                }
+                if err == .success {
+                    targetWin = Self.asAXUIElement(winRef)
+                }
+            }
+            guard let winEl = targetWin else {
+                if !skippedApps.contains(entry.appName) {
+                    skippedApps.append(entry.appName)
+                }
+                continue
+            }
+            usedWindowIndexByBundle[entry.bundleID] = winIndex + 1
 
             let targetScreen: NSScreen = {
                 if let targetID = entry.displayID,
@@ -608,12 +740,16 @@ final class WindowManagerService {
                 height: CGFloat(entry.relHeight) * vf.height
             )
             let axRect = WindowSnapGeometry.toAXCoordinates(appKitRect: targetAppKitRect, primaryScreenHeight: primaryHeight)
-            if applyFrame(axRect, to: winCF as! AXUIElement, appElement: appElem) {
+            if applyFrame(axRect, to: winEl, appElement: appElem) {
                 restored += 1
             }
         }
-        return restored
+        return (restored, skippedApps)
     }
+}
+
+private struct UnsafeSendableAX: @unchecked Sendable {
+    let element: AXUIElement
 }
 
 private extension CGRect {

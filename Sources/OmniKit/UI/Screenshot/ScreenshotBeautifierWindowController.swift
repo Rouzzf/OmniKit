@@ -2,12 +2,34 @@ import AppKit
 import OmniKitCore
 import SwiftUI
 
+private enum BeautifierDefaults {
+    static let key = "omnikit.beautifier.config"
+
+    static func load() -> BeautifyConfig {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let decoded = try? JSONDecoder().decode(BeautifyConfig.self, from: data) else {
+            return BeautifyConfig()
+        }
+        return decoded
+    }
+
+    static func save(_ config: BeautifyConfig) {
+        guard let data = try? JSONEncoder().encode(config) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+}
+
 @Observable
 @MainActor
 private final class BeautifierSessionState {
-    var config = BeautifyConfig()
+    var config: BeautifyConfig = BeautifierDefaults.load() {
+        didSet {
+            BeautifierDefaults.save(config)
+        }
+    }
     var previewImage: CGImage?
     var isExporting = false
+    var didJustCopy = false
 }
 
 @MainActor
@@ -126,7 +148,15 @@ final class ScreenshotBeautifierWindowController: NSObject, NSWindowDelegate {
             session: session,
             onCopy: { [weak self] in
                 guard let self else { return }
-                self.exportAndRun(closeAfter: true, handler: self.onCopy)
+                self.exportAndRun(closeAfter: false) { [weak self] rendered in
+                    guard let self else { return }
+                    self.onCopy(rendered)
+                    self.session.didJustCopy = true
+                    Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: .seconds(1.8))
+                        self?.session.didJustCopy = false
+                    }
+                }
             },
             onSave: { [weak self] in
                 guard let self else { return }
@@ -142,7 +172,11 @@ final class ScreenshotBeautifierWindowController: NSObject, NSWindowDelegate {
         self.window = win
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let win = self.window, win.isKeyWindow, event.window === win else {
+            guard let self, let win = self.window, win.isKeyWindow, event.window === win,
+                  win.attachedSheet == nil else {
+                return event
+            }
+            if let textInput = win.firstResponder as? NSTextInputClient, textInput.hasMarkedText() {
                 return event
             }
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -156,7 +190,15 @@ final class ScreenshotBeautifierWindowController: NSObject, NSWindowDelegate {
             }
             if (plain && (event.keyCode == 36 || event.keyCode == 76) && !(win.firstResponder is NSTextView))
                 || (cmdOnly && chars == "c") {
-                self.exportAndRun(closeAfter: true, handler: self.onCopy)
+                self.exportAndRun(closeAfter: false) { [weak self] rendered in
+                    guard let self else { return }
+                    self.onCopy(rendered)
+                    self.session.didJustCopy = true
+                    Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: .seconds(1.8))
+                        self?.session.didJustCopy = false
+                    }
+                }
                 return nil
             }
             if cmdOnly && chars == "s" {
@@ -195,6 +237,13 @@ private struct ScreenshotBeautifierView: View {
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
                     .padding(24)
+                    .onDrag {
+                        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("OmniKit_Beautified.png")
+                        if let data = NSBitmapImageRep(cgImage: displayCG).representation(using: .png, properties: [:]) {
+                            try? data.write(to: url, options: .atomic)
+                        }
+                        return NSItemProvider(object: url as NSURL)
+                    }
 
                 if session.isExporting {
                     ProgressView()
@@ -337,7 +386,13 @@ private struct ScreenshotBeautifierView: View {
                     }
                     HStack {
                         Spacer(minLength: 0)
-                        OmniActionButton(title: OmniL10n.loc("复制 (↩)"), systemImage: "doc.on.doc", role: .primary, height: 30, action: onCopy)
+                        OmniActionButton(
+                            title: session.didJustCopy ? OmniL10n.loc("已复制 ✓") : OmniL10n.loc("复制 (↩)"),
+                            systemImage: session.didJustCopy ? "checkmark.circle.fill" : "doc.on.doc",
+                            role: .primary,
+                            height: 30,
+                            action: onCopy
+                        )
                         Spacer(minLength: 0)
                     }
                 }

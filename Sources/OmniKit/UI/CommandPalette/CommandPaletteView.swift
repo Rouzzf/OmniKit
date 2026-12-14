@@ -11,6 +11,7 @@ struct CommandPaletteView: View {
     let onRevealFile: (String) -> Void
     let onQuickLookFile: (String) -> Void
     let onAddToDropShelf: (String) -> Void
+    var onKillPort: ((CommandAction) -> Void)? = nil
     let onQueryOrScopeChanged: () -> Void
     let onSelectionChanged: () -> Void
 
@@ -354,6 +355,15 @@ struct CommandPaletteView: View {
                                 onExecute(action)
                             }
                         }
+                    } else if action.payload.hasPrefix("killport:") {
+                        OmniActionButton(title: OmniL10n.loc("复制 URL"), systemImage: "doc.on.doc", role: .secondary, height: 22) {
+                            if let copyVal = action.instantCopyValue {
+                                onCopyValue(copyVal)
+                            }
+                        }
+                        OmniActionButton(title: OmniL10n.loc("结束进程 ⌘⌫"), systemImage: "xmark.circle.fill", role: .destructive, height: 22) {
+                            onKillPort?(action)
+                        }
                     } else if let copyVal = action.instantCopyValue {
                         OmniActionButton(title: OmniL10n.loc("复制结果"), systemImage: "doc.on.doc", role: .primary, height: 22) {
                             onCopyValue(copyVal)
@@ -511,9 +521,11 @@ struct CommandPaletteView: View {
                 }
             } else if let selected, selected.instantCopyValue != nil && (selected.id.hasPrefix("smart.") || selected.id.hasPrefix("live.")) {
                 if selected.payload.hasPrefix("killport:") {
-                    Label(OmniL10n.loc("↩ 结束进程"), systemImage: "xmark.circle")
-                        .foregroundStyle(.red)
+                    Label(OmniL10n.loc("↩ 端口管理"), systemImage: "return")
+                        .foregroundStyle(Color.accentColor)
                     Label(OmniL10n.loc("⌥↩ 复制 URL"), systemImage: "doc.on.doc")
+                    Label(OmniL10n.loc("⌘⌫ 结束进程"), systemImage: "xmark.circle")
+                        .foregroundStyle(.red)
                 } else if selected.payload.hasPrefix("clip:") {
                     Label(OmniL10n.loc("↩ 粘贴到当前应用"), systemImage: "return")
                         .foregroundStyle(Color.accentColor)
@@ -627,7 +639,7 @@ private struct CommandRow: View {
 
             if isSelected {
                 if action.payload.hasPrefix("killport:") {
-                    Text(OmniL10n.loc("↩ 结束"))
+                    Text(OmniL10n.loc("⌘⌫ 结束"))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)

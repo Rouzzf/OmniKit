@@ -9,6 +9,7 @@ struct ScreenRecorderView: View {
     @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
     @State private var trimTarget: ScreenRecordingRecord?
+    @State private var pendingTrashRecord: ScreenRecordingRecord?
 
     private var recorder: ScreenRecorderService {
         appState.screenRecorderService
@@ -115,9 +116,20 @@ struct ScreenRecorderView: View {
                                         .font(.system(size: 12))
                                         .foregroundStyle(.secondary)
                                     OmniSegmentedControl(
-                                        options: [(10, "10"), (15, "15"), (24, "24"), (30, "30"), (60, "60")],
+                                        options: recorder.config.format == .gif
+                                            ? [(10, "10"), (15, "15"), (24, "24"), (30, "30")]
+                                            : [(10, "10"), (15, "15"), (24, "24"), (30, "30"), (60, "60")],
                                         selection: $bindableRecorder.config.fps
                                     )
+                                }
+
+                                if recorder.config.format == .gif {
+                                    Text(OmniL10n.loc("GIF 上限 450 帧（约 15 秒）"))
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.orange)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Capsule().fill(Color.orange.opacity(0.12)))
                                 }
 
                                 HStack(spacing: 6) {
@@ -165,12 +177,45 @@ struct ScreenRecorderView: View {
                             Toggle(appState.t("录制时显示摄像头画中画气泡（右下角悬浮，可拖动并写入视频）", "Show camera PiP bubble while recording (draggable, recorded into video)"), isOn: $bindableRecorder.config.showCameraOverlay)
                                 .font(.system(size: 12.5))
                                 .disabled(recorder.isRecording)
+
+                            Divider().opacity(0.4)
+
+                            HStack(spacing: 8) {
+                                Text(OmniL10n.loc("保存目录"))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                                Text(recorder.resolvedSaveDirectory.path)
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                if !recorder.customSaveDirectoryPath.isEmpty {
+                                    Button(OmniL10n.loc("恢复桌面")) {
+                                        recorder.customSaveDirectoryPath = ""
+                                    }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                                }
+                                OmniActionButton(title: OmniL10n.loc("更改目录…"), role: .secondary, height: 24) {
+                                    let panel = NSOpenPanel()
+                                    panel.canChooseDirectories = true
+                                    panel.canChooseFiles = false
+                                    panel.canCreateDirectories = true
+                                    panel.directoryURL = recorder.resolvedSaveDirectory
+                                    if panel.runModal() == .OK, let url = panel.url {
+                                        recorder.customSaveDirectoryPath = url.path
+                                    }
+                                }
+                            }
+                            .disabled(recorder.isRecording || recorder.isExporting)
                         }
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text(OmniL10n.locf("最近录屏导出（保存在桌面，共 %@ 条）", "\(recorder.history.count)"))
+                            Text(OmniL10n.locf("最近录屏导出（%@ · 共 %@ 条）", "\(recorder.resolvedSaveDirectory.lastPathComponent)", "\(recorder.history.count)"))
                                 .font(.system(size: 13, weight: .semibold))
                             Spacer()
                             if !recorder.history.isEmpty {
@@ -222,8 +267,7 @@ struct ScreenRecorderView: View {
                                             NSWorkspace.shared.activateFileViewerSelecting([rec.url])
                                         }
                                         Button {
-                                            recorder.removeRecord(id: rec.id, deleteFile: true)
-                                            ToastHUDController.shared.show(message: OmniL10n.loc("已移至废纸篓"), symbol: "trash", accent: .orange)
+                                            pendingTrashRecord = rec
                                         } label: {
                                             Image(systemName: "trash")
                                                 .foregroundStyle(.red)
@@ -239,9 +283,28 @@ struct ScreenRecorderView: View {
                 .padding(16)
             }
         }
+        .alert(
+            OmniL10n.loc("确认删除此录制文件？"),
+            isPresented: Binding(
+                get: { pendingTrashRecord != nil },
+                set: { if !$0 { pendingTrashRecord = nil } }
+            ),
+            presenting: pendingTrashRecord
+        ) { rec in
+            Button(OmniL10n.loc("移除录屏记录并移至废纸篓"), role: .destructive) {
+                recorder.removeRecord(id: rec.id, deleteFile: true)
+                ToastHUDController.shared.show(message: OmniL10n.loc("已移至废纸篓"), symbol: "trash", accent: .orange)
+                pendingTrashRecord = nil
+            }
+            Button(OmniL10n.loc("取消"), role: .cancel) {
+                pendingTrashRecord = nil
+            }
+        } message: { rec in
+            Text(String(format: OmniL10n.loc("将把 %@ 移至废纸篓。"), rec.url.lastPathComponent))
+        }
         .sheet(item: $trimTarget) { rec in
             RecordingTrimSheet(record: rec) { start, end in
-                recorder.trimRecord(rec, startSeconds: start, endSeconds: end)
+                let _ = await recorder.trimRecord(rec, startSeconds: start, endSeconds: end)
                 trimTarget = nil
             } onCancel: {
                 trimTarget = nil
@@ -252,12 +315,15 @@ struct ScreenRecorderView: View {
 
 private struct RecordingTrimSheet: View {
     let record: ScreenRecordingRecord
-    let onExport: (Double, Double) -> Void
+    let onExport: (Double, Double) async -> Void
     let onCancel: () -> Void
 
     @State private var startSeconds: Double = 0
     @State private var endSeconds: Double = 0
     @State private var player: AVPlayer?
+    @State private var isExporting = false
+    @State private var isLoopingSelection = false
+    @State private var loopObserver: Any?
 
     private var maxDuration: Double {
         max(0.2, record.durationSeconds)
@@ -267,7 +333,7 @@ private struct RecordingTrimSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(OmniL10n.locf("裁剪 %@", "\(record.url.lastPathComponent)"))
                 .font(.system(size: 14, weight: .semibold))
-            Text(String(format: OmniL10n.loc("总时长 %.1f 秒，拖动滑杆选择保留区间，将另存为新文件（原文件不变）"), record.durationSeconds))
+            Text(String(format: OmniL10n.loc("总时长 %.1f 秒，拖动选区滑杆预览，将另存为新文件（原文件不变）"), record.durationSeconds))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
 
@@ -281,46 +347,56 @@ private struct RecordingTrimSheet: View {
                     )
             }
 
-            HStack {
-                Text(OmniL10n.loc("开始"))
-                    .font(.system(size: 12))
-                    .frame(width: 36, alignment: .leading)
-                Slider(value: $startSeconds, in: 0...max(0.1, maxDuration - 0.1), step: 0.1)
-                    .onChange(of: startSeconds) { _, next in
-                        if next > endSeconds - 0.1 {
-                            endSeconds = min(maxDuration, next + 0.1)
-                        }
-                        seekPreview(to: next)
-                    }
-                Text(String(format: "%.1fs", startSeconds))
-                    .font(.system(size: 12, design: .monospaced))
-                    .frame(width: 52, alignment: .trailing)
-            }
-            HStack {
-                Text(OmniL10n.loc("结束"))
-                    .font(.system(size: 12))
-                    .frame(width: 36, alignment: .leading)
-                Slider(value: $endSeconds, in: 0.1...maxDuration, step: 0.1)
-                    .onChange(of: endSeconds) { _, next in
-                        if next < startSeconds + 0.1 {
-                            startSeconds = max(0, next - 0.1)
-                        }
-                        seekPreview(to: next)
-                    }
-                Text(String(format: "%.1fs", endSeconds))
-                    .font(.system(size: 12, design: .monospaced))
-                    .frame(width: 52, alignment: .trailing)
-            }
-            Text(String(format: OmniL10n.loc("保留时长：%.1f 秒"), max(0, endSeconds - startSeconds)))
-                .font(.system(size: 12, weight: .medium))
+            TrimRangeScrubberBar(
+                startSeconds: $startSeconds,
+                endSeconds: $endSeconds,
+                maxDuration: maxDuration,
+                onScrub: { sec in seekPreview(to: sec) }
+            )
 
             HStack {
+                Text(String(format: OmniL10n.loc("选区：%.1fs – %.1fs（保留 %.1f 秒）"), startSeconds, endSeconds, max(0, endSeconds - startSeconds)))
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                Spacer()
+                Button {
+                    toggleLoopSelection()
+                } label: {
+                    Label(
+                        isLoopingSelection ? OmniL10n.loc("停止循环") : OmniL10n.loc("播选区"),
+                        systemImage: isLoopingSelection ? "stop.fill" : "play.fill"
+                    )
+                    .font(.system(size: 11.5, weight: .medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(isLoopingSelection ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                .disabled(isExporting)
+            }
+
+            HStack {
+                if isExporting {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(OmniL10n.loc("正在重编码精确导出…"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary, height: 28) { onCancel() }
+                    .disabled(isExporting)
                 OmniActionButton(title: OmniL10n.loc("导出裁剪"), systemImage: "scissors", role: .primary, height: 28) {
-                    onExport(min(startSeconds, endSeconds - 0.1), endSeconds)
+                    guard !isExporting else { return }
+                    isExporting = true
+                    stopLooping()
+                    let s = min(startSeconds, endSeconds - 0.1)
+                    let e = endSeconds
+                    Task { @MainActor in
+                        await onExport(s, e)
+                        isExporting = false
+                    }
                 }
-                .disabled(endSeconds - startSeconds < 0.2)
+                .disabled(isExporting || endSeconds - startSeconds < 0.2)
             }
         }
         .padding(18)
@@ -331,13 +407,123 @@ private struct RecordingTrimSheet: View {
             player = AVPlayer(url: record.url)
         }
         .onDisappear {
+            stopLooping()
             player?.pause()
             player = nil
         }
     }
 
+    private func toggleLoopSelection() {
+        guard let player else { return }
+        if isLoopingSelection {
+            stopLooping()
+            return
+        }
+        isLoopingSelection = true
+        seekPreview(to: startSeconds)
+        player.play()
+        let interval = CMTime(seconds: 0.08, preferredTimescale: 600)
+        loopObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
+            Task { @MainActor in
+                if time.seconds >= endSeconds {
+                    player.seek(
+                        to: CMTime(seconds: startSeconds, preferredTimescale: 600),
+                        toleranceBefore: .zero,
+                        toleranceAfter: .zero
+                    )
+                }
+            }
+        }
+    }
+
+    private func stopLooping() {
+        isLoopingSelection = false
+        if let loopObserver, let player {
+            player.removeTimeObserver(loopObserver)
+        }
+        loopObserver = nil
+        player?.pause()
+    }
+
     private func seekPreview(to seconds: Double) {
         let time = CMTime(seconds: seconds, preferredTimescale: 600)
         player?.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+}
+
+private struct TrimRangeScrubberBar: View {
+    @Binding var startSeconds: Double
+    @Binding var endSeconds: Double
+    let maxDuration: Double
+    let onScrub: (Double) -> Void
+
+    @State private var dragBaseStart: Double?
+    @State private var dragBaseEnd: Double?
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(40, geo.size.width)
+            let startFrac = max(0, min(1, startSeconds / maxDuration))
+            let endFrac = max(startFrac, min(1, endSeconds / maxDuration))
+            let leftX = startFrac * w
+            let rightX = endFrac * w
+
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(0.08))
+
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.24))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Color.accentColor, lineWidth: 1.5)
+                    )
+                    .frame(width: max(18, rightX - leftX))
+                    .offset(x: leftX)
+
+                handleView(isLeft: true)
+                    .offset(x: max(0, leftX - 7))
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let base = dragBaseStart ?? startSeconds
+                                if dragBaseStart == nil { dragBaseStart = base }
+                                let deltaSec = Double(value.translation.width / w) * maxDuration
+                                let next = max(0, min(endSeconds - 0.2, base + deltaSec))
+                                startSeconds = (next * 10).rounded() / 10
+                                onScrub(startSeconds)
+                            }
+                            .onEnded { _ in dragBaseStart = nil }
+                    )
+
+                handleView(isLeft: false)
+                    .offset(x: min(w - 14, max(14, rightX - 7)))
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let base = dragBaseEnd ?? endSeconds
+                                if dragBaseEnd == nil { dragBaseEnd = base }
+                                let deltaSec = Double(value.translation.width / w) * maxDuration
+                                let next = min(maxDuration, max(startSeconds + 0.2, base + deltaSec))
+                                endSeconds = (next * 10).rounded() / 10
+                                onScrub(endSeconds)
+                            }
+                            .onEnded { _ in dragBaseEnd = nil }
+                    )
+            }
+        }
+        .frame(height: 30)
+    }
+
+    private func handleView(isLeft: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 4, style: .continuous)
+            .fill(Color.accentColor)
+            .frame(width: 14, height: 30)
+            .overlay(
+                Capsule()
+                    .fill(Color.white.opacity(0.9))
+                    .frame(width: 2.5, height: 14)
+            )
+            .contentShape(Rectangle().inset(by: -4))
     }
 }

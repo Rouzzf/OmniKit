@@ -13,6 +13,9 @@ enum ScreenshotCaptureMode {
     case ocrToAI
     case visionToAI
     case pipelineRegion
+    case scrollCapture
+    case recordRegion
+    case watchTranslate
 }
 
 @MainActor
@@ -45,8 +48,23 @@ final class ScreenshotService {
     }()
 
     func startScrollingCapture(permissionManager: PermissionManager) {
-        scrollingCaptureService.start(permissionManager: permissionManager)
+        startCapture(mode: .scrollCapture, permissionManager: permissionManager)
     }
+
+    func startUnifiedRegionRecording(permissionManager: PermissionManager) {
+        startCapture(mode: .recordRegion, permissionManager: permissionManager)
+    }
+
+    func startUnifiedRegionWatchTranslate(permissionManager: PermissionManager) {
+        startCapture(mode: .watchTranslate, permissionManager: permissionManager)
+    }
+
+    var onStartRegionRecording: ((CGRect, NSScreen) -> Void)?
+    var onStartRegionWatchTranslate: ((CGRect, NSScreen) -> Void)?
+    var onPickColorHex: ((String) -> Void)?
+    var onSendURLToDropShelf: ((URL) -> Void)?
+    var onOCRTextToScratchpad: ((String) -> Void)?
+    var onOCRTextToSnippet: ((String) -> Void)?
     var onTranslateText: ((String, String) -> Void)?
     /// Line-by-line translator used by the in-place screenshot translation overlay. Wired by AppState.
     var translateTextProvider: ((String) async -> String?)?
@@ -265,6 +283,14 @@ final class ScreenshotService {
                 self?.overlayWindow = nil
                 self?.scrollingCaptureService.start(withRegion: regionPoints, on: targetScreen, permissionManager: permissionManager)
             },
+            onRecordRegion: { [weak self] regionPoints, targetScreen in
+                self?.overlayWindow = nil
+                self?.onStartRegionRecording?(regionPoints, targetScreen)
+            },
+            onWatchTranslate: { [weak self] regionPoints, targetScreen in
+                self?.overlayWindow = nil
+                self?.onStartRegionWatchTranslate?(regionPoints, targetScreen)
+            },
             onBeautify: { [weak self] finalImage in
                 self?.overlayWindow = nil
                 self?.openBeautifier(for: finalImage, displayScale: screen.backingScaleFactor)
@@ -282,6 +308,7 @@ final class ScreenshotService {
                 let pb = NSPasteboard.general
                 pb.clearContents()
                 pb.setString(hex, forType: .string)
+                self?.onPickColorHex?(hex)
                 ToastHUDController.shared.show(message: OmniL10n.locf("已取色 %@", "\(hex)"), symbol: "eyedropper.halffull", accent: .purple)
             },
             onCancel: { [weak self] in
@@ -292,22 +319,27 @@ final class ScreenshotService {
         overlay.showOverlay()
     }
 
-    func copyImageToPasteboard(_ cgImage: CGImage, showQuickAccess: Bool = true) {
+    nonisolated private static func encodePNGData(from cgImage: CGImage) -> Data? {
         let rep = NSBitmapImageRep(cgImage: cgImage)
-        guard let pngData = rep.representation(using: .png, properties: [:]) else { return }
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.setData(pngData, forType: .png)
-        ToastHUDController.shared.show(message: OmniL10n.loc("截图已复制到剪贴板"), symbol: "camera.viewfinder", accent: .pink)
-        if showQuickAccess {
-            presentQuickAccessIfEnabled(cgImage, pngData: pngData)
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    func copyImageToPasteboard(_ cgImage: CGImage, showQuickAccess: Bool = true) {
+        Task { @MainActor [weak self] in
+            guard let pngData = await Task.detached(priority: .userInitiated, operation: {
+                Self.encodePNGData(from: cgImage)
+            }).value else { return }
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setData(pngData, forType: .png)
+            ToastHUDController.shared.show(message: OmniL10n.loc("截图已复制到剪贴板"), symbol: "camera.viewfinder", accent: .pink)
+            if showQuickAccess {
+                self?.presentQuickAccessIfEnabled(cgImage, pngData: pngData, alreadyCopied: true)
+            }
         }
     }
 
     func saveImagePanel(_ cgImage: CGImage, showQuickAccess: Bool = true) {
-        let rep = NSBitmapImageRep(cgImage: cgImage)
-        guard let pngData = rep.representation(using: .png, properties: [:]) else { return }
-
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
         let defaultName = "OmniKit_\(formatter.string(from: Date())).png"
@@ -318,31 +350,93 @@ final class ScreenshotService {
         panel.canCreateDirectories = true
         NSApp.activate(ignoringOtherApps: true)
 
-        if panel.runModal() == .OK, let url = panel.url {
-            do {
-                try pngData.write(to: url, options: .atomic)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { @MainActor [weak self] in
+            let writeError: Error? = await Task.detached(priority: .userInitiated) {
+                guard let pngData = Self.encodePNGData(from: cgImage) else {
+                    return NSError(domain: "OmniKit.Screenshot", code: -2, userInfo: [NSLocalizedDescriptionKey: "PNG encode failed"])
+                }
+                do {
+                    try pngData.write(to: url, options: .atomic)
+                    return nil
+                } catch {
+                    return error
+                }
+            }.value
+            if let writeError {
+                ToastHUDController.shared.show(message: OmniL10n.locf("保存失败：%@", "\(writeError.localizedDescription)"), symbol: "exclamationmark.triangle.fill", accent: .red)
+            } else {
                 ToastHUDController.shared.show(message: OmniL10n.locf("已保存至 %@", "\(url.lastPathComponent)"), symbol: "square.and.arrow.down", accent: .green)
                 if showQuickAccess {
-                    presentQuickAccessIfEnabled(cgImage, pngData: pngData)
+                    self?.presentQuickAccessIfEnabled(cgImage, pngData: nil, alreadyCopied: false)
                 }
-            } catch {
-                ToastHUDController.shared.show(message: OmniL10n.locf("保存失败：%@", "\(error.localizedDescription)"), symbol: "exclamationmark.triangle.fill", accent: .red)
             }
         }
     }
 
-    private func presentQuickAccessIfEnabled(_ cgImage: CGImage, pngData: Data? = nil) {
+    func sendImageToDropShelf(_ cgImage: CGImage) {
+        guard let onSendURLToDropShelf else { return }
+        Task { @MainActor in
+            let fileURL: URL? = await Task.detached(priority: .userInitiated) {
+                guard let data = Self.encodePNGData(from: cgImage) else { return nil }
+                let formatter = DateFormatter()
+                formatter.dateFormat = "yyyyMMdd_HHmmss"
+                let name = "OmniKit_\(formatter.string(from: Date()))_\(UUID().uuidString.prefix(4)).png"
+                let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(name)
+                try? data.write(to: url, options: .atomic)
+                return url
+            }.value
+            if let fileURL {
+                onSendURLToDropShelf(fileURL)
+            }
+        }
+    }
+
+    private func presentQuickAccessIfEnabled(_ cgImage: CGImage, pngData: Data? = nil, alreadyCopied: Bool = true) {
         guard shouldShowQuickAccess?() ?? false else { return }
         let ctrl = quickAccessController ?? ScreenshotQuickAccessController()
         quickAccessController = ctrl
+        let aiReady = isAIEnabled?() ?? false
         ctrl.show(
             cgImage: cgImage,
             pngData: pngData,
+            alreadyCopied: alreadyCopied,
             appearance: NSApp.appearance,
+            onSave: { [weak self] img in self?.saveImagePanel(img, showQuickAccess: false) },
             onBeautify: { [weak self] img in self?.openBeautifier(for: img) },
             onPin: { [weak self] img in self?.pinCenteredImage(img) },
             onOCR: { [weak self] img in self?.performOCR(on: img) },
-            onCopy: { [weak self] img in self?.copyImageToPasteboard(img, showQuickAccess: false) }
+            onTranslate: { [weak self] img in self?.performOCRTranslate(on: img) },
+            onVisionAI: aiReady ? { [weak self] img in self?.onImageToAI?(img) } : nil,
+            onCopy: { [weak self] img in self?.copyImageToPasteboard(img, showQuickAccess: false) },
+            onSendToDropShelf: onSendURLToDropShelf != nil ? { [weak self] url in self?.onSendURLToDropShelf?(url) } : nil
+        )
+    }
+
+    func showRecordingQuickAccess(
+        record: ScreenRecordingRecord,
+        thumbnail: NSImage?,
+        alreadyCopied: Bool,
+        preferredScreen: NSScreen?,
+        onCopyFile: @escaping (ScreenRecordingRecord) -> Void,
+        onOpen: @escaping (ScreenRecordingRecord) -> Void,
+        onReveal: @escaping (ScreenRecordingRecord) -> Void,
+        onTrim: ((ScreenRecordingRecord) -> Void)?,
+        onShareLAN: ((ScreenRecordingRecord) -> Void)?
+    ) {
+        let ctrl = quickAccessController ?? ScreenshotQuickAccessController()
+        quickAccessController = ctrl
+        ctrl.showRecording(
+            record: record,
+            thumbnail: thumbnail,
+            alreadyCopied: alreadyCopied,
+            preferredScreen: preferredScreen,
+            appearance: NSApp.appearance,
+            onCopyFile: onCopyFile,
+            onOpen: onOpen,
+            onReveal: onReveal,
+            onTrim: onTrim,
+            onShareLAN: onShareLAN
         )
     }
 
@@ -362,6 +456,7 @@ final class ScreenshotService {
 
     private func showLongCapturePreview(_ cgImage: CGImage, wasSingleFrameStatic: Bool) {
         longCapturePreviewController?.close()
+        let aiReady = isAIEnabled?() ?? false
         let controller = LongCaptureResultWindowController(
             cgImage: cgImage,
             wasSingleFrameStatic: wasSingleFrameStatic,
@@ -372,6 +467,8 @@ final class ScreenshotService {
             onOCR: { [weak self] img in self?.performOCR(on: img) },
             onTranslate: { [weak self] img in self?.performOCRTranslate(on: img) },
             onBeautify: { [weak self] img in self?.openBeautifier(for: img) },
+            onVisionAI: aiReady ? { [weak self] img in self?.onImageToAI?(img) } : nil,
+            onSendToDropShelf: onSendURLToDropShelf != nil ? { [weak self] img in self?.sendImageToDropShelf(img) } : nil,
             onClosed: { [weak self] closed in
                 if self?.longCapturePreviewController === closed {
                     self?.longCapturePreviewController = nil
@@ -442,7 +539,8 @@ final class ScreenshotService {
     func performOCRTranslate(on cgImage: CGImage) {
         ToastHUDController.shared.show(message: OmniL10n.loc("正在识别并翻译…"), symbol: "character.book.closed.fill", accent: .indigo)
 
-        Task {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
             // Preferred path: per-line OCR with bounding boxes → batched translation → in-place overlay.
             if let translateTextProvider {
                 let lines = await Self.recognizeTextLines(from: cgImage)
@@ -459,6 +557,11 @@ final class ScreenshotService {
                     }
                     translatedOverlayController?.close()
                     let controller = TranslatedImageOverlayController(image: cgImage, lines: translated)
+                    controller.onClosed = { [weak self, weak controller] in
+                        if let controller, self?.translatedOverlayController === controller {
+                            self?.translatedOverlayController = nil
+                        }
+                    }
                     translatedOverlayController = controller
                     controller.show()
                     return
@@ -576,6 +679,8 @@ final class ScreenshotService {
                 self?.onTranslateText?(editedText, OmniL10n.loc("OCR 识别"))
             },
             onSendToAI: sendToAIHandler,
+            onSendToScratchpad: onOCRTextToScratchpad,
+            onSaveAsSnippet: onOCRTextToSnippet,
             onClosed: { [weak self] in
                 self?.ocrWindowController = nil
             }

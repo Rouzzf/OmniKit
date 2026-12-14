@@ -1,38 +1,124 @@
 import AppKit
 import CoreGraphics
 import Foundation
-import OmniKitCore
+import Observation
 @preconcurrency import ScreenCaptureKit
+import SwiftUI
+import OmniKitCore
 
-/// Scrolling (long) screenshot: supports both auto-scroll and manual trackpad/wheel follow,
-/// using sticky-safe row-profile stitching (`ScrollStitchEngine`).
+@Observable
+@MainActor
+private final class ScrollCaptureHUDState {
+    var frameCount: Int = 0
+    var heightPoints: Int = 0
+    var isManualMode: Bool = true
+    var statusNote: String = OmniL10n.loc("请在选区框内滑动页面，完成后按 ↩")
+    var liveThumbnail: NSImage?
+}
+
+/// Serial off-main stitch coordinator so 24,000px frame stitching never stalls @MainActor.
+private final class ScrollStitchCoordinator: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "com.omnikit.scrollstitch", qos: .userInitiated)
+    private var engine: ScrollStitchEngine?
+    private let maxHeight: Int
+
+    init(maxHeight: Int) {
+        self.maxHeight = maxHeight
+    }
+
+    func append(frame: CGImage) async -> (frameCount: Int, pixelHeight: Int, deltaAdded: Int, thumbnail: NSImage?) {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                let delta: Int
+                if let eng = self.engine {
+                    delta = eng.append(frame: frame)
+                } else {
+                    self.engine = ScrollStitchEngine(firstFrame: frame, maxHeight: self.maxHeight)
+                    delta = 1
+                }
+                guard let eng = self.engine else {
+                    continuation.resume(returning: (0, 0, 0, nil))
+                    return
+                }
+                let thumb: NSImage? = (delta > 0 || eng.frameCount <= 1) ? Self.makePreviewThumbnail(from: eng) : nil
+                continuation.resume(returning: (eng.frameCount, eng.height, delta, thumb))
+            }
+        }
+    }
+
+    func finishImage() async -> (image: CGImage?, frameCount: Int) {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                let count = self.engine?.frameCount ?? 0
+                let img = self.engine?.makeImage()
+                continuation.resume(returning: (img, count))
+            }
+        }
+    }
+
+    private static func makePreviewThumbnail(from engine: ScrollStitchEngine) -> NSImage? {
+        guard let full = engine.makeImage() else { return nil }
+        let maxW = 92
+        let ratio = CGFloat(maxW) / CGFloat(max(1, full.width))
+        let w = max(24, maxW)
+        let h = max(24, min(320, Int((CGFloat(full.height) * ratio).rounded())))
+        let img = NSImage(size: NSSize(width: w, height: h))
+        img.lockFocus()
+        NSGraphicsContext.current?.imageInterpolation = .high
+        NSImage(cgImage: full, size: NSSize(width: full.width, height: full.height))
+            .draw(in: NSRect(x: 0, y: 0, width: w, height: h))
+        img.unlockFocus()
+        return img
+    }
+}
+
+private final class ScrollMonitorBag {
+    var localKeyMonitor: Any?
+    var globalKeyMonitor: Any?
+
+    func removeAll() {
+        if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
+        localKeyMonitor = nil
+        if let globalKeyMonitor { NSEvent.removeMonitor(globalKeyMonitor) }
+        globalKeyMonitor = nil
+    }
+
+    deinit {
+        removeAll()
+    }
+}
+
+/// Scrolling (long) screenshot: defaults to manual trackpad/wheel scrolling (no Accessibility required)
+/// with a visible click-through capture frame, live side stitching preview, and optional Auto-Scroll.
 @MainActor
 final class ScrollingCaptureService: NSObject {
     var onFinish: ((CGImage, Bool) -> Void)?
 
     private var selectPanel: NSPanel?
-    private var controlPanel: NSPanel?
-    private var statusLabel: NSTextField?
-    private var modeButton: NSButton?
+    private var borderPanel: ScrollCaptureBorderPanel?
+    private var hudPanel: NSPanel?
+    private var hudState = ScrollCaptureHUDState()
     private var loopTask: Task<Void, Never>?
-    private var escMonitor: Any?
-    private var globalEscMonitor: Any?
+    @ObservationIgnored private let monitorBag = ScrollMonitorBag()
     private var isActive = false
-    private var isManualMode = false
+    private var isFinishing = false
+    private var isManualMode = true
     private var didMoveMouseInitially = false
 
     private var screen: NSScreen?
     private var regionPoints: CGRect = .zero // screen-local points, AppKit origin (bottom-left)
     private var previousExternalApp: NSRunningApplication?
     private var cachedFilter: SCContentFilter?
-    private var currentEngine: ScrollStitchEngine?
+    private var coordinator: ScrollStitchCoordinator?
+    private weak var permissionManagerRef: PermissionManager?
 
     private static let maxFrames = 60
     private static let maxStitchedHeight = 24_000
 
     func start(permissionManager: PermissionManager) {
         guard !isActive else { return }
-        guard verifyPermissions(permissionManager: permissionManager) else { return }
+        guard verifyScreenRecording(permissionManager: permissionManager) else { return }
+        permissionManagerRef = permissionManager
 
         if let front = NSWorkspace.shared.frontmostApplication,
            front.bundleIdentifier != Bundle.main.bundleIdentifier {
@@ -45,14 +131,15 @@ final class ScrollingCaptureService: NSObject {
         guard let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
         screen = target
         isActive = true
-        isManualMode = false
+        isFinishing = false
+        isManualMode = true
         didMoveMouseInitially = false
 
         let panel = ScrollRegionSelectPanel(screen: target) { [weak self] rect in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.selectPanel = nil
-                guard let rect, rect.width >= 40, rect.height >= 40 else {
+                guard self.isActive, let rect, rect.width >= 40, rect.height >= 40 else {
                     self.isActive = false
                     self.previousExternalApp = nil
                     return
@@ -66,11 +153,12 @@ final class ScrollingCaptureService: NSObject {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// Starts long capture immediately on a pre-selected screen-local AppKit region (e.g. from Screenshot toolbar).
+    /// Starts long capture immediately on a pre-selected screen-local AppKit region (e.g. from Unified Capture Stage).
     func start(withRegion regionPoints: CGRect, on screen: NSScreen, permissionManager: PermissionManager) {
         guard !isActive else { return }
         guard regionPoints.width >= 40, regionPoints.height >= 40 else { return }
-        guard verifyPermissions(permissionManager: permissionManager) else { return }
+        guard verifyScreenRecording(permissionManager: permissionManager) else { return }
+        permissionManagerRef = permissionManager
 
         if let front = NSWorkspace.shared.frontmostApplication,
            front.bundleIdentifier != Bundle.main.bundleIdentifier {
@@ -82,12 +170,20 @@ final class ScrollingCaptureService: NSObject {
         self.screen = screen
         self.regionPoints = regionPoints
         self.isActive = true
-        self.isManualMode = false
+        self.isFinishing = false
+        self.isManualMode = true
         self.didMoveMouseInitially = false
         self.beginCaptureLoop()
     }
 
-    private func verifyPermissions(permissionManager: PermissionManager) -> Bool {
+    func cancelIfSelecting() {
+        guard isActive else { return }
+        selectPanel?.orderOut(nil)
+        selectPanel = nil
+        finish(cancelled: true)
+    }
+
+    private func verifyScreenRecording(permissionManager: PermissionManager) -> Bool {
         guard CGPreflightScreenCaptureAccess() else {
             ToastHUDController.shared.show(
                 message: OmniL10n.loc("需要屏幕录制权限以进行长截图"),
@@ -97,15 +193,6 @@ final class ScrollingCaptureService: NSObject {
             permissionManager.request(.screenRecording)
             return false
         }
-        guard AXIsProcessTrusted() else {
-            ToastHUDController.shared.show(
-                message: OmniL10n.loc("长截图需要「辅助功能」权限才能自动滚动页面"),
-                symbol: "hand.raised.fill",
-                accent: .orange
-            )
-            permissionManager.request(.accessibility)
-            return false
-        }
         return true
     }
 
@@ -113,82 +200,86 @@ final class ScrollingCaptureService: NSObject {
 
     private func beginCaptureLoop() {
         guard let screen else { finish(cancelled: true); return }
-        showControlBar(on: screen)
-        installEscMonitor()
+        hudState = ScrollCaptureHUDState()
+        hudState.isManualMode = isManualMode
+        hudState.statusNote = isManualMode
+            ? OmniL10n.loc("请在选区框内滑动页面，完成后按 ↩")
+            : OmniL10n.loc("自动滚动采集中… (↩ 完成 · Esc 取消)")
+
+        let coord = ScrollStitchCoordinator(maxHeight: Self.maxStitchedHeight)
+        self.coordinator = coord
+
+        showBorderAndHUD(on: screen)
+        installKeyMonitors()
+
         loopTask = Task { @MainActor [weak self] in
             guard let self else { return }
             if let prev = self.previousExternalApp, !prev.isTerminated {
                 prev.activate(options: [])
                 try? await Task.sleep(for: .milliseconds(120))
             }
-            guard self.isActive else { return }
-            if !self.isManualMode {
-                self.moveCursorOnceToRegion()
-            }
+            guard self.isActive && !Task.isCancelled else { return }
 
             do {
                 try await self.prepareCaptureFilter(on: screen)
             } catch {
-                self.finish(cancelled: false, engine: nil)
+                self.finish(cancelled: false)
                 return
             }
 
-            var engine: ScrollStitchEngine?
             var noProgressStreak = 0
             var didFallbackToManual = false
+            var currentFrameCount = 0
 
-            while self.isActive, (engine?.frameCount ?? 0) < Self.maxFrames {
+            while self.isActive && !Task.isCancelled && currentFrameCount < Self.maxFrames {
                 do {
                     guard let frame = try await self.captureRegionFrame() else { break }
-                    if let eng = engine {
-                        let added = eng.append(frame: frame)
-                        if added == 0 {
-                            noProgressStreak += 1
-                            if !self.isManualMode && noProgressStreak >= 3 {
-                                if eng.frameCount <= 1 && !didFallbackToManual {
-                                    didFallbackToManual = true
-                                    self.isManualMode = true
-                                    self.refreshModeButton()
-                                    self.statusLabel?.stringValue = OmniL10n.loc("自动滚动无响应，请手动滚轮滚动后点「完成」")
-                                    noProgressStreak = 0
-                                } else if eng.frameCount > 1 {
-                                    break
-                                }
-                            }
-                        } else {
-                            noProgressStreak = 0
-                            self.updateStatus(
-                                frames: eng.frameCount,
-                                heightPoints: eng.height / max(1, Int(screen.backingScaleFactor))
-                            )
-                        }
-                        if eng.height >= Self.maxStitchedHeight { break }
-                    } else {
-                        engine = ScrollStitchEngine(firstFrame: frame, maxHeight: Self.maxStitchedHeight)
-                        self.currentEngine = engine
-                        if let eng = engine {
-                            self.updateStatus(
-                                frames: eng.frameCount,
-                                heightPoints: eng.height / max(1, Int(screen.backingScaleFactor))
-                            )
-                        }
+                    guard self.isActive && !Task.isCancelled else { break }
+
+                    let step = await coord.append(frame: frame)
+                    guard self.isActive && !Task.isCancelled else { break }
+
+                    currentFrameCount = step.frameCount
+                    self.hudState.frameCount = step.frameCount
+                    let scale = max(1, Int(screen.backingScaleFactor))
+                    self.hudState.heightPoints = step.pixelHeight / scale
+                    if let thumb = step.thumbnail {
+                        self.hudState.liveThumbnail = thumb
                     }
+
+                    if step.deltaAdded == 0 {
+                        noProgressStreak += 1
+                        if !self.isManualMode && noProgressStreak >= 3 {
+                            if step.frameCount <= 1 && !didFallbackToManual {
+                                didFallbackToManual = true
+                                self.isManualMode = true
+                                self.hudState.isManualMode = true
+                                self.hudState.statusNote = OmniL10n.loc("自动滚动无响应，请手动滑动页面后点「完成」")
+                                noProgressStreak = 0
+                            } else if step.frameCount > 1 {
+                                break
+                            }
+                        }
+                    } else if step.deltaAdded > 0 {
+                        noProgressStreak = 0
+                    }
+                    if step.pixelHeight >= Self.maxStitchedHeight { break }
                 } catch {
                     break
                 }
 
-                if (engine?.frameCount ?? 0) >= Self.maxFrames { break }
+                guard self.isActive && !Task.isCancelled && currentFrameCount < Self.maxFrames else { break }
 
                 if self.isManualMode {
-                    try? await Task.sleep(for: .milliseconds(220))
+                    try? await Task.sleep(for: .milliseconds(190))
                 } else {
                     self.postScrollDown()
-                    try? await Task.sleep(for: .milliseconds(480))
+                    try? await Task.sleep(for: .milliseconds(460))
                 }
             }
 
-            if self.isActive {
-                self.finish(cancelled: false, engine: engine)
+            if self.isActive && !Task.isCancelled {
+                self.finish(cancelled: false)
             }
         }
     }
@@ -231,9 +322,8 @@ final class ScrollingCaptureService: NSObject {
     }
 
     private func postScrollDown() {
-        guard let screen else { return }
-        // Do not hijack scroll/pointer while the user hovers near the floating control bar.
-        if let barFrame = controlPanel?.frame.insetBy(dx: -12, dy: -12),
+        guard isActive, let screen else { return }
+        if let barFrame = hudPanel?.frame.insetBy(dx: -12, dy: -12),
            barFrame.contains(NSEvent.mouseLocation) {
             return
         }
@@ -250,69 +340,101 @@ final class ScrollingCaptureService: NSObject {
 
     // MARK: - Finish / cancel / mode toggle
 
-    @objc private func toggleModeButtonTapped() {
-        isManualMode.toggle()
-        refreshModeButton()
-        if !isManualMode {
+    private func toggleAutoScrollMode(toAuto: Bool) {
+        if toAuto {
+            guard AXIsProcessTrusted() else {
+                ToastHUDController.shared.show(
+                    message: OmniL10n.loc("「自动滚动」需要辅助功能权限，当前保持手动滑动模式"),
+                    symbol: "hand.raised.fill",
+                    accent: .orange
+                )
+                permissionManagerRef?.request(.accessibility)
+                hudState.isManualMode = true
+                return
+            }
+            isManualMode = false
+            hudState.isManualMode = false
+            hudState.statusNote = OmniL10n.loc("自动滚动采集中… (↩ 完成 · Esc 取消)")
             didMoveMouseInitially = false
             moveCursorOnceToRegion()
+        } else {
+            isManualMode = true
+            hudState.isManualMode = true
+            hudState.statusNote = OmniL10n.loc("请在选区框内滑动页面，完成后按 ↩")
         }
-        if let eng = currentEngine, let screen {
-            updateStatus(frames: eng.frameCount, heightPoints: eng.height / max(1, Int(screen.backingScaleFactor)))
-        }
     }
 
-    @objc private func finishButtonTapped() {
-        finish(cancelled: false, engine: currentEngine)
-    }
-
-    @objc private func cancelButtonTapped() {
-        finish(cancelled: true)
-    }
-
-    private func finish(cancelled: Bool, engine: ScrollStitchEngine? = nil) {
-        let eng = engine ?? currentEngine
+    private func finish(cancelled: Bool) {
+        guard !isFinishing else { return }
+        isFinishing = true
         isActive = false
         loopTask?.cancel()
         loopTask = nil
-        if let escMonitor { NSEvent.removeMonitor(escMonitor) }
-        escMonitor = nil
-        if let globalEscMonitor { NSEvent.removeMonitor(globalEscMonitor) }
-        globalEscMonitor = nil
-        controlPanel?.orderOut(nil)
-        controlPanel = nil
-        statusLabel = nil
-        modeButton = nil
-        currentEngine = nil
+
+        monitorBag.removeAll()
+
+        borderPanel?.orderOut(nil)
+        borderPanel = nil
+        hudPanel?.orderOut(nil)
+        hudPanel = nil
         cachedFilter = nil
         previousExternalApp = nil
 
-        guard !cancelled, let eng, let image = eng.makeImage() else {
-            if !cancelled {
-                ToastHUDController.shared.show(message: OmniL10n.loc("长截图拼接失败"), symbol: "exclamationmark.triangle", accent: .red)
-            }
+        let activeCoord = coordinator
+        coordinator = nil
+
+        guard !cancelled, let activeCoord else {
+            isFinishing = false
             return
         }
-        let wasSingleFrameStatic = eng.frameCount <= 1
-        onFinish?(image, wasSingleFrameStatic)
+
+        Task { @MainActor [weak self] in
+            let result = await activeCoord.finishImage()
+            guard let self else { return }
+            self.isFinishing = false
+            guard let image = result.image else {
+                ToastHUDController.shared.show(message: OmniL10n.loc("长截图拼接失败"), symbol: "exclamationmark.triangle", accent: .red)
+                return
+            }
+            let wasSingleFrameStatic = result.frameCount <= 1
+            self.onFinish?(image, wasSingleFrameStatic)
+        }
     }
 
-    // MARK: - Control bar UI
+    // MARK: - Visible Capture Frame + SwiftUI HUD
 
-    private func showControlBar(on screen: NSScreen) {
-        let width: CGFloat = 416
-        let height: CGFloat = 44
+    private func showBorderAndHUD(on screen: NSScreen) {
+        borderPanel?.orderOut(nil)
+        let border = ScrollCaptureBorderPanel(regionLocalRect: regionPoints, screen: screen)
+        border.orderFrontRegardless()
+        borderPanel = border
+
+        hudPanel?.orderOut(nil)
         let vis = screen.visibleFrame
-        var originX = screen.frame.minX + regionPoints.midX - width / 2
-        originX = max(vis.minX + 8, min(originX, vis.maxX - width - 8))
-        var originY = screen.frame.minY + regionPoints.minY - height - 10
-        if originY < vis.minY + 8 {
-            originY = screen.frame.minY + regionPoints.maxY + 10
+        let hudW: CGFloat = 340
+        let hudH: CGFloat = 172
+
+        // Prefer placing the HUD + Live Side Preview beside the capture frame so the user never obscures scrolling content.
+        let rightSpace = vis.maxX - (screen.frame.minX + regionPoints.maxX)
+        let leftSpace = (screen.frame.minX + regionPoints.minX) - vis.minX
+        let originX: CGFloat
+        var originY: CGFloat
+        if rightSpace >= hudW + 14 {
+            originX = screen.frame.minX + regionPoints.maxX + 10
+            originY = max(vis.minY + 8, min(vis.maxY - hudH - 8, screen.frame.minY + regionPoints.maxY - hudH))
+        } else if leftSpace >= hudW + 14 {
+            originX = screen.frame.minX + regionPoints.minX - hudW - 10
+            originY = max(vis.minY + 8, min(vis.maxY - hudH - 8, screen.frame.minY + regionPoints.maxY - hudH))
+        } else {
+            originX = max(vis.minX + 8, min(vis.maxX - hudW - 8, screen.frame.minX + regionPoints.midX - hudW / 2))
+            originY = screen.frame.minY + regionPoints.minY - hudH - 10
+            if originY < vis.minY + 8 {
+                originY = min(vis.maxY - hudH - 8, screen.frame.minY + regionPoints.maxY + 10)
+            }
         }
-        originY = max(vis.minY + 8, min(originY, vis.maxY - height - 8))
 
         let panel = NSPanel(
-            contentRect: NSRect(x: originX, y: originY, width: width, height: height),
+            contentRect: NSRect(x: originX, y: originY, width: hudW, height: hudH),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -322,58 +444,42 @@ final class ScrollingCaptureService: NSObject {
         panel.level = .statusBar
         panel.hasShadow = true
         panel.isMovableByWindowBackground = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.isReleasedWhenClosed = false
+        panel.appearance = NSApp.appearance
 
-        let container = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-        container.material = .hudWindow
-        container.state = .active
-        container.wantsLayer = true
-        container.layer?.cornerRadius = 10
-        container.layer?.masksToBounds = true
-
-        let label = NSTextField(labelWithString: OmniL10n.loc("长截图拼接中…"))
-        label.font = .systemFont(ofSize: 12, weight: .medium)
-        label.textColor = .labelColor
-        label.lineBreakMode = .byTruncatingTail
-        label.frame = NSRect(x: 12, y: 12, width: 196, height: 20)
-        container.addSubview(label)
-        statusLabel = label
-
-        let modeBtn = NSButton(title: OmniL10n.loc("自动滚"), target: self, action: #selector(toggleModeButtonTapped))
-        modeBtn.bezelStyle = .rounded
-        modeBtn.controlSize = .small
-        modeBtn.frame = NSRect(x: width - 204, y: 8, width: 70, height: 28)
-        container.addSubview(modeBtn)
-        modeButton = modeBtn
-        refreshModeButton()
-
-        let finishButton = NSButton(title: OmniL10n.loc("完成"), target: self, action: #selector(finishButtonTapped))
-        finishButton.bezelStyle = .rounded
-        finishButton.controlSize = .small
-        finishButton.frame = NSRect(x: width - 130, y: 8, width: 60, height: 28)
-        container.addSubview(finishButton)
-
-        let cancelButton = NSButton(title: OmniL10n.loc("取消"), target: self, action: #selector(cancelButtonTapped))
-        cancelButton.bezelStyle = .rounded
-        cancelButton.controlSize = .small
-        cancelButton.frame = NSRect(x: width - 66, y: 8, width: 56, height: 28)
-        container.addSubview(cancelButton)
-
-        panel.contentView = container
-        controlPanel = panel
+        let view = ScrollCaptureLiveHUDView(
+            state: hudState,
+            onToggleMode: { [weak self] toAuto in
+                self?.toggleAutoScrollMode(toAuto: toAuto)
+            },
+            onFinish: { [weak self] in
+                self?.finish(cancelled: false)
+            },
+            onCancel: { [weak self] in
+                self?.finish(cancelled: true)
+            }
+        )
+        panel.contentViewController = NSHostingController(rootView: view)
         panel.orderFrontRegardless()
+        hudPanel = panel
     }
 
-    private func refreshModeButton() {
-        modeButton?.title = isManualMode ? OmniL10n.loc("手动滚") : OmniL10n.loc("自动滚")
-    }
-
-    private func updateStatus(frames: Int, heightPoints: Int) {
-        statusLabel?.stringValue = OmniL10n.locf("已拼接 %d 帧 · 高约 %d pt", frames, heightPoints)
-    }
-
-    private func installEscMonitor() {
-        escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+    private func installKeyMonitors() {
+        monitorBag.removeAll()
+        monitorBag.localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.isActive else { return event }
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard mods.isEmpty else { return event }
+            if let win = event.window {
+                if win.attachedSheet != nil { return event }
+                if let textInput = win.firstResponder as? NSTextInputClient, textInput.hasMarkedText() {
+                    return event
+                }
+                if win !== self.hudPanel && (win.firstResponder is NSTextView || win.firstResponder is NSText) {
+                    return event
+                }
+            }
             if event.keyCode == 53 {
                 Task { @MainActor [weak self] in self?.finish(cancelled: true) }
                 return nil
@@ -384,19 +490,166 @@ final class ScrollingCaptureService: NSObject {
             }
             return event
         }
-        // The target app is frontmost while auto-scrolling, so Esc must also be
-        // observed globally (requires the Accessibility permission checked at start).
-        globalEscMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        monitorBag.globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 {
                 Task { @MainActor [weak self] in self?.finish(cancelled: true) }
+            } else if event.keyCode == 36 || event.keyCode == 76 {
+                Task { @MainActor [weak self] in self?.finish(cancelled: false) }
             }
         }
     }
 }
 
-// MARK: - Region selection panel (shared with the region-watch translator)
+private final class ScrollCaptureBorderPanel: NSPanel {
+    init(regionLocalRect: CGRect, screen: NSScreen) {
+        let outset: CGFloat = 3
+        let panelRect = NSRect(
+            x: screen.frame.minX + regionLocalRect.minX - outset,
+            y: screen.frame.minY + regionLocalRect.minY - outset,
+            width: regionLocalRect.width + outset * 2,
+            height: regionLocalRect.height + outset * 2
+        )
+        super.init(contentRect: panelRect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        level = .statusBar
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        ignoresMouseEvents = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        isReleasedWhenClosed = false
+
+        let view = NSView(frame: NSRect(origin: .zero, size: panelRect.size))
+        view.wantsLayer = true
+        let shape = CAShapeLayer()
+        shape.frame = view.bounds
+        shape.fillColor = NSColor.clear.cgColor
+        shape.strokeColor = NSColor.controlAccentColor.withAlphaComponent(0.92).cgColor
+        shape.lineWidth = 2.0
+        shape.lineDashPattern = [7, 5]
+        shape.path = CGPath(roundedRect: view.bounds.insetBy(dx: 1.5, dy: 1.5), cornerWidth: 5, cornerHeight: 5, transform: nil)
+        view.layer?.addSublayer(shape)
+        contentView = view
+    }
+}
+
+private struct ScrollCaptureLiveHUDView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let state: ScrollCaptureHUDState
+    let onToggleMode: (Bool) -> Void
+    let onFinish: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            // Live Growing Stitch Preview Strip
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(colorScheme == .dark ? Color.black.opacity(0.45) : Color.black.opacity(0.08))
+                if let thumb = state.liveThumbnail {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        Image(nsImage: thumb)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 78)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .padding(3)
+                } else {
+                    VStack(spacing: 4) {
+                        Image(systemName: "rectangle.expand.vertical")
+                            .font(.system(size: 16))
+                            .foregroundStyle(.secondary)
+                        Text(OmniL10n.loc("预览"))
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(width: 84, height: 148)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Color.pink)
+                        .frame(width: 7, height: 7)
+                    Text(OmniL10n.loc("长截图拼接中"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Spacer()
+                }
+
+                HStack(spacing: 6) {
+                    OmniBadge(text: OmniL10n.locf("%@ 帧", "\(state.frameCount)"), color: .pink)
+                    OmniBadge(text: "\(state.heightPoints) pt", color: .blue)
+                }
+
+                Text(state.statusNote)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+
+                HStack(spacing: 5) {
+                    modeButton(title: OmniL10n.loc("手滑"), active: state.isManualMode) {
+                        onToggleMode(false)
+                    }
+                    modeButton(title: OmniL10n.loc("自动滚"), active: !state.isManualMode) {
+                        onToggleMode(true)
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                HStack(spacing: 6) {
+                    Button(action: onCancel) {
+                        Text(OmniL10n.loc("取消 (Esc)"))
+                            .font(.system(size: 11, weight: .medium))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.08)))
+                    }
+                    .buttonStyle(OmniInteractiveButtonStyle())
+
+                    Spacer()
+
+                    Button(action: onFinish) {
+                        Label(OmniL10n.loc("完成 (↩)"), systemImage: "checkmark")
+                            .font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.accentColor))
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(OmniInteractiveButtonStyle())
+                }
+            }
+        }
+        .padding(11)
+        .frame(width: 340, height: 172)
+        .omniGlassSurface(RoundedRectangle(cornerRadius: 14, style: .continuous), material: .regularMaterial)
+    }
+
+    private func modeButton(title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3.5)
+                .background(
+                    Capsule()
+                        .fill(active ? Color.accentColor.opacity(0.88) : Color.primary.opacity(0.08))
+                )
+                .foregroundStyle(active ? .white : .primary)
+        }
+        .buttonStyle(OmniInteractiveButtonStyle())
+    }
+}
+
+// MARK: - Region selection panel (retained for direct service calls)
 
 final class ScrollRegionSelectPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
     init(screen: NSScreen, tipText: String? = nil, completion: @escaping (CGRect?) -> Void) {
         super.init(
             contentRect: screen.frame,
@@ -419,19 +672,17 @@ final class ScrollRegionSelectPanel: NSPanel {
         contentView = selector
         makeFirstResponder(selector)
     }
-
-    override var canBecomeKey: Bool { true }
 }
 
-final class ScrollRegionCanvasView: NSView {
+private final class ScrollRegionCanvasView: NSView {
     var onComplete: ((CGRect?) -> Void)?
     private let tipText: String
     private var startPt: NSPoint?
     private var currentPt: NSPoint?
 
-    init(frame frameRect: NSRect, tipText: String? = nil) {
-        self.tipText = tipText ?? OmniL10n.loc("拖拽框选长截图区域（将自动向下滚动拼接，Esc / 右键取消）")
-        super.init(frame: frameRect)
+    init(frame: NSRect, tipText: String?) {
+        self.tipText = tipText ?? OmniL10n.loc("拖拽框选长截图区域（Esc / 右键取消）")
+        super.init(frame: frame)
     }
 
     @available(*, unavailable)
@@ -446,8 +697,9 @@ final class ScrollRegionCanvasView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        startPt = convert(event.locationInWindow, from: nil)
-        currentPt = startPt
+        let pt = convert(event.locationInWindow, from: nil)
+        startPt = pt
+        currentPt = pt
         needsDisplay = true
     }
 
@@ -467,7 +719,9 @@ final class ScrollRegionCanvasView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { onComplete?(nil) }
+        if event.keyCode == 53 {
+            onComplete?(nil)
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -478,18 +732,21 @@ final class ScrollRegionCanvasView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.28).cgColor)
         ctx.fill(bounds)
+
         if let s = startPt, let e = currentPt {
             let rect = NSRect(x: min(s.x, e.x), y: min(s.y, e.y), width: abs(e.x - s.x), height: abs(e.y - s.y))
             ctx.clear(rect)
-            ctx.setStrokeColor(NSColor.systemPink.cgColor)
+            ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
             ctx.setLineWidth(2)
             ctx.stroke(rect)
         }
+
         let tip = tipText as NSString
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
-            .foregroundColor: NSColor.white,
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: NSColor.white
         ]
-        tip.draw(at: NSPoint(x: 18, y: bounds.height - 34), withAttributes: attrs)
+        let sz = tip.size(withAttributes: attrs)
+        tip.draw(at: NSPoint(x: bounds.midX - sz.width / 2, y: 42), withAttributes: attrs)
     }
 }

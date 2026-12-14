@@ -104,6 +104,11 @@ struct TranslatorView: View {
                         selection: Bindable(service).backendMode
                     )
 
+                    OmniBadge(
+                        text: service.activeEngineIsRemote ? OmniL10n.loc("云端") : OmniL10n.loc("本地"),
+                        color: service.activeEngineIsRemote ? .blue : .green
+                    )
+
                     OmniActionButton(title: isTranslating ? appState.t("翻译中…", "Translating…") : appState.t("立即翻译", "Translate"), systemImage: "character.book.closed.fill", role: .primary, height: 28) {
                         runTranslate()
                     }
@@ -751,7 +756,10 @@ struct TranslatorView: View {
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.pdf, .plainText, UTType(filenameExtension: "md") ?? .plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        startDocumentTranslation(at: url)
+    }
 
+    private func startDocumentTranslation(at url: URL) {
         docTranslateGen &+= 1
         let gen = docTranslateGen
         docTranslateTask?.cancel()
@@ -855,13 +863,14 @@ struct TranslatorView: View {
         let typeId = UTType.fileURL.identifier
         guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(typeId) }) else {
             ToastHUDController.shared.show(
-                message: OmniL10n.loc("仅支持拖入常见图片文件（PNG / JPG / HEIC / WebP / TIFF）"),
-                symbol: "photo.badge.exclamationmark",
+                message: OmniL10n.loc("支持拖入图片 (PNG/JPG/HEIC) 或文档 (PDF/MD/TXT)"),
+                symbol: "doc.badge.exclamationmark",
                 accent: .orange
             )
             return false
         }
-        let allowedExts: Set<String> = ["png", "jpg", "jpeg", "webp", "tiff", "tif", "heic", "heif", "bmp", "gif"]
+        let imageExts: Set<String> = ["png", "jpg", "jpeg", "webp", "tiff", "tif", "heic", "heif", "bmp", "gif"]
+        let docExts: Set<String> = ["pdf", "txt", "md", "markdown", "log", "rtf"]
         provider.loadItem(forTypeIdentifier: typeId, options: nil) { item, _ in
             var rawURL: URL?
             if let data = item as? Data {
@@ -872,17 +881,25 @@ struct TranslatorView: View {
             guard let resolved = rawURL.map({ ($0 as NSURL).filePathURL ?? $0.standardizedFileURL }) else {
                 Task { @MainActor in
                     ToastHUDController.shared.show(
-                        message: OmniL10n.loc("仅支持拖入常见图片文件（PNG / JPG / HEIC / WebP / TIFF）"),
-                        symbol: "photo.badge.exclamationmark",
+                        message: OmniL10n.loc("支持拖入图片 (PNG/JPG/HEIC) 或文档 (PDF/MD/TXT)"),
+                        symbol: "doc.badge.exclamationmark",
                         accent: .orange
                     )
                 }
                 return
             }
-            guard allowedExts.contains(resolved.pathExtension.lowercased()) else {
+            let ext = resolved.pathExtension.lowercased()
+            if docExts.contains(ext) {
+                Task { @MainActor in
+                    showDocTranslateSheet = true
+                    startDocumentTranslation(at: resolved)
+                }
+                return
+            }
+            guard imageExts.contains(ext) else {
                 Task { @MainActor in
                     ToastHUDController.shared.show(
-                        message: OmniL10n.loc("仅支持拖入常见图片文件（PNG / JPG / HEIC / WebP / TIFF）"),
+                        message: OmniL10n.loc("支持拖入图片 (PNG/JPG/HEIC) 或文档 (PDF/MD/TXT)"),
                         symbol: "photo.badge.exclamationmark",
                         accent: .orange
                     )

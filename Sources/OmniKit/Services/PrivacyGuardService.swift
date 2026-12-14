@@ -72,9 +72,26 @@ final class PrivacyGuardService {
         syncPolling()
     }
 
+    @ObservationIgnored private var isSampling = false
+
     func sampleNow(suppressNotifications: Bool = false) {
-        let mic = Self.detectActiveMicrophone()
-        let cam = Self.detectActiveCamera()
+        guard !isSampling else { return }
+        isSampling = true
+        Task { @MainActor [weak self] in
+            defer { self?.isSampling = false }
+            let probe = await Task.detached(priority: .utility) {
+                (mic: Self.detectActiveMicrophone(), cam: Self.detectActiveCamera())
+            }.value
+            guard let self else { return }
+            self.applyProbeResult(mic: probe.mic, cam: probe.cam, suppressNotifications: suppressNotifications)
+        }
+    }
+
+    private func applyProbeResult(
+        mic: (active: Bool, name: String?),
+        cam: (active: Bool, name: String?),
+        suppressNotifications: Bool
+    ) {
 
         if !suppressNotifications {
             if mic.active && !isMicActive {

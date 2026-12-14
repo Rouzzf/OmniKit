@@ -160,20 +160,16 @@ public enum USBInspectorEngine {
     }
 
     public static func scanLiveHardware() -> HardwareConnectivitySnapshot {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
-        proc.arguments = ["SPUSBDataType", "SPThunderboltDataType", "SPPowerDataType", "-json"]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = FileHandle.nullDevice
-        do {
-            try proc.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            proc.waitUntilExit()
-            return parseSystemProfilerJSON(usbData: data, thunderboltData: data, powerData: data)
-        } catch {
+        let res = SafeProcessRunner.run(
+            executable: "/usr/sbin/system_profiler",
+            arguments: ["SPUSBDataType", "SPThunderboltDataType", "SPPowerDataType", "-json"],
+            timeoutSeconds: 10.0,
+            maxOutputBytes: 8 * 1024 * 1024
+        )
+        guard !res.timedOut, res.exitCode == 0, !res.stdout.isEmpty else {
             return HardwareConnectivitySnapshot(usbDevices: [], thunderboltDevices: [], powerAdapter: PowerAdapterInfo(isConnected: false))
         }
+        return parseSystemProfilerJSON(usbData: res.stdout, thunderboltData: res.stdout, powerData: res.stdout)
     }
 
     private static func collectUSBItems(_ items: [[String: Any]], busName: String, into out: inout [USBDeviceRecord]) {

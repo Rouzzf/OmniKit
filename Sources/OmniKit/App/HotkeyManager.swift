@@ -330,6 +330,7 @@ final class HotkeyManager {
         }
 
         let previousOverride = customOverrides[action.rawValue]
+        let wasDisabled = disabledActions.contains(action.rawValue)
         disabledActions.remove(action.rawValue)
         saveDisabledActions()
         customOverrides[action.rawValue] = combo
@@ -339,6 +340,10 @@ final class HotkeyManager {
                 customOverrides[action.rawValue] = previousOverride
             } else {
                 customOverrides.removeValue(forKey: action.rawValue)
+            }
+            if wasDisabled {
+                disabledActions.insert(action.rawValue)
+                saveDisabledActions()
             }
             _ = syncRegistrations(isModuleEnabled: isModuleEnabled)
             return OmniL10n.locf("快捷键 %@ 已被系统或其他应用占用，注册失败", "\(combo.displayLabel)")

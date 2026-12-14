@@ -183,8 +183,15 @@ public enum BatchRenameEngine {
             let finalExt = cleanExt.isEmpty ? ext : cleanExt
             let newName = finalExt.isEmpty ? stem : "\(stem).\(finalExt)"
 
-            if stem.isEmpty || newName.contains("/") || newName.contains(":") {
-                itemError = itemError ?? OmniL10n.loc("文件名不能为空或包含 '/' ':'")
+            if stem.isEmpty
+                || newName.isEmpty
+                || newName == "."
+                || newName == ".."
+                || newName.contains("/")
+                || newName.contains(":")
+                || newName.contains("\0")
+                || newName.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
+                itemError = itemError ?? OmniL10n.loc("文件名不能为空或包含非法字符")
             }
 
             let dest = url.deletingLastPathComponent().appendingPathComponent(newName)

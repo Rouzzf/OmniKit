@@ -60,7 +60,7 @@ public enum AppUpdaterEngine {
     }()
 
     public static func compareVersions(_ lhs: String, _ rhs: String) -> ComparisonResult {
-        func tokenize(_ raw: String) -> [String] {
+        func splitCoreAndPre(_ raw: String) -> (core: [Int], prerelease: [String]?) {
             var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if s.lowercased().hasPrefix("v") && s.count > 1 {
                 let second = s[s.index(after: s.startIndex)]
@@ -71,29 +71,53 @@ public enum AppUpdaterEngine {
             if let buildIdx = s.firstIndex(of: "+") {
                 s = String(s[..<buildIdx])
             }
-            return s.split { $0 == "." || $0 == "-" || $0 == "_" }.map(String.init)
+            let dashParts = s.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+            let coreRaw = String(dashParts[0])
+            let coreNums = coreRaw.split { $0 == "." || $0 == "_" }.map { Int($0) ?? 0 }
+            let preTokens: [String]? = dashParts.count > 1
+                ? String(dashParts[1]).split { $0 == "." || $0 == "-" || $0 == "_" }.map(String.init)
+                : nil
+            return (coreNums, preTokens)
         }
 
-        let aTokens = tokenize(lhs)
-        let bTokens = tokenize(rhs)
-        let count = max(aTokens.count, bTokens.count)
-
-        for i in 0..<count {
-            let aSeg = i < aTokens.count ? aTokens[i] : "0"
-            let bSeg = i < bTokens.count ? bTokens[i] : "0"
-
-            if let aNum = Int(aSeg), let bNum = Int(bSeg) {
-                if aNum != bNum {
-                    return aNum < bNum ? .orderedAscending : .orderedDescending
-                }
-            } else {
-                let cmp = aSeg.localizedStandardCompare(bSeg)
-                if cmp != .orderedSame {
-                    return cmp
-                }
+        let a = splitCoreAndPre(lhs)
+        let b = splitCoreAndPre(rhs)
+        let coreCount = max(a.core.count, b.core.count)
+        for i in 0..<coreCount {
+            let aNum = i < a.core.count ? a.core[i] : 0
+            let bNum = i < b.core.count ? b.core[i] : 0
+            if aNum != bNum {
+                return aNum < bNum ? .orderedAscending : .orderedDescending
             }
         }
-        return .orderedSame
+
+        switch (a.prerelease, b.prerelease) {
+        case (nil, nil):
+            return .orderedSame
+        case (nil, .some):
+            return .orderedDescending // Stable release > prerelease
+        case (.some, nil):
+            return .orderedAscending // Prerelease < stable release
+        case (.some(let aPre), .some(let bPre)):
+            let preCount = max(aPre.count, bPre.count)
+            for i in 0..<preCount {
+                if i >= aPre.count { return .orderedAscending }
+                if i >= bPre.count { return .orderedDescending }
+                let aSeg = aPre[i]
+                let bSeg = bPre[i]
+                if let aNum = Int(aSeg), let bNum = Int(bSeg) {
+                    if aNum != bNum {
+                        return aNum < bNum ? .orderedAscending : .orderedDescending
+                    }
+                } else {
+                    let cmp = aSeg.localizedStandardCompare(bSeg)
+                    if cmp != .orderedSame {
+                        return cmp
+                    }
+                }
+            }
+            return .orderedSame
+        }
     }
 
     public static func findBrewExecutable() -> String? {

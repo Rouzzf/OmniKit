@@ -107,8 +107,12 @@ public enum LANShareEngine {
                 break
             }
             var contentEnd = nextDelim.lowerBound
-            if contentEnd >= 2 && body[contentEnd - 2] == 0x0D && body[contentEnd - 1] == 0x0A {
+            if contentEnd >= contentStart + 2 && body[contentEnd - 2] == 0x0D && body[contentEnd - 1] == 0x0A {
                 contentEnd -= 2
+            }
+            guard contentStart <= contentEnd else {
+                searchStart = nextDelim.lowerBound
+                continue
             }
 
             if let headerStr = String(data: partHeaderData, encoding: .utf8),
@@ -127,9 +131,21 @@ public enum LANShareEngine {
 
     public static func sanitizeFileName(_ raw: String) -> String {
         let base = URL(fileURLWithPath: raw.replacingOccurrences(of: "\\", with: "/")).lastPathComponent
-        let cleaned = base.replacingOccurrences(of: "..", with: "_")
+        let scalars = base.unicodeScalars.filter { scalar in
+            !CharacterSet.controlCharacters.contains(scalar) && scalar.value != 0
+        }
+        var cleaned = String(String.UnicodeScalarView(scalars))
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "..", with: "_")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? "upload_\(Int(Date().timeIntervalSince1970))" : cleaned
+        while cleaned.hasPrefix(".") {
+            cleaned.removeFirst()
+        }
+        cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.isEmpty || cleaned == "." || cleaned == ".." {
+            return "upload_\(Int(Date().timeIntervalSince1970)).bin"
+        }
+        return cleaned
     }
 
     public static func mimeType(forFileName name: String) -> String {
@@ -148,23 +164,34 @@ public enum LANShareEngine {
         }
     }
 
+    private static func stripHeaderCRLF(_ value: String) -> String {
+        value.replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+    }
+
     public static func buildHTTPResponse(
         status: Int,
         statusText: String,
         contentType: String,
         extraHeaders: [(String, String)] = [],
-        body: Data
+        body: Data,
+        contentLengthOverride: Int64? = nil
     ) -> Data {
-        var header = "HTTP/1.1 \(status) \(statusText)\r\n"
-        header += "Content-Type: \(contentType)\r\n"
-        header += "Content-Length: \(body.count)\r\n"
+        let len = contentLengthOverride ?? Int64(body.count)
+        var header = "HTTP/1.1 \(status) \(stripHeaderCRLF(statusText))\r\n"
+        header += "Content-Type: \(stripHeaderCRLF(contentType))\r\n"
+        header += "Content-Length: \(len)\r\n"
         header += "Connection: close\r\n"
         for (k, v) in extraHeaders {
-            header += "\(k): \(v)\r\n"
+            let safeK = stripHeaderCRLF(k)
+            guard !safeK.isEmpty else { continue }
+            header += "\(safeK): \(stripHeaderCRLF(v))\r\n"
         }
         header += "\r\n"
         var out = Data(header.utf8)
-        out.append(body)
+        if !body.isEmpty {
+            out.append(body)
+        }
         return out
     }
 
@@ -192,13 +219,15 @@ public enum LANShareEngine {
     ) -> String {
         let resolvedLang = OmniL10n.resolvedLanguage(for: lang ?? OmniL10n.activeLanguage)
         let htmlLang = resolvedLang.lprojCode
-        let pinSuffix = pinQuery.isEmpty ? "" : "?pin=\(pinQuery)"
+        let encodedPIN = pinQuery.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let safePinSuffix = encodedPIN.isEmpty ? "" : escapeHTML("?pin=\(encodedPIN)")
         let filesHTML: String
         if sharedFiles.isEmpty {
             filesHTML = OmniL10n.loc("<p class=\"muted\">Mac 端暂未添加下载文件</p>", lang: resolvedLang)
         } else {
             filesHTML = sharedFiles.map { file in
-                OmniL10n.locf("<a class=\"file-row\" href=\"/download/%@%@\"><span>%@</span><span class=\"pill\">%@ · 下载</span></a>", lang: resolvedLang, "\(file.id)", "\(pinSuffix)", "\(escapeHTML(file.name))", "\(escapeHTML(file.sizeLabel))")
+                let encodedID = file.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? escapeHTML(file.id)
+                return OmniL10n.locf("<a class=\"file-row\" href=\"/download/%@%@\"><span>%@</span><span class=\"pill\">%@ · 下载</span></a>", lang: resolvedLang, "\(escapeHTML(encodedID))", "\(safePinSuffix)", "\(escapeHTML(file.name))", "\(escapeHTML(file.sizeLabel))")
             }.joined(separator: "\n")
         }
 
@@ -223,14 +252,14 @@ public enum LANShareEngine {
             uploadSection = """
             <div class="card">
               <h2>\(escapeHTML(OmniL10n.loc("发送文件到 Mac", lang: resolvedLang)))</h2>
-              <form action="/upload\(pinSuffix)" method="post" enctype="multipart/form-data">
+              <form action="/upload\(safePinSuffix)" method="post" enctype="multipart/form-data">
                 <input type="file" name="files" multiple required />
                 <button type="submit">\(escapeHTML(OmniL10n.loc("上传到 Mac 下载目录", lang: resolvedLang)))</button>
               </form>
             </div>
             <div class="card">
               <h2>\(escapeHTML(OmniL10n.loc("发送文字到 Mac 剪贴板", lang: resolvedLang)))</h2>
-              <form action="/text\(pinSuffix)" method="post">
+              <form action="/text\(safePinSuffix)" method="post">
                 <textarea name="text" rows="3" placeholder="\(placeholderText)"></textarea>
                 <button type="submit">\(escapeHTML(OmniL10n.loc("发送到 Mac 剪贴板", lang: resolvedLang)))</button>
               </form>

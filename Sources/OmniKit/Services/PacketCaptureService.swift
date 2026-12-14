@@ -172,7 +172,8 @@ final class PacketCaptureService {
             let endpointHost = NWEndpoint.Host("127.0.0.1")
             let endpointPort = NWEndpoint.Port(rawValue: currentPort) ?? 8888
             let conn = NWConnection(host: endpointHost, port: endpointPort, using: .tcp)
-            conn.stateUpdateHandler = { state in
+            conn.stateUpdateHandler = { [weak conn] state in
+                guard let conn else { return }
                 switch state {
                 case .ready:
                     let payload = """
@@ -188,16 +189,20 @@ final class PacketCaptureService {
                         "",
                         payload
                     ].joined(separator: "\r\n")
-                    conn.send(content: Data(req.utf8), completion: .contentProcessed { err in
+                    conn.send(content: Data(req.utf8), completion: .contentProcessed { [weak conn] err in
+                        guard let conn else { return }
                         if err != nil {
+                            conn.stateUpdateHandler = nil
                             conn.cancel()
                             return
                         }
-                        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
-                            conn.cancel()
+                        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak conn] _, _, _, _ in
+                            conn?.stateUpdateHandler = nil
+                            conn?.cancel()
                         }
                     })
                 case .failed, .cancelled:
+                    conn.stateUpdateHandler = nil
                     conn.cancel()
                 default:
                     break
@@ -229,7 +234,8 @@ final class PacketCaptureService {
                 port: NWEndpoint.Port(rawValue: currentPort) ?? 8888,
                 using: .tcp
             )
-            conn.stateUpdateHandler = { state in
+            conn.stateUpdateHandler = { [weak conn] state in
+                guard let conn else { return }
                 switch state {
                 case .ready:
                     var lines = ["\(method) \(fullURL) HTTP/1.1"]
@@ -250,23 +256,27 @@ final class PacketCaptureService {
                     packet.append(body)
 
                     func drainReplayResponse() {
-                        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, isComplete, err in
+                        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak conn] _, _, isComplete, err in
                             if isComplete || err != nil {
-                                conn.cancel()
+                                conn?.stateUpdateHandler = nil
+                                conn?.cancel()
                             } else {
                                 drainReplayResponse()
                             }
                         }
                     }
 
-                    conn.send(content: packet, completion: .contentProcessed { err in
+                    conn.send(content: packet, completion: .contentProcessed { [weak conn] err in
+                        guard let conn else { return }
                         if err != nil {
+                            conn.stateUpdateHandler = nil
                             conn.cancel()
                         } else {
                             drainReplayResponse()
                         }
                     })
                 case .failed, .cancelled:
+                    conn.stateUpdateHandler = nil
                     conn.cancel()
                 default:
                     break
@@ -576,15 +586,16 @@ private final class ProxyRelaySession: @unchecked Sendable {
 
         let upstreamPayload = HTTPPacketParser.buildUpstreamRequestData(head: head, body: body)
 
-        upstream.stateUpdateHandler = { [weak self] state in
-            guard let self, !self.closed else { return }
+        upstream.stateUpdateHandler = { [weak self, weak upstream] state in
+            guard let self, let upstream, !self.closed else { return }
             switch state {
             case .ready:
-                upstream.send(content: upstreamPayload, completion: .contentProcessed { [weak self] err in
+                upstream.send(content: upstreamPayload, completion: .contentProcessed { [weak self, weak upstream] err in
+                    guard let self, let upstream else { return }
                     if let err {
-                        self?.finishPlainHTTP(initial: initialExchange, errorMessage: err.localizedDescription)
+                        self.finishPlainHTTP(initial: initialExchange, errorMessage: err.localizedDescription)
                     } else {
-                        self?.readUpstreamHTTPResponse(initial: initialExchange, upstream: upstream)
+                        self.readUpstreamHTTPResponse(initial: initialExchange, upstream: upstream)
                     }
                 })
             case .failed(let err), .waiting(let err):
@@ -679,13 +690,13 @@ private final class ProxyRelaySession: @unchecked Sendable {
         )
         self.upstreamConnection = upstream
 
-        upstream.stateUpdateHandler = { [weak self] state in
-            guard let self, !self.closed else { return }
+        upstream.stateUpdateHandler = { [weak self, weak upstream] state in
+            guard let self, let upstream, !self.closed else { return }
             switch state {
             case .ready:
                 let established = Data("HTTP/1.1 200 Connection Established\r\n\r\n".utf8)
-                self.clientConnection.send(content: established, completion: .contentProcessed { [weak self] err in
-                    guard let self, err == nil else {
+                self.clientConnection.send(content: established, completion: .contentProcessed { [weak self, weak upstream] err in
+                    guard let self, let upstream, err == nil else {
                         self?.closeAll()
                         return
                     }
@@ -807,8 +818,11 @@ private final class ProxyRelaySession: @unchecked Sendable {
         queue.async { [self] in
             guard !self.closed else { return }
             self.closed = true
+            self.clientConnection.stateUpdateHandler = nil
             self.clientConnection.cancel()
+            self.upstreamConnection?.stateUpdateHandler = nil
             self.upstreamConnection?.cancel()
+            self.upstreamConnection = nil
             self.onClose(self.exchangeID)
         }
     }

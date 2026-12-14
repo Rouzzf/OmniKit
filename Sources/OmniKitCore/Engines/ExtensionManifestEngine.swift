@@ -215,6 +215,21 @@ public enum ExtensionManifestError: LocalizedError, Equatable {
 public enum ExtensionManifestEngine {
     public static let manifestFileName = "omnikit-extension.json"
 
+    public static let allowedInterpreters: [String] = [
+        "/bin/sh",
+        "/bin/bash",
+        "/bin/zsh",
+        "/usr/bin/python3",
+        "/usr/bin/ruby"
+    ]
+
+    public static func isAllowedInterpreter(_ raw: String?) -> Bool {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return true
+        }
+        return allowedInterpreters.contains(trimmed)
+    }
+
     public static func isValidExtensionID(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != ".", trimmed != ".." else { return false }
@@ -250,6 +265,10 @@ public enum ExtensionManifestEngine {
         guard isSafeRelativeEntryScript(cleanEntry) else {
             throw ExtensionManifestError.unsafeEntryScript(cleanEntry)
         }
+        let cleanInterpreter = decoded.interpreter?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isAllowedInterpreter(cleanInterpreter) else {
+            throw ExtensionManifestError.invalidManifest(OmniL10n.locf("不允许的解释器路径：%@", cleanInterpreter ?? ""))
+        }
 
         return OmniExtensionManifest(
             id: cleanID,
@@ -258,7 +277,7 @@ public enum ExtensionManifestEngine {
             author: decoded.author,
             description: decoded.description,
             entryScript: cleanEntry,
-            interpreter: decoded.interpreter,
+            interpreter: (cleanInterpreter?.isEmpty == true) ? nil : cleanInterpreter,
             trigger: decoded.trigger,
             keywords: decoded.keywords,
             sfSymbol: decoded.sfSymbol,
@@ -306,7 +325,12 @@ public enum ExtensionManifestEngine {
         }
 
         var loaded: [InstalledOmniExtension] = []
+        let stdRoot = rootDirectory.standardizedFileURL.resolvingSymlinksInPath().path
         for dirURL in subdirs.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            let resolvedDir = dirURL.standardizedFileURL.resolvingSymlinksInPath().path
+            guard resolvedDir.hasPrefix(stdRoot + "/") else {
+                continue
+            }
             let manifestURL = dirURL.appendingPathComponent(manifestFileName)
             guard fm.fileExists(atPath: manifestURL.path),
                   let data = try? Data(contentsOf: manifestURL),
@@ -314,7 +338,8 @@ public enum ExtensionManifestEngine {
                 continue
             }
             let scriptURL = dirURL.appendingPathComponent(manifest.entryScript)
-            guard fm.fileExists(atPath: scriptURL.path) else {
+            let resolvedScript = scriptURL.standardizedFileURL.resolvingSymlinksInPath().path
+            guard resolvedScript.hasPrefix(resolvedDir + "/"), fm.fileExists(atPath: scriptURL.path) else {
                 continue
             }
             let sourcePreview = (try? String(contentsOf: scriptURL, encoding: .utf8)) ?? ""
@@ -609,87 +634,56 @@ public enum ExtensionManifestEngine {
     }
 
     public static func runExtension(_ ext: InstalledOmniExtension, argument: String = "", timeoutSeconds: TimeInterval = 10.0) -> ExtensionRunResult {
-        let interpreterPath = resolvedInterpreter(for: ext.manifest)
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: interpreterPath)
-        proc.currentDirectoryURL = URL(fileURLWithPath: ext.directoryPath, isDirectory: true)
-
-        var args = [ext.scriptPath]
+        guard let interpreterPath = try? resolvedInterpreter(for: ext.manifest) else {
+            return ExtensionRunResult(
+                exitCode: -1,
+                stdout: "",
+                stderr: OmniL10n.loc("不允许的解释器路径"),
+                outputMode: ext.manifest.outputMode
+            )
+        }
         let cleanArg = argument.trimmingCharacters(in: .whitespacesAndNewlines)
+        var args = [ext.scriptPath]
         if !cleanArg.isEmpty {
             args.append(cleanArg)
         }
-        proc.arguments = args
 
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:\(env["PATH"] ?? "")"
         env["OMNIKIT_ARG"] = cleanArg
         env["OMNIKIT_EXT_ID"] = ext.manifest.id
-        proc.environment = env
 
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        proc.standardOutput = outPipe
-        proc.standardError = errPipe
-
-        let doneSem = DispatchSemaphore(value: 0)
-        proc.terminationHandler = { _ in
-            doneSem.signal()
-        }
-
-        do {
-            try proc.run()
-
-            var outData = Data()
-            var errData = Data()
-            let readGroup = DispatchGroup()
-            readGroup.enter()
-            DispatchQueue.global(qos: .utility).async {
-                outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                readGroup.leave()
-            }
-            readGroup.enter()
-            DispatchQueue.global(qos: .utility).async {
-                errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-                readGroup.leave()
-            }
-
-            if doneSem.wait(timeout: .now() + timeoutSeconds) == .timedOut {
-                proc.terminate()
-                if doneSem.wait(timeout: .now() + 0.5) == .timedOut {
-                    kill(proc.processIdentifier, SIGKILL)
-                }
-                _ = readGroup.wait(timeout: .now() + 0.5)
-                try? outPipe.fileHandleForReading.close()
-                try? errPipe.fileHandleForReading.close()
-                return ExtensionRunResult(
-                    exitCode: -1,
-                    stdout: "",
-                    stderr: "Execution timed out after \(Int(timeoutSeconds))s",
-                    outputMode: ext.manifest.outputMode
-                )
-            }
-            _ = readGroup.wait(timeout: .now() + 1.0)
-            let stdout = String(data: outData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let stderr = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return ExtensionRunResult(
-                exitCode: proc.terminationStatus,
-                stdout: stdout,
-                stderr: stderr,
-                outputMode: ext.manifest.outputMode
-            )
-        } catch {
+        let res = SafeProcessRunner.run(
+            executable: interpreterPath,
+            arguments: args,
+            currentDirectoryURL: URL(fileURLWithPath: ext.directoryPath, isDirectory: true),
+            environment: env,
+            timeoutSeconds: timeoutSeconds,
+            maxOutputBytes: 4 * 1024 * 1024
+        )
+        if res.timedOut {
             return ExtensionRunResult(
                 exitCode: -1,
                 stdout: "",
-                stderr: error.localizedDescription,
+                stderr: "Execution timed out after \(Int(timeoutSeconds))s",
                 outputMode: ext.manifest.outputMode
             )
         }
+        let stdout = res.stdoutString.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stderr = res.stderrString.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ExtensionRunResult(
+            exitCode: res.exitCode,
+            stdout: stdout,
+            stderr: stderr,
+            outputMode: ext.manifest.outputMode
+        )
     }
 
-    private static func resolvedInterpreter(for manifest: OmniExtensionManifest) -> String {
+    private static func resolvedInterpreter(for manifest: OmniExtensionManifest) throws -> String {
         if let custom = manifest.interpreter?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            guard allowedInterpreters.contains(custom) else {
+                throw ExtensionManifestError.invalidManifest(OmniL10n.locf("不允许的解释器路径：%@", custom))
+            }
             return custom
         }
         let ext = URL(fileURLWithPath: manifest.entryScript).pathExtension.lowercased()
@@ -870,29 +864,13 @@ public enum ExtensionManifestEngine {
         let tempZip = fm.temporaryDirectory.appendingPathComponent("omnikit-ext-export-\(UUID().uuidString).zip")
         defer { try? fm.removeItem(at: tempZip) }
 
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        proc.arguments = ["-c", "-k", "--norsrc", "--keepParent", extensionDirectory.path, tempZip.path]
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        proc.standardInput = FileHandle.nullDevice
-        proc.standardOutput = stdoutPipe
-        proc.standardError = stderrPipe
-        guard (try? proc.run()) != nil else {
-            throw ExtensionManifestError.invalidManifest(OmniL10n.loc("无法启动打包工具"))
-        }
-        var stderrData = Data()
-        let group = DispatchGroup()
-        group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            group.leave()
-        }
-        _ = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        group.wait()
-        proc.waitUntilExit()
-        if proc.terminationStatus != 0 {
-            let msg = String(data: stderrData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let res = SafeProcessRunner.run(
+            executable: "/usr/bin/ditto",
+            arguments: ["-c", "-k", "--norsrc", "--keepParent", extensionDirectory.path, tempZip.path],
+            timeoutSeconds: 30.0
+        )
+        if res.timedOut || res.exitCode != 0 {
+            let msg = res.stderrString.trimmingCharacters(in: .whitespacesAndNewlines)
             throw ExtensionManifestError.invalidManifest(msg.isEmpty ? OmniL10n.loc("导出扩展归档失败") : msg)
         }
         if fm.fileExists(atPath: destinationURL.path) {
@@ -917,49 +895,50 @@ public enum ExtensionManifestEngine {
         let maxEntries = 500
         let maxTotalUncompressedBytes: UInt64 = 50 * 1024 * 1024
         guard listed.count <= maxEntries else {
-            throw ArchivePeekError.entryTooLarge(UInt64(listed.count))
+            throw ArchivePeekError.commandFailed(OmniL10n.locf("归档文件条目过多 (%@ / 上限 %@)", "\(listed.count)", "\(maxEntries)"))
         }
-        var totalUncompressed: UInt64 = 0
+        var totalDeclared: UInt64 = 0
         for entry in listed {
             guard ArchivePeekEngine.isSafeEntryPath(entry.path), !entry.isSymbolicLink else {
                 throw ArchivePeekError.unsafeEntryPath(entry.path)
             }
-            let (added, overflow) = totalUncompressed.addingReportingOverflow(entry.sizeBytes)
+            let (added, overflow) = totalDeclared.addingReportingOverflow(entry.sizeBytes)
             if overflow || added > maxTotalUncompressedBytes {
                 throw ArchivePeekError.entryTooLarge(maxTotalUncompressedBytes)
             }
-            totalUncompressed = added
+            totalDeclared = added
         }
 
         let fm = FileManager.default
         let tempRoot = fm.temporaryDirectory.appendingPathComponent("omnikit-ext-import-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        let resolvedRoot = tempRoot.standardizedFileURL.resolvingSymlinksInPath().path
 
         do {
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-            proc.arguments = ["-x", "-k", "--norsrc", archiveURL.path, tempRoot.path]
-            let stdoutPipe = Pipe()
-            let stderrPipe = Pipe()
-            proc.standardInput = FileHandle.nullDevice
-            proc.standardOutput = stdoutPipe
-            proc.standardError = stderrPipe
-            guard (try? proc.run()) != nil else {
-                throw ExtensionManifestError.invalidManifest(OmniL10n.loc("无法解包扩展文件"))
-            }
-            var stderrData = Data()
-            let group = DispatchGroup()
-            group.enter()
-            DispatchQueue.global(qos: .userInitiated).async {
-                stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-                group.leave()
-            }
-            _ = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-            group.wait()
-            proc.waitUntilExit()
-            if proc.terminationStatus != 0 {
-                let msg = String(data: stderrData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                throw ExtensionManifestError.invalidManifest(msg.isEmpty ? OmniL10n.loc("解压扩展归档失败") : msg)
+            // Bounded entry-by-entry extraction enforcing actual cumulative decompressed bytes <= 50 MB (prevents spoofed central-directory Zip Bombs).
+            var extractedTotal: UInt64 = 0
+            for entry in listed where !entry.isDirectory {
+                let remaining = Int(min(Int64(maxTotalUncompressedBytes - extractedTotal), Int64(Int.max)))
+                if remaining <= 0 {
+                    throw ArchivePeekError.entryTooLarge(maxTotalUncompressedBytes)
+                }
+                let data = try ArchivePeekEngine.readEntryData(
+                    archiveURL: archiveURL,
+                    entryPath: entry.path,
+                    maxBytes: remaining
+                ).get()
+                extractedTotal += UInt64(data.count)
+                if extractedTotal > maxTotalUncompressedBytes {
+                    throw ArchivePeekError.entryTooLarge(maxTotalUncompressedBytes)
+                }
+                let destURL = tempRoot.appendingPathComponent(entry.path).standardizedFileURL
+                let destParent = destURL.deletingLastPathComponent()
+                try fm.createDirectory(at: destParent, withIntermediateDirectories: true)
+                let resolvedParent = destParent.resolvingSymlinksInPath().path
+                guard resolvedParent == resolvedRoot || resolvedParent.hasPrefix(resolvedRoot + "/") else {
+                    throw ArchivePeekError.unsafeEntryPath(entry.path)
+                }
+                try data.write(to: destURL, options: .atomic)
             }
 
             // Verify zero symbolic links exist anywhere inside tempRoot before inspecting/installing

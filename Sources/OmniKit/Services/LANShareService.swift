@@ -138,7 +138,7 @@ final class LANShareService {
     }
 
     func start() {
-        guard !isRunning else { return }
+        guard !isRunning, listener == nil else { return }
         lastError = nil
         refreshLocalIP()
         try? FileManager.default.createDirectory(at: downloadDirectory, withIntermediateDirectories: true)
@@ -177,10 +177,15 @@ final class LANShareService {
         }
     }
 
+    @ObservationIgnored private let connectionBag = LANConnectionBag()
+
     func stop() {
+        listener?.stateUpdateHandler = nil
+        listener?.newConnectionHandler = nil
         listener?.cancel()
         listener = nil
         isRunning = false
+        connectionBag.cancelAll()
     }
 
     func toggle() {
@@ -190,6 +195,18 @@ final class LANShareService {
     // MARK: - Connection Handling
 
     private nonisolated func handleConnection(_ conn: NWConnection) {
+        let key = ObjectIdentifier(conn)
+        connectionBag.add(conn, key: key)
+        conn.stateUpdateHandler = { [weak self, weak conn] state in
+            guard let conn else { return }
+            switch state {
+            case .failed, .cancelled:
+                conn.stateUpdateHandler = nil
+                self?.connectionBag.remove(key: key)
+            default:
+                break
+            }
+        }
         conn.start(queue: queue)
         receiveCompleteHTTPRequest(conn: conn, buffer: Data())
     }
@@ -228,8 +245,13 @@ final class LANShareService {
                             conn.cancel()
                             return
                         }
-                        let responseData = await self.handleHTTPRequestOffMain(finalData)
-                        conn.send(content: responseData, completion: .contentProcessed { _ in conn.cancel() })
+                        let plan = await self.handleHTTPRequestOffMain(finalData)
+                        switch plan {
+                        case .buffered(let responseData):
+                            conn.send(content: responseData, completion: .contentProcessed { _ in conn.cancel() })
+                        case .fileStream(let header, let fileURL):
+                            Self.streamFileResponse(conn: conn, header: header, fileURL: fileURL)
+                        }
                     }
                     return
                 }
@@ -265,25 +287,35 @@ final class LANShareService {
         return true
     }
 
-    private func handleHTTPRequestOffMain(_ raw: Data) async -> Data {
-        guard let req = LANShareEngine.parseHTTPRequest(raw) else {
-            return LANShareEngine.buildHTTPResponse(status: 400, statusText: "Bad Request", contentType: "text/plain", body: Data("Bad Request".utf8))
+    private enum LANHTTPResponsePlan: Sendable {
+        case buffered(Data)
+        case fileStream(header: Data, fileURL: URL)
+    }
+
+    private func handleHTTPRequestOffMain(_ raw: Data) async -> LANHTTPResponsePlan {
+        let parsedReq: LANHTTPRequest? = await Task.detached(priority: .userInitiated) {
+            LANShareEngine.parseHTTPRequest(raw)
+        }.value
+        guard let req = parsedReq else {
+            return .buffered(LANShareEngine.buildHTTPResponse(status: 400, statusText: "Bad Request", contentType: "text/plain", body: Data("Bad Request".utf8)))
         }
 
         if requirePIN {
             if let lockout = pinLockoutUntil, lockout > Date() {
-                return LANShareEngine.buildHTTPResponse(status: 429, statusText: "Too Many Requests", contentType: "text/plain", body: Data("Too many incorrect PIN attempts. Please wait a minute and try again.".utf8))
+                return .buffered(LANShareEngine.buildHTTPResponse(status: 429, statusText: "Too Many Requests", contentType: "text/plain", body: Data("Too many incorrect PIN attempts. Please wait a minute and try again.".utf8)))
             }
 
             if req.method == "POST" && req.path == "/auth" {
                 guard Self.isSameOriginPostAllowed(req) else {
-                    return LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Forbidden origin".utf8))
+                    return .buffered(LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Forbidden origin".utf8)))
                 }
-                let fields = LANShareEngine.parseFormURLEncoded(req.body)
+                let fields = await Task.detached(priority: .userInitiated) {
+                    LANShareEngine.parseFormURLEncoded(req.body)
+                }.value
                 let submittedPIN = fields["pin"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 if submittedPIN == pinCode {
                     failedPINAttempts = 0
-                    return LANShareEngine.buildHTTPResponse(
+                    return .buffered(LANShareEngine.buildHTTPResponse(
                         status: 303,
                         statusText: "See Other",
                         contentType: "text/plain; charset=utf-8",
@@ -292,7 +324,7 @@ final class LANShareService {
                             ("Set-Cookie", "omnikit_session=\(sessionToken); Path=/; HttpOnly; SameSite=Lax")
                         ],
                         body: Data()
-                    )
+                    ))
                 } else {
                     if !submittedPIN.isEmpty {
                         failedPINAttempts += 1
@@ -302,7 +334,7 @@ final class LANShareService {
                         }
                     }
                     let html = LANShareEngine.renderPINPromptHTML(invalidAttempt: true)
-                    return LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8))
+                    return .buffered(LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8)))
                 }
             }
 
@@ -312,13 +344,13 @@ final class LANShareService {
             }
             if !hasSession {
                 if req.method == "POST" {
-                    return LANShareEngine.buildHTTPResponse(status: 401, statusText: "Unauthorized", contentType: "text/plain", body: Data("PIN authentication required".utf8))
+                    return .buffered(LANShareEngine.buildHTTPResponse(status: 401, statusText: "Unauthorized", contentType: "text/plain", body: Data("PIN authentication required".utf8)))
                 }
                 let html = LANShareEngine.renderPINPromptHTML(invalidAttempt: false)
-                return LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8))
+                return .buffered(LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8)))
             }
         } else if req.method == "POST" && req.path == "/auth" {
-            return LANShareEngine.buildHTTPResponse(status: 303, statusText: "See Other", contentType: "text/plain", extraHeaders: [("Location", "/")], body: Data())
+            return .buffered(LANShareEngine.buildHTTPResponse(status: 303, statusText: "See Other", contentType: "text/plain", extraHeaders: [("Location", "/")], body: Data()))
         }
 
         // Portal and download links never carry the PIN; the session cookie
@@ -339,41 +371,49 @@ final class LANShareService {
                 allowUpload: uploadAllowed,
                 pinQuery: pinParam
             )
-            return LANShareEngine.buildHTTPResponse(
+            return .buffered(LANShareEngine.buildHTTPResponse(
                 status: 200, statusText: "OK", contentType: "text/html; charset=utf-8",
                 body: Data(html.utf8)
-            )
+            ))
         }
 
         if req.method == "GET" && req.path.hasPrefix("/download/") {
             let idStr = String(req.path.dropFirst("/download/".count))
             guard let match = filesSnapshot.first(where: { $0.id == idStr }) else {
-                return LANShareEngine.buildHTTPResponse(status: 404, statusText: "Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
+                return .buffered(LANShareEngine.buildHTTPResponse(status: 404, statusText: "Not Found", contentType: "text/plain", body: Data("Not Found".utf8)))
             }
             let fileURL = match.url
-            let fileData = await Task.detached(priority: .userInitiated) {
-                try? Data(contentsOf: fileURL)
+            let encodedName = fileURL.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? fileURL.lastPathComponent
+            let mime = LANShareEngine.mimeType(forFileName: fileURL.lastPathComponent)
+            let streamHeader: Data? = await Task.detached(priority: .userInitiated) {
+                guard let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
+                      let fileSize = (attrs[.size] as? NSNumber)?.int64Value,
+                      let probe = try? FileHandle(forReadingFrom: fileURL) else {
+                    return nil
+                }
+                try? probe.close()
+                return LANShareEngine.buildHTTPResponse(
+                    status: 200,
+                    statusText: "OK",
+                    contentType: mime,
+                    extraHeaders: [("Content-Disposition", "attachment; filename*=UTF-8''\(encodedName)")],
+                    body: Data(),
+                    contentLengthOverride: fileSize
+                )
             }.value
-            guard let fileData else {
-                return LANShareEngine.buildHTTPResponse(status: 500, statusText: "Read Error", contentType: "text/plain", body: Data("Read failed".utf8))
+            guard let streamHeader else {
+                return .buffered(LANShareEngine.buildHTTPResponse(status: 500, statusText: "Read Error", contentType: "text/plain", body: Data("Read failed".utf8)))
             }
             receivedLogs.insert(LANTransferLog(kind: .downloaded, summary: fileURL.lastPathComponent, fileURL: fileURL), at: 0)
-            let encodedName = fileURL.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? fileURL.lastPathComponent
-            return LANShareEngine.buildHTTPResponse(
-                status: 200,
-                statusText: "OK",
-                contentType: LANShareEngine.mimeType(forFileName: fileURL.lastPathComponent),
-                extraHeaders: [("Content-Disposition", "attachment; filename*=UTF-8''\(encodedName)")],
-                body: fileData
-            )
+            return .fileStream(header: streamHeader, fileURL: fileURL)
         }
 
         if req.method == "POST" && req.path == "/upload" {
             guard uploadAllowed else {
-                return LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Upload disabled".utf8))
+                return .buffered(LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Upload disabled".utf8)))
             }
             guard Self.isSameOriginPostAllowed(req) else {
-                return LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Forbidden origin".utf8))
+                return .buffered(LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Forbidden origin".utf8)))
             }
             let ctype = req.headers["content-type"] ?? ""
             let bodyData = req.body
@@ -413,15 +453,15 @@ final class LANShareService {
                 pinQuery: pinParam,
                 flashMessage: flash
             )
-            return LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8))
+            return .buffered(LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8)))
         }
 
         if req.method == "POST" && req.path == "/text" {
             guard uploadAllowed else {
-                return LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Upload disabled".utf8))
+                return .buffered(LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Upload disabled".utf8)))
             }
             guard Self.isSameOriginPostAllowed(req) else {
-                return LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Forbidden origin".utf8))
+                return .buffered(LANShareEngine.buildHTTPResponse(status: 403, statusText: "Forbidden", contentType: "text/plain", body: Data("Forbidden origin".utf8)))
             }
             let fields = LANShareEngine.parseFormURLEncoded(req.body)
             let receivedText = fields["text"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -442,10 +482,48 @@ final class LANShareService {
                 pinQuery: pinParam,
                 flashMessage: receivedText.isEmpty ? nil : OmniL10n.loc("文本已复制到 Mac 剪贴板")
             )
-            return LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8))
+            return .buffered(LANShareEngine.buildHTTPResponse(status: 200, statusText: "OK", contentType: "text/html; charset=utf-8", body: Data(html.utf8)))
         }
 
-        return LANShareEngine.buildHTTPResponse(status: 404, statusText: "Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
+        return .buffered(LANShareEngine.buildHTTPResponse(status: 404, statusText: "Not Found", contentType: "text/plain", body: Data("Not Found".utf8)))
+    }
+
+    private nonisolated static func streamFileResponse(conn: NWConnection, header: Data, fileURL: URL) {
+        let streamQueue = DispatchQueue(label: "com.omnikit.lan.stream", qos: .userInitiated)
+        let chunkSize = 256 * 1024
+        conn.send(content: header, completion: .contentProcessed { headerErr in
+            guard headerErr == nil else {
+                conn.cancel()
+                return
+            }
+            streamQueue.async {
+                guard let handle = try? FileHandle(forReadingFrom: fileURL) else {
+                    conn.cancel()
+                    return
+                }
+                func sendNextChunk() {
+                    let chunk = (try? handle.read(upToCount: chunkSize)) ?? Data()
+                    guard !chunk.isEmpty else {
+                        try? handle.close()
+                        conn.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
+                            conn.cancel()
+                        })
+                        return
+                    }
+                    conn.send(content: chunk, completion: .contentProcessed { err in
+                        if err != nil {
+                            try? handle.close()
+                            conn.cancel()
+                            return
+                        }
+                        streamQueue.async {
+                            sendNextChunk()
+                        }
+                    })
+                }
+                sendNextChunk()
+            }
+        })
     }
 
     private nonisolated static func fileEntrySummaries(_ files: [(id: String, url: URL)]) -> [(id: String, name: String, sizeLabel: String)] {
@@ -469,5 +547,33 @@ final class LANShareService {
             counter += 1
         }
         return candidate
+    }
+}
+
+private final class LANConnectionBag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var connections: [ObjectIdentifier: NWConnection] = [:]
+
+    func add(_ conn: NWConnection, key: ObjectIdentifier) {
+        lock.lock()
+        connections[key] = conn
+        lock.unlock()
+    }
+
+    func remove(key: ObjectIdentifier) {
+        lock.lock()
+        connections.removeValue(forKey: key)
+        lock.unlock()
+    }
+
+    func cancelAll() {
+        lock.lock()
+        let all = Array(connections.values)
+        connections.removeAll()
+        lock.unlock()
+        for c in all {
+            c.stateUpdateHandler = nil
+            c.cancel()
+        }
     }
 }

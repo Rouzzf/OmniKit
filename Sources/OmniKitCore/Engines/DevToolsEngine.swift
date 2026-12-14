@@ -204,12 +204,14 @@ public enum DevToolsEngine {
         private var isAtEnd: Bool { index >= scalars.endIndex }
         private var current: UnicodeScalar? { isAtEnd ? nil : scalars[index] }
 
+        private static let maxDepth = 512
+
         mutating func parseDocument() throws -> ExactJSONValue {
             skipWhitespace()
             guard !isAtEnd else {
                 throw ToolError.invalidJSON(OmniL10n.loc("输入为空"))
             }
-            let value = try parseValue()
+            let value = try parseValue(depth: 0)
             skipWhitespace()
             if !isAtEnd {
                 throw ToolError.invalidJSON(OmniL10n.locf("末尾存在多余字符 '%@'", "\(scalars[index])"))
@@ -217,14 +219,17 @@ public enum DevToolsEngine {
             return value
         }
 
-        private mutating func parseValue() throws -> ExactJSONValue {
+        private mutating func parseValue(depth: Int) throws -> ExactJSONValue {
+            guard depth <= Self.maxDepth else {
+                throw ToolError.invalidJSON(OmniL10n.loc("JSON 嵌套层级过深"))
+            }
             skipWhitespace()
             guard let ch = current else {
                 throw ToolError.invalidJSON(OmniL10n.loc("意外结束"))
             }
             switch ch {
-            case "{": return try parseObject()
-            case "[": return try parseArray()
+            case "{": return try parseObject(depth: depth + 1)
+            case "[": return try parseArray(depth: depth + 1)
             case "\"": return .string(try parseString())
             case "t":
                 try expectLiteral("true")
@@ -242,7 +247,7 @@ public enum DevToolsEngine {
             }
         }
 
-        private mutating func parseObject() throws -> ExactJSONValue {
+        private mutating func parseObject(depth: Int) throws -> ExactJSONValue {
             advance() // '{'
             skipWhitespace()
             var pairs: [(String, ExactJSONValue)] = []
@@ -261,7 +266,7 @@ public enum DevToolsEngine {
                     throw ToolError.invalidJSON(OmniL10n.loc("对象键后缺少冒号 ':'"))
                 }
                 advance()
-                let val = try parseValue()
+                let val = try parseValue(depth: depth)
                 pairs.append((key, val))
                 skipWhitespace()
                 if current == "," {
@@ -276,7 +281,7 @@ public enum DevToolsEngine {
             }
         }
 
-        private mutating func parseArray() throws -> ExactJSONValue {
+        private mutating func parseArray(depth: Int) throws -> ExactJSONValue {
             advance() // '['
             skipWhitespace()
             var items: [ExactJSONValue] = []
@@ -285,7 +290,7 @@ public enum DevToolsEngine {
                 return .array(items)
             }
             while true {
-                let item = try parseValue()
+                let item = try parseValue(depth: depth)
                 items.append(item)
                 skipWhitespace()
                 if current == "," {

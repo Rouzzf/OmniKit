@@ -35,7 +35,7 @@ public enum ScriptCommandEngine {
     public static func parseScriptMetadata(content: String, fileURL: URL) -> CustomScriptCommand {
         let fileName = fileURL.lastPathComponent
         var title = fileURL.deletingPathExtension().lastPathComponent
-        var subtitle = "本地自定义脚本 (\(fileName))"
+        var subtitle = OmniL10n.locf("本地自定义脚本 (%@)", fileName)
         var keywords: [String] = [fileName, title]
 
         let lines = content.components(separatedBy: .newlines).prefix(20)
@@ -98,26 +98,23 @@ public enum ScriptCommandEngine {
         return commands
     }
 
-    public static func runScript(_ script: CustomScriptCommand) -> (exitCode: Int32, output: String) {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: script.interpreter)
-        proc.arguments = [script.filePath]
+    public static func runScript(_ script: CustomScriptCommand, timeoutSeconds: TimeInterval = 15.0) -> (exitCode: Int32, output: String) {
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:\(env["PATH"] ?? "")"
-        proc.environment = env
-
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = pipe
-        do {
-            try proc.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            proc.waitUntilExit()
-            let out = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return (proc.terminationStatus, out)
-        } catch {
-            return (-1, error.localizedDescription)
+        let res = SafeProcessRunner.run(
+            executable: script.interpreter,
+            arguments: [script.filePath],
+            environment: env,
+            timeoutSeconds: timeoutSeconds,
+            maxOutputBytes: 4 * 1024 * 1024
+        )
+        if res.timedOut {
+            return (-1, OmniL10n.loc("脚本执行超时"))
         }
+        let stdout = res.stdoutString.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stderr = res.stderrString.trimmingCharacters(in: .whitespacesAndNewlines)
+        let combined = [stdout, stderr].filter { !$0.isEmpty }.joined(separator: "\n")
+        return (res.exitCode, combined)
     }
 
     private static func seedDefaultScripts(in directory: URL) {

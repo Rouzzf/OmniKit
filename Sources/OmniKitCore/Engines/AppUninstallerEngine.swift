@@ -460,17 +460,11 @@ public enum AppUninstallerEngine {
         for url in urls where url.pathExtension.lowercased() == "plist" {
             let path = url.path
             guard path.contains("/LaunchAgents/") else { continue }
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-            proc.arguments = ["bootout", "gui/\(uid)", path]
-            proc.standardOutput = FileHandle.nullDevice
-            proc.standardError = FileHandle.nullDevice
-            do {
-                try proc.run()
-                proc.waitUntilExit()
-            } catch {
-                continue
-            }
+            _ = SafeProcessRunner.run(
+                executable: "/bin/launchctl",
+                arguments: ["bootout", "gui/\(uid)", path],
+                timeoutSeconds: 5.0
+            )
         }
     }
 

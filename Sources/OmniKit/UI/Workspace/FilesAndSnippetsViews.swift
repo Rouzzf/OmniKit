@@ -724,6 +724,7 @@ struct SnippetsView: View {
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
                     OmniSearchField(placeholder: OmniL10n.loc("搜索标题、关键词或命令内容…"), text: $query)
+                    OmniBadge(text: OmniL10n.loc("命令面板输入关键词直接触达"), color: .secondary)
                     OmniBadge(text: OmniL10n.locf("%@ 条片段", "\(filtered.count)"), color: .yellow)
                     if appState.isAIReady {
                         OmniActionButton(title: OmniL10n.loc("AI 生成"), systemImage: "sparkles", role: .secondary) {

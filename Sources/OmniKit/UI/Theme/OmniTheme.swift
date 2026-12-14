@@ -259,6 +259,7 @@ enum OmniFont {
 }
 
 struct VisualEffectView: NSViewRepresentable {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var material: NSVisualEffectView.Material
     var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
     var state: NSVisualEffectView.State = .active
@@ -276,7 +277,7 @@ struct VisualEffectView: NSViewRepresentable {
     private func applyConfiguration(to view: NSVisualEffectView) {
         view.material = material
         view.blendingMode = blendingMode
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+        if reduceTransparency || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
             view.state = .inactive
             view.wantsLayer = true
             view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor

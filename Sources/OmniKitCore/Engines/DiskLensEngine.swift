@@ -120,7 +120,7 @@ public enum DiskLensEngine {
         guard let en = fm.enumerator(
             at: dir,
             includingPropertiesForKeys: keys,
-            options: [.skipsPackageDescendants],
+            options: [],
             errorHandler: { _, _ in true }
         ) else {
             return (0, 0)

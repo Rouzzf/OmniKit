@@ -235,7 +235,13 @@ public enum ScreenRecorderEngine {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         for (idx, frame) in frames.enumerated() {
             while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing else {
+                    throw ScreenRecorderError.writerFailed(writer.error?.localizedDescription ?? OmniL10n.loc("编码写入失败"))
+                }
                 try await Task.sleep(for: .milliseconds(5))
+            }
+            guard writer.status == .writing else {
+                throw ScreenRecorderError.writerFailed(writer.error?.localizedDescription ?? OmniL10n.loc("编码写入失败"))
             }
             var pixelBuffer: CVPixelBuffer?
             let status = CVPixelBufferCreate(
@@ -266,7 +272,9 @@ public enum ScreenRecorderEngine {
             CVPixelBufferUnlockBaseAddress(pb, [])
 
             let pts = CMTime(value: CMTimeValue(idx), timescale: safeFPS)
-            adaptor.append(pb, withPresentationTime: pts)
+            if !adaptor.append(pb, withPresentationTime: pts) {
+                throw ScreenRecorderError.writerFailed(writer.error?.localizedDescription ?? OmniL10n.loc("编码写入失败"))
+            }
         }
 
         input.markAsFinished()

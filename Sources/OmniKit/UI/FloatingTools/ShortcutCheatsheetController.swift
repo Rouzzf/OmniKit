@@ -22,17 +22,23 @@ final class ShortcutCheatsheetController: NSObject {
         }
     }
 
+    private var fetchGeneration: Int = 0
+
     func show() {
-        let targetApp = appState.windowManager.lastExternalApplication
-            ?? NSWorkspace.shared.frontmostApplication
+        let lastExternal = appState.windowManager.lastExternalApplication
+        let resolvedLast = (lastExternal?.isTerminated == false) ? lastExternal : nil
+        let targetApp = resolvedLast ?? NSWorkspace.shared.frontmostApplication
         let pid = targetApp?.processIdentifier ?? ProcessInfo.processInfo.processIdentifier
         let appName = targetApp?.localizedName ?? OmniL10n.loc("当前应用")
+
+        fetchGeneration &+= 1
+        let gen = fetchGeneration
 
         model.appName = appName
         model.appIcon = targetApp?.icon
         model.query = ""
         model.hasAccessibility = AXIsProcessTrusted()
-        model.groups = model.hasAccessibility ? ShortcutCheatsheetEngine.extractMenuShortcuts(for: pid) : []
+        model.groups = []
 
         if panel == nil {
             let view = ShortcutCheatsheetHUDView(model: model, appState: appState) { [weak self] in
@@ -64,6 +70,16 @@ final class ShortcutCheatsheetController: NSObject {
         panel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         installKeyMonitor()
+
+        if model.hasAccessibility {
+            Task { @MainActor [weak self] in
+                let groups = await Task.detached(priority: .userInitiated) {
+                    ShortcutCheatsheetEngine.extractMenuShortcuts(for: pid)
+                }.value
+                guard let self, self.fetchGeneration == gen else { return }
+                self.model.groups = groups
+            }
+        }
     }
 
     func dismiss() {

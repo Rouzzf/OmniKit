@@ -10,6 +10,7 @@ struct MenuBarPopoverView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Namespace private var drawerTabNS
+    @Namespace private var drawerTabScrollNS
     let appState: AppState
     @State private var drawerTab = 0 // 0: CPU, 1: 内存, 2: 流量, 3: 端口, 4: 剪贴板
 
@@ -42,9 +43,9 @@ struct MenuBarPopoverView: View {
             spotlightTriggerBar
 
             ViewThatFits(in: .vertical) {
-                middlePopoverContent
+                middlePopoverContent(pillNS: drawerTabNS)
                 ScrollView(.vertical, showsIndicators: false) {
-                    middlePopoverContent
+                    middlePopoverContent(pillNS: drawerTabScrollNS)
                 }
                 .frame(maxHeight: 500)
             }
@@ -74,7 +75,7 @@ struct MenuBarPopoverView: View {
     }
 
     @ViewBuilder
-    private var middlePopoverContent: some View {
+    private func middlePopoverContent(pillNS: Namespace.ID) -> some View {
         VStack(spacing: 9) {
             if appState.isEnabled(.trafficMonitor) || appState.isEnabled(.systemMonitor) {
                 networkIdentityCard
@@ -87,7 +88,7 @@ struct MenuBarPopoverView: View {
             quickActionsGrid
 
             if !availableDrawerTabs.isEmpty {
-                bottomDrawerCard
+                bottomDrawerCard(pillNS: pillNS)
             }
         }
     }
@@ -294,24 +295,7 @@ struct MenuBarPopoverView: View {
     }
 
     private func confirmQuitIfNeeded() {
-        let hasLiveTask = appState.screenRecorderService.isRecording
-            || appState.packetCaptureService.isRunning
-            || appState.tunnelService.activeTunnelCount > 0
-            || appState.lanShareService.isRunning
-            || appState.regionWatchTranslateService.isActive
-        guard hasLiveTask else {
-            NSApp.terminate(nil)
-            return
-        }
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = OmniL10n.loc("当前有进行中的录屏、抓包、穿透或快传任务，确定退出 OmniKit？")
-        alert.addButton(withTitle: OmniL10n.loc("退出"))
-        alert.addButton(withTitle: OmniL10n.loc("取消"))
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            NSApp.terminate(nil)
-        }
+        appState.confirmAndQuit()
     }
 
     private var spotlightTriggerBar: some View {
@@ -667,22 +651,22 @@ struct MenuBarPopoverView: View {
         }
     }
 
-    private var bottomDrawerCard: some View {
+    private func bottomDrawerCard(pillNS: Namespace.ID) -> some View {
         PopoverSectionCard(padding: 10) {
             VStack(spacing: 8) {
                 HStack(spacing: 3) {
                     if appState.isEnabled(.systemMonitor) {
-                        drawerTabPill("CPU", index: 0)
-                        drawerTabPill(appState.t("内存", "RAM"), index: 1)
+                        drawerTabPill("CPU", index: 0, pillNS: pillNS)
+                        drawerTabPill(appState.t("内存", "RAM"), index: 1, pillNS: pillNS)
                     }
                     if appState.isEnabled(.trafficMonitor) {
-                        drawerTabPill(appState.t("流量", "Traffic"), index: 2)
+                        drawerTabPill(appState.t("流量", "Traffic"), index: 2, pillNS: pillNS)
                     }
                     if appState.isEnabled(.portManager) {
-                        drawerTabPill(appState.t("端口", "Ports"), index: 3)
+                        drawerTabPill(appState.t("端口", "Ports"), index: 3, pillNS: pillNS)
                     }
                     if appState.isEnabled(.clipboard) {
-                        drawerTabPill(appState.t("剪贴板", "Clips"), index: 4)
+                        drawerTabPill(appState.t("剪贴板", "Clips"), index: 4, pillNS: pillNS)
                     }
                     Spacer()
                     Button {
@@ -726,7 +710,7 @@ struct MenuBarPopoverView: View {
         }
     }
 
-    private func drawerTabPill(_ title: String, index: Int) -> some View {
+    private func drawerTabPill(_ title: String, index: Int, pillNS: Namespace.ID) -> some View {
         let selected = drawerTab == index
         return Button {
             withAnimation(OmniMotion.animation(OmniMotion.snappy, reducedMotion: reduceMotion)) {
@@ -747,7 +731,7 @@ struct MenuBarPopoverView: View {
                     if selected {
                         Capsule()
                             .fill(Color.accentColor)
-                            .matchedGeometryEffect(id: "popoverDrawerPill", in: drawerTabNS)
+                            .matchedGeometryEffect(id: "popoverDrawerPill", in: pillNS)
                     }
                 }
                 .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.74))

@@ -11,6 +11,52 @@ final class WorkflowPipelineRunner {
     private(set) var isRunning: Bool = false
     private(set) var currentPipelineName: String?
     private(set) var currentStepTitle: String?
+    private(set) var currentStepIndex: Int = 0
+    private(set) var totalSteps: Int = 0
+    @ObservationIgnored private var runTask: Task<Void, Never>?
+    @ObservationIgnored private var runGeneration: UInt64 = 0
+    @ObservationIgnored private var progressPanel: NSPanel?
+
+    func cancel() {
+        runGeneration &+= 1
+        runTask?.cancel()
+        runTask = nil
+        dismissProgressPill()
+        isRunning = false
+        currentPipelineName = nil
+        currentStepTitle = nil
+        currentStepIndex = 0
+        totalSteps = 0
+        ToastHUDController.shared.show(message: OmniL10n.loc("已取消动作串联"), symbol: "xmark.circle", accent: .secondary)
+    }
+
+    private func showProgressPill() {
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+        let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let w: CGFloat = 310
+        let h: CGFloat = 52
+        let frame = NSRect(x: vf.midX - w / 2, y: vf.minY + 34, width: w, height: h)
+        let p = progressPanel ?? NSPanel(
+            contentRect: frame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.level = .statusBar
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle]
+        p.setFrame(frame, display: true)
+        p.contentViewController = NSHostingController(rootView: WorkflowProgressPillView(runner: self))
+        progressPanel = p
+        p.orderFrontRegardless()
+    }
+
+    private func dismissProgressPill() {
+        progressPanel?.orderOut(nil)
+        progressPanel = nil
+    }
 
     func run(_ pipeline: WorkflowPipeline, appState: AppState) {
         guard !isRunning else {
@@ -34,21 +80,34 @@ final class WorkflowPipelineRunner {
             return
         }
 
+        runGeneration &+= 1
+        let gen = runGeneration
         isRunning = true
         currentPipelineName = pipeline.name
+        totalSteps = pipeline.steps.count
+        currentStepIndex = 0
+        showProgressPill()
 
-        Task { @MainActor [weak self] in
+        runTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
-                self.isRunning = false
-                self.currentPipelineName = nil
-                self.currentStepTitle = nil
+                if self.runGeneration == gen {
+                    self.dismissProgressPill()
+                    self.isRunning = false
+                    self.currentPipelineName = nil
+                    self.currentStepTitle = nil
+                    self.currentStepIndex = 0
+                    self.totalSteps = 0
+                    self.runTask = nil
+                }
             }
 
             var currentImage: CGImage?
             var currentText: String = ""
 
-            for step in pipeline.steps {
+            for (idx, step) in pipeline.steps.enumerated() {
+                if Task.isCancelled { return }
+                self.currentStepIndex = idx + 1
                 self.currentStepTitle = step.title
                 switch step {
                 case .captureScreenshot:
@@ -239,5 +298,42 @@ final class WorkflowPipelineRunner {
             throw NSError(domain: "OmniKit.PipelineAI", code: -1, userInfo: [NSLocalizedDescriptionKey: OmniL10n.loc("AI 返回内容为空")])
         }
         return parsed
+    }
+}
+
+private struct WorkflowProgressPillView: View {
+    let runner: WorkflowPipelineRunner
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(runner.currentPipelineName ?? OmniL10n.loc("工作流"))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+                Text("\(runner.currentStepTitle ?? "") (\(runner.currentStepIndex)/\(max(1, runner.totalSteps)))")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Button {
+                runner.cancel()
+            } label: {
+                Text(OmniL10n.loc("取消"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.red.opacity(0.16)))
+                    .foregroundStyle(.red)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(width: 310, height: 52)
+        .omniGlassSurface(Capsule(style: .continuous), material: .regularMaterial)
     }
 }

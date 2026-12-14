@@ -1,27 +1,29 @@
 import AppKit
 import OmniKitCore
+import SwiftUI
 
-/// Shows a screenshot with its translation rendered in place: every OCR line's box gets a
-/// translated label drawn over the original text, plus an optional side-by-side comparison list.
+/// Shows a screenshot with its translation rendered in place over each OCR line box,
+/// paired with a native SwiftUI glass toolbar and collapsible bilingual side drawer.
 @MainActor
 final class TranslatedImageOverlayController: NSObject, NSWindowDelegate {
-    struct Line {
+    struct Line: Identifiable {
+        let id = UUID()
         let original: String
         let translation: String
         let box: CGRect // Vision-normalized (bottom-left origin)
     }
 
+    var onClosed: (() -> Void)?
     private let image: CGImage
     private let lines: [Line]
     private var window: NSWindow?
-    private var imageContainer: NSView?
-    private var chipViews: [NSView] = []
-    private var sideTextView: NSTextView?
-    private var compareButton: NSButton?
-    private var toggleOriginalButton: NSButton?
-    private var showingCompare = false
-    private var showingChips = true
     private var escMonitor: Any?
+
+    deinit {
+        if let escMonitor {
+            NSEvent.removeMonitor(escMonitor)
+        }
+    }
 
     init(image: CGImage, lines: [(original: String, translation: String, box: CGRect)]) {
         self.image = image
@@ -33,110 +35,37 @@ final class TranslatedImageOverlayController: NSObject, NSWindowDelegate {
         let backingScale = NSScreen.main?.backingScaleFactor ?? 2.0
         let ptW = max(1, CGFloat(image.width) / backingScale)
         let ptH = max(1, CGFloat(image.height) / backingScale)
-        let fitScale = min(2.0, min(960 / ptW, 660 / ptH))
-        let displayW = max(120, (ptW * fitScale).rounded())
-        let displayH = max(60, (ptH * fitScale).rounded())
-        let areaH = max(160, displayH)
-        let windowW = max(560, displayW)
-        let barH: CGFloat = 40
-        let contentSize = NSSize(width: windowW, height: areaH + barH)
+        let fitScale = min(1.8, min(880 / ptW, 620 / ptH))
+        let initW = max(600, min(980, (ptW * fitScale).rounded() + 48))
+        let initH = max(360, min(720, (ptH * fitScale).rounded() + 92))
 
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: contentSize),
-            styleMask: [.titled, .closable, .miniaturizable],
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: initW, height: initH),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
-        window.title = OmniL10n.loc("截图翻译 · 原位对照")
-        window.level = .floating
-        window.delegate = self
-        window.isReleasedWhenClosed = false
+        win.title = OmniL10n.loc("截图翻译 · 原位对照")
+        win.level = .floating
+        win.minSize = NSSize(width: 560, height: 320)
+        win.appearance = NSApp.appearance
+        win.delegate = self
+        win.isReleasedWhenClosed = false
 
-        let root = NSView(frame: NSRect(origin: .zero, size: contentSize))
-        root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-
-        let containerX = floor((windowW - displayW) / 2)
-        let containerY = barH + floor((areaH - displayH) / 2)
-        let container = NSView(frame: NSRect(x: containerX, y: containerY, width: displayW, height: displayH))
-        container.wantsLayer = true
-        container.layer?.backgroundColor = NSColor.black.cgColor
-        let imageView = NSImageView(frame: container.bounds)
-        imageView.image = NSImage(cgImage: image, size: NSSize(width: displayW, height: displayH))
-        imageView.imageScaling = .scaleProportionallyUpOrDown
-        container.addSubview(imageView)
-
-        chipViews.removeAll()
-        for line in lines {
-            let boxW = max(24, line.box.width * displayW)
-            let boxH = max(12, line.box.height * displayH)
-            let x = max(2, min(displayW - 26, line.box.minX * displayW))
-            let y = line.box.minY * displayH
-            let font = NSFont.systemFont(ofSize: min(26, max(9, boxH * 0.68)), weight: .medium)
-            let maxAvailW = max(24, displayW - x - 2)
-            let width = min(maxAvailW, max(min(boxW, maxAvailW), min(460, CGFloat(line.translation.count) * boxH * 0.62 + 24)))
-            let innerW = max(12, width - 12)
-            let label = NSTextField(labelWithString: line.translation)
-            label.font = font
-            label.textColor = .white
-            label.isBezeled = false
-            label.drawsBackground = false
-            label.lineBreakMode = .byWordWrapping
-            label.maximumNumberOfLines = 2
-            label.toolTip = line.original
-            label.preferredMaxLayoutWidth = innerW
-            let textH = ceil(label.sizeThatFits(NSSize(width: innerW, height: .greatestFiniteMagnitude)).height)
-            let chipH = min(displayH - 4, min(boxH * 2.3, max(boxH + 4, textH + 6)))
-            let chipY = max(2, min(displayH - chipH - 2, y - 1))
-            let chip = NSView(frame: NSRect(x: x, y: chipY, width: width, height: chipH))
-            chip.wantsLayer = true
-            chip.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.74).cgColor
-            chip.layer?.cornerRadius = 6
-            label.frame = NSRect(x: 6, y: max(0, (chipH - textH) / 2), width: innerW, height: textH)
-            chip.addSubview(label)
-            container.addSubview(chip)
-            chipViews.append(chip)
-        }
-        root.addSubview(container)
-        imageContainer = container
-
-        let copyTranslation = NSButton(title: OmniL10n.loc("复制译文"), target: self, action: #selector(copyTranslationTapped))
-        copyTranslation.bezelStyle = .rounded
-        copyTranslation.controlSize = .small
-        copyTranslation.frame = NSRect(x: 10, y: 7, width: 84, height: 26)
-        root.addSubview(copyTranslation)
-
-        let copyPairs = NSButton(title: OmniL10n.loc("复制对照"), target: self, action: #selector(copyPairsTapped))
-        copyPairs.bezelStyle = .rounded
-        copyPairs.controlSize = .small
-        copyPairs.frame = NSRect(x: 100, y: 7, width: 84, height: 26)
-        root.addSubview(copyPairs)
-
-        let compare = NSButton(title: OmniL10n.loc("对照列表"), target: self, action: #selector(toggleCompareTapped))
-        compare.bezelStyle = .rounded
-        compare.controlSize = .small
-        compare.frame = NSRect(x: 190, y: 7, width: 84, height: 26)
-        root.addSubview(compare)
-        compareButton = compare
-
-        let toggleOrig = NSButton(title: OmniL10n.loc("隐藏译文"), target: self, action: #selector(toggleOriginalTapped))
-        toggleOrig.bezelStyle = .rounded
-        toggleOrig.controlSize = .small
-        toggleOrig.frame = NSRect(x: 280, y: 7, width: 84, height: 26)
-        root.addSubview(toggleOrig)
-        toggleOriginalButton = toggleOrig
-
-        let hint = NSTextField(labelWithString: OmniL10n.loc("悬停译文可查看原文"))
-        hint.font = .systemFont(ofSize: 11)
-        hint.textColor = .secondaryLabelColor
-        hint.frame = NSRect(x: 372, y: 12, width: 176, height: 16)
-        root.addSubview(hint)
-
-        window.contentView = root
-        window.center()
-        self.window = window
-        window.makeKeyAndOrderFront(nil)
+        let view = TranslatedImageOverlayView(
+            image: image,
+            lines: lines,
+            onCopyTranslation: { [weak self] in self?.copyTranslationTapped() },
+            onCopyPairs: { [weak self] in self?.copyPairsTapped() },
+            onClose: { [weak self] in self?.close() }
+        )
+        win.contentViewController = NSHostingController(rootView: view)
+        win.center()
+        self.window = win
+        win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+
+        if let escMonitor { NSEvent.removeMonitor(escMonitor) }
         escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let win = self.window, event.window === win, event.keyCode == 53 else {
                 return event
@@ -151,8 +80,13 @@ final class TranslatedImageOverlayController: NSObject, NSWindowDelegate {
             NSEvent.removeMonitor(escMonitor)
             self.escMonitor = nil
         }
+        window?.delegate = nil
+        window?.orderOut(nil)
         window?.close()
         window = nil
+        let cb = onClosed
+        onClosed = nil
+        cb?()
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -161,65 +95,165 @@ final class TranslatedImageOverlayController: NSObject, NSWindowDelegate {
             self.escMonitor = nil
         }
         window = nil
+        let cb = onClosed
+        onClosed = nil
+        cb?()
     }
 
-    @objc private func copyTranslationTapped() {
+    private func copyTranslationTapped() {
         let text = lines.map(\.translation).joined(separator: "\n")
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         ToastHUDController.shared.show(message: OmniL10n.loc("译文已复制"), symbol: "doc.on.clipboard.fill", accent: .green)
     }
 
-    @objc private func copyPairsTapped() {
+    private func copyPairsTapped() {
         let text = lines.map { "\($0.original)\n\($0.translation)" }.joined(separator: "\n\n")
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         ToastHUDController.shared.show(message: OmniL10n.loc("对照文本已复制"), symbol: "doc.on.clipboard.fill", accent: .green)
     }
+}
 
-    @objc private func toggleOriginalTapped() {
-        showingChips.toggle()
-        for chip in chipViews {
-            chip.isHidden = !showingChips
-        }
-        toggleOriginalButton?.title = showingChips ? OmniL10n.loc("隐藏译文") : OmniL10n.loc("显示译文")
+private struct TranslatedImageOverlayView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let image: CGImage
+    let lines: [TranslatedImageOverlayController.Line]
+    let onCopyTranslation: () -> Void
+    let onCopyPairs: () -> Void
+    let onClose: () -> Void
+
+    @State private var showChips = true
+    @State private var showCompareList = false
+
+    private var nsImage: NSImage {
+        NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 
-    @objc private func toggleCompareTapped() {
-        guard let window, let container = imageContainer else { return }
-        showingCompare.toggle()
-        var frame = window.frame
-        let sideWidth: CGFloat = 340
-        let screenVisible = (window.screen ?? NSScreen.main)?.visibleFrame
-            ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                GeometryReader { geo in
+                    let imgAspect = CGFloat(max(1, image.width)) / CGFloat(max(1, image.height))
+                    let availW = max(120, geo.size.width - 24)
+                    let availH = max(80, geo.size.height - 24)
+                    let fitW: CGFloat = (availW / availH > imgAspect) ? availH * imgAspect : availW
+                    let fitH: CGFloat = fitW / imgAspect
 
-        if showingCompare {
-            let contentW = window.contentView?.bounds.width ?? frame.width
-            let contentH = (window.contentView?.bounds.height ?? 200) - 40
-            let scroll = NSScrollView(frame: NSRect(x: contentW, y: 40, width: sideWidth, height: max(120, max(container.frame.height, contentH))))
-            scroll.hasVerticalScroller = true
-            scroll.borderType = .noBorder
-            let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: sideWidth, height: scroll.frame.height))
-            textView.isEditable = false
-            textView.font = .systemFont(ofSize: 12)
-            textView.textContainerInset = NSSize(width: 10, height: 10)
-            textView.string = lines.map { "\($0.original)\n→ \($0.translation)" }.joined(separator: "\n\n")
-            textView.textContainer?.widthTracksTextView = true
-            textView.isVerticallyResizable = true
-            textView.autoresizingMask = [.width]
-            scroll.documentView = textView
-            window.contentView?.addSubview(scroll)
-            sideTextView = textView
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.black.opacity(colorScheme == .dark ? 0.35 : 0.08))
 
-            frame.size.width = min(screenVisible.width - 24, frame.size.width + sideWidth)
-            frame.origin.x = max(screenVisible.minX + 12, min(frame.origin.x, screenVisible.maxX - frame.size.width - 12))
-            window.setFrame(frame, display: true, animate: true)
-        } else {
-            sideTextView?.enclosingScrollView?.removeFromSuperview()
-            sideTextView = nil
-            frame.size.width = max(560, frame.size.width - sideWidth)
-            frame.origin.x = max(screenVisible.minX + 12, min(frame.origin.x, screenVisible.maxX - frame.size.width - 12))
-            window.setFrame(frame, display: true, animate: true)
+                        ZStack(alignment: .topLeading) {
+                            Image(nsImage: nsImage)
+                                .resizable()
+                                .interpolation(.high)
+                                .frame(width: fitW, height: fitH)
+
+                            if showChips {
+                                ForEach(lines) { line in
+                                    let boxW = max(24, line.box.width * fitW)
+                                    let boxH = max(14, line.box.height * fitH)
+                                    let chipX = max(2, min(fitW - 28, line.box.minX * fitW))
+                                    let chipY = max(2, min(fitH - boxH - 2, (1.0 - line.box.maxY) * fitH))
+                                    let maxAvailW = max(28, fitW - chipX - 2)
+                                    let chipW = min(maxAvailW, max(boxW, min(420, CGFloat(line.translation.count) * boxH * 0.62 + 22)))
+                                    let fontSize = min(22, max(9.5, boxH * 0.65))
+
+                                    Text(line.translation)
+                                        .font(.system(size: fontSize, weight: .medium))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .frame(minWidth: min(boxW, chipW), maxWidth: chipW, alignment: .leading)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(Color.black.opacity(0.76))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                                        )
+                                        .help(line.original)
+                                        .offset(x: chipX, y: chipY)
+                                }
+                            }
+                        }
+                        .frame(width: fitW, height: fitH)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if showCompareList {
+                    Divider().opacity(0.5)
+
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(lines) { line in
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(line.original)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.secondary)
+                                        .textSelection(.enabled)
+                                    Text(line.translation)
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundStyle(.primary)
+                                        .textSelection(.enabled)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(Color.primary.opacity(0.05))
+                                )
+                            }
+                        }
+                        .padding(12)
+                    }
+                    .frame(width: 310)
+                    .background(OmniPalette.subtleSurface(colorScheme))
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+
+            Divider().opacity(0.5)
+
+            HStack(spacing: 8) {
+                OmniActionButton(title: OmniL10n.loc("复制译文"), systemImage: "doc.on.doc", role: .primary, height: 26, action: onCopyTranslation)
+                OmniActionButton(title: OmniL10n.loc("复制对照"), systemImage: "doc.on.doc.fill", role: .secondary, height: 26, action: onCopyPairs)
+                OmniActionButton(
+                    title: showCompareList ? OmniL10n.loc("收起对照") : OmniL10n.loc("对照列表"),
+                    systemImage: "sidebar.right",
+                    role: .secondary,
+                    height: 26
+                ) {
+                    withAnimation(OmniMotion.animation(OmniMotion.snappy, reducedMotion: reduceMotion)) {
+                        showCompareList.toggle()
+                    }
+                }
+                OmniActionButton(
+                    title: showChips ? OmniL10n.loc("显示原图") : OmniL10n.loc("显示译文"),
+                    systemImage: showChips ? "eye.slash" : "eye",
+                    role: .secondary,
+                    height: 26
+                ) {
+                    withAnimation(OmniMotion.animation(OmniMotion.snappy, reducedMotion: reduceMotion)) {
+                        showChips.toggle()
+                    }
+                }
+                Spacer()
+                Text(OmniL10n.loc("悬停译文可查看原文"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.ultraThinMaterial)
         }
+        .background(OmniPalette.windowBackground(colorScheme))
     }
 }

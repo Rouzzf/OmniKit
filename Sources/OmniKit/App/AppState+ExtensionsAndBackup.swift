@@ -261,16 +261,27 @@ extension AppState {
         let dirPath = syncDirectoryPath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !dirPath.isEmpty else { return false }
         let dirURL = URL(fileURLWithPath: dirPath, isDirectory: true)
-        do {
-            try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
-            let data = try ConfigBackupEngine.encode(buildConfigBackup())
-            try data.write(to: dirURL.appendingPathComponent("omnikit-sync.json"), options: .atomic)
-            ToastHUDController.shared.show(message: OmniL10n.tr("已同步配置到云盘/本地目录", "Saved sync snapshot to folder", lang: appLanguage), symbol: "icloud.and.arrow.up", accent: .green)
-            return true
-        } catch {
-            ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
-            return false
+        let backup = buildConfigBackup()
+        Task { @MainActor [weak self] in
+            let lang = self?.appLanguage ?? .zhHans
+            let result: Result<Void, Error> = await Task.detached(priority: .utility) {
+                do {
+                    try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+                    let data = try ConfigBackupEngine.encode(backup)
+                    try data.write(to: dirURL.appendingPathComponent("omnikit-sync.json"), options: .atomic)
+                    return .success(())
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            switch result {
+            case .success:
+                ToastHUDController.shared.show(message: OmniL10n.tr("已同步配置到云盘/本地目录", "Saved sync snapshot to folder", lang: lang), symbol: "icloud.and.arrow.up", accent: .green)
+            case .failure(let error):
+                ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
+            }
         }
+        return true
     }
 
     @discardableResult
@@ -278,16 +289,19 @@ extension AppState {
         let dirPath = syncDirectoryPath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !dirPath.isEmpty else { return false }
         let fileURL = URL(fileURLWithPath: dirPath, isDirectory: true).appendingPathComponent("omnikit-sync.json")
-        do {
-            let data = try Data(contentsOf: fileURL)
-            let backup = try ConfigBackupEngine.decode(data)
-            applyConfigBackup(backup)
-            ToastHUDController.shared.show(message: OmniL10n.tr("已从同步目录恢复配置", "Restored configuration from sync folder", lang: appLanguage), symbol: "icloud.and.arrow.down", accent: .green)
-            return true
-        } catch {
-            ToastHUDController.shared.show(message: OmniL10n.tr("未找到有效同步文件 omnikit-sync.json", "No valid omnikit-sync.json found", lang: appLanguage), symbol: "exclamationmark.triangle", accent: .orange)
-            return false
+        Task { @MainActor [weak self] in
+            let backup = await Task.detached(priority: .utility) {
+                try? ConfigBackupEngine.decode(Data(contentsOf: fileURL))
+            }.value
+            guard let self else { return }
+            if let backup {
+                self.applyConfigBackup(backup)
+                ToastHUDController.shared.show(message: OmniL10n.tr("已从同步目录恢复配置", "Restored configuration from sync folder", lang: self.appLanguage), symbol: "icloud.and.arrow.down", accent: .green)
+            } else {
+                ToastHUDController.shared.show(message: OmniL10n.tr("未找到有效同步文件 omnikit-sync.json", "No valid omnikit-sync.json found", lang: self.appLanguage), symbol: "exclamationmark.triangle", accent: .orange)
+            }
         }
+        return true
     }
 
     func checkForUpdates() {

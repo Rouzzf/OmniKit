@@ -58,6 +58,8 @@ final class MeetingReminderService {
         reminderPanel = nil
     }
 
+    @ObservationIgnored private var refreshGeneration: Int = 0
+
     func refreshNow() {
         guard !smokeTestMode, isModuleEnabled, !isPausedForSleep else { return }
         guard CalendarMeetingEngine.authorizationStatus() == .authorized else {
@@ -66,35 +68,43 @@ final class MeetingReminderService {
             return
         }
 
+        refreshGeneration &+= 1
+        let gen = refreshGeneration
         let now = Date()
         let cal = Calendar.current
         let startOfDay = cal.startOfDay(for: now)
         let lookaheadEnd = now.addingTimeInterval(12 * 3600)
-        let events = CalendarMeetingEngine.fetchEvents(from: startOfDay, to: lookaheadEnd)
-            .filter { !$0.isAllDay && $0.endDate > now }
 
-        let upcoming = events.first(where: { $0.meetingLink != nil }) ?? events.first
-        nextUpcomingMeeting = upcoming
+        Task { @MainActor [weak self] in
+            let events = await Task.detached(priority: .utility) {
+                CalendarMeetingEngine.fetchEvents(from: startOfDay, to: lookaheadEnd)
+                    .filter { !$0.isAllDay && $0.endDate > now }
+            }.value
+            guard let self, self.refreshGeneration == gen, !self.isPausedForSleep, self.isModuleEnabled else { return }
 
-        if let next = upcoming {
-            let delta = next.startDate.timeIntervalSince(now)
-            if delta <= 0 && next.endDate > now {
-                menuBarShortLabel = OmniL10n.loc("开会中")
-            } else if delta > 0 && delta <= 3600 {
-                let mins = max(1, Int(ceil(delta / 60.0)))
-                menuBarShortLabel = OmniL10n.locf("%@m 会议", "\(mins)")
+            let upcoming = events.first(where: { $0.meetingLink != nil }) ?? events.first
+            self.nextUpcomingMeeting = upcoming
+
+            if let next = upcoming {
+                let delta = next.startDate.timeIntervalSince(now)
+                if delta <= 0 && next.endDate > now {
+                    self.menuBarShortLabel = OmniL10n.loc("开会中")
+                } else if delta > 0 && delta <= 3600 {
+                    let mins = max(1, Int(ceil(delta / 60.0)))
+                    self.menuBarShortLabel = OmniL10n.locf("%@m 会议", "\(mins)")
+                } else {
+                    self.menuBarShortLabel = nil
+                }
+
+                // Trigger 3-minute floating pre-meeting banner if the meeting has a joinable URL
+                if let link = next.meetingLink,
+                   delta >= -30 && delta <= 180,
+                   !self.dismissedIDs.contains(next.id) {
+                    self.showBanner(for: next, link: link, now: now)
+                }
             } else {
-                menuBarShortLabel = nil
+                self.menuBarShortLabel = nil
             }
-
-            // Trigger 3-minute floating pre-meeting banner if the meeting has a joinable URL
-            if let link = next.meetingLink,
-               delta >= -30 && delta <= 180,
-               !dismissedIDs.contains(next.id) {
-                showBanner(for: next, link: link, now: now)
-            }
-        } else {
-            menuBarShortLabel = nil
         }
     }
 

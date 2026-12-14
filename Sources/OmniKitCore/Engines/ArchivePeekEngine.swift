@@ -94,6 +94,14 @@ public enum ArchivePeekEngine {
 
     /// Parses `zipinfo -l -T` (or `unzip -Z -T`) lines.
     public static func parseZipInfoOutput(_ output: String, deduplicate: Bool = true) -> [ArchiveEntry] {
+        (try? parseZipInfoOutputInternal(output, deduplicate: deduplicate, strict: false)) ?? []
+    }
+
+    public static func parseZipInfoOutputStrict(_ output: String, deduplicate: Bool = false) throws -> [ArchiveEntry] {
+        try parseZipInfoOutputInternal(output, deduplicate: deduplicate, strict: true)
+    }
+
+    private static func parseZipInfoOutputInternal(_ output: String, deduplicate: Bool, strict: Bool) throws -> [ArchiveEntry] {
         var entries: [ArchiveEntry] = []
         var seen: Set<String> = []
         for rawLine in output.components(separatedBy: .newlines) {
@@ -108,11 +116,21 @@ public enum ArchivePeekEngine {
             guard cols.count >= 9,
                   let firstPerm = cols[0].first,
                   (firstPerm == "-" || firstPerm == "d" || firstPerm == "l" || firstPerm == "?"),
-                  let sizeBytes = UInt64(cols[3]) else { continue }
+                  let sizeBytes = UInt64(cols[3]) else {
+                if strict {
+                    throw ArchivePeekError.commandFailed(OmniL10n.locf("无法安全解析压缩包条目：%@", stripped))
+                }
+                continue
+            }
             let perms = cols[0]
             let timestamp = cols[7]
             let rawPath = cols[8]
-            guard !rawPath.isEmpty else { continue }
+            guard !rawPath.isEmpty else {
+                if strict {
+                    throw ArchivePeekError.commandFailed(OmniL10n.loc("归档条目路径为空"))
+                }
+                continue
+            }
             if deduplicate {
                 guard seen.insert(rawPath).inserted else { continue }
             }
@@ -173,18 +191,19 @@ public enum ArchivePeekEngine {
     }
 
     public static func listEntries(archiveURL: URL) -> Result<[ArchiveEntry], Error> {
-        listEntriesInternal(archiveURL: archiveURL, deduplicate: true, sortEntries: true)
+        listEntriesInternal(archiveURL: archiveURL, deduplicate: true, sortEntries: true, strict: false)
     }
 
     /// Strict non-deduplicated archive listing used for security validation prior to extraction.
     public static func listEntriesStrict(archiveURL: URL) -> Result<[ArchiveEntry], Error> {
-        listEntriesInternal(archiveURL: archiveURL, deduplicate: false, sortEntries: false)
+        listEntriesInternal(archiveURL: archiveURL, deduplicate: false, sortEntries: false, strict: true)
     }
 
     private static func listEntriesInternal(
         archiveURL: URL,
         deduplicate: Bool,
-        sortEntries: Bool
+        sortEntries: Bool,
+        strict: Bool
     ) -> Result<[ArchiveEntry], Error> {
         guard let format = ArchiveFormat.detectFormat(for: archiveURL) else {
             return .failure(ArchivePeekError.unsupportedFormat(archiveURL.lastPathComponent))
@@ -210,9 +229,20 @@ public enum ArchivePeekEngine {
             let msg = res.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             return .failure(ArchivePeekError.commandFailed(msg.isEmpty ? OmniL10n.loc("无法读取压缩包内容") : msg))
         }
-        let entries = (format == .zip)
-            ? parseZipInfoOutput(stdout, deduplicate: deduplicate)
-            : parseTarVerboseOutput(stdout, deduplicate: deduplicate)
+        let entries: [ArchiveEntry]
+        if format == .zip {
+            if strict {
+                do {
+                    entries = try parseZipInfoOutputStrict(stdout, deduplicate: deduplicate)
+                } catch {
+                    return .failure(error)
+                }
+            } else {
+                entries = parseZipInfoOutput(stdout, deduplicate: deduplicate)
+            }
+        } else {
+            entries = parseTarVerboseOutput(stdout, deduplicate: deduplicate)
+        }
         if !sortEntries {
             return .success(entries)
         }
@@ -235,15 +265,16 @@ public enum ArchivePeekEngine {
         }
 
         let res: (exitCode: Int32, stdoutData: Data, stderr: String, truncated: Bool)
+        let cappedBytes = maxBytes < Int.max ? maxBytes + 1 : Int.max
         switch format {
         case .zip:
             // Escape glob characters for Info-ZIP archive path & member pattern literal matching
             let safeArchivePath = infoZipArchiveArgument(for: archiveURL)
             let escapedMember = escapeZipPattern(entryPath)
-            res = runCommand(executable: "/usr/bin/unzip", arguments: ["-P", "", "-p", safeArchivePath, escapedMember], maxOutputBytes: maxBytes + 1)
+            res = runCommand(executable: "/usr/bin/unzip", arguments: ["-P", "", "-p", safeArchivePath, escapedMember], maxOutputBytes: cappedBytes)
         case .tar:
             let escapedMember = escapeTarMemberGlob(entryPath)
-            res = runCommand(executable: "/usr/bin/tar", arguments: ["-xOf", archiveURL.path, "--", escapedMember], maxOutputBytes: maxBytes + 1)
+            res = runCommand(executable: "/usr/bin/tar", arguments: ["-xOf", archiveURL.path, "--", escapedMember], maxOutputBytes: cappedBytes)
         }
         if res.truncated || res.stdoutData.count > maxBytes {
             return .failure(ArchivePeekError.entryTooLarge(UInt64(max(res.stdoutData.count, maxBytes))))
@@ -274,15 +305,13 @@ public enum ArchivePeekEngine {
         }
     }
 
-    private static func infoZipArchiveArgument(for url: URL) -> String {
-        let dir = url.deletingLastPathComponent().path
-        let escapedFile = escapeInfoZipGlob(url.lastPathComponent)
-        return (dir as NSString).appendingPathComponent(escapedFile)
+    public static func infoZipArchiveArgument(for url: URL) -> String {
+        escapeInfoZipGlob(url.path)
     }
 
-    private static func escapeInfoZipGlob(_ fileName: String) -> String {
+    private static func escapeInfoZipGlob(_ path: String) -> String {
         var out = ""
-        for ch in fileName {
+        for ch in path {
             switch ch {
             case "[": out.append("[[]")
             case "*": out.append("[*]")
@@ -321,72 +350,20 @@ public enum ArchivePeekEngine {
         maxOutputBytes: Int,
         timeoutSeconds: TimeInterval = 15
     ) -> (exitCode: Int32, stdoutData: Data, stderr: String, truncated: Bool) {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: executable)
-        proc.arguments = arguments
         var env = ProcessInfo.processInfo.environment
         env["LC_CTYPE"] = "UTF-8"
         env["LC_TIME"] = "C"
         env["LANG"] = "en_US.UTF-8"
-        proc.environment = env
-
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        proc.standardInput = FileHandle.nullDevice
-        proc.standardOutput = stdoutPipe
-        proc.standardError = stderrPipe
-        guard (try? proc.run()) != nil else {
-            return (-1, Data(), OmniL10n.loc("进程启动失败"), false)
-        }
-
-        let lock = NSLock()
-        var finished = false
-        var timedOut = false
-        let timeoutWork = DispatchWorkItem {
-            lock.lock()
-            let alreadyFinished = finished
-            if !alreadyFinished { timedOut = true }
-            lock.unlock()
-            if !alreadyFinished && proc.isRunning {
-                proc.terminate()
-            }
-        }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds, execute: timeoutWork)
-
-        var stderrData = Data()
-        let group = DispatchGroup()
-        group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            group.leave()
-        }
-
-        var stdoutData = Data()
-        var wasTruncated = false
-        let handle = stdoutPipe.fileHandleForReading
-        while stdoutData.count < maxOutputBytes {
-            let chunk = handle.readData(ofLength: min(65_536, maxOutputBytes - stdoutData.count))
-            if chunk.isEmpty { break }
-            stdoutData.append(chunk)
-        }
-        if stdoutData.count >= maxOutputBytes {
-            wasTruncated = true
-            try? handle.close()
-            if proc.isRunning {
-                proc.terminate()
-            }
-        }
-        group.wait()
-        proc.waitUntilExit()
-        lock.lock()
-        finished = true
-        let didTimeout = timedOut
-        lock.unlock()
-        timeoutWork.cancel()
-
-        if didTimeout {
+        let res = SafeProcessRunner.run(
+            executable: executable,
+            arguments: arguments,
+            environment: env,
+            timeoutSeconds: timeoutSeconds,
+            maxOutputBytes: maxOutputBytes
+        )
+        if res.timedOut {
             return (-1, Data(), OmniL10n.loc("读取压缩包超时"), false)
         }
-        return (proc.terminationStatus, stdoutData, String(data: stderrData, encoding: .utf8) ?? "", wasTruncated)
+        return (res.exitCode, res.stdout, res.stderrString, res.truncated)
     }
 }

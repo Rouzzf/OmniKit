@@ -239,21 +239,42 @@ public struct AIConversationMessage: Identifiable, Codable, Sendable, Equatable 
     public let id: UUID
     public let role: String // "user" or "assistant"
     public let content: String
+    public let reasoning: String?
     public let hasImageAttachment: Bool
+    public let imageThumbnailBase64: String?
     public let createdAt: Date
 
     public init(
         id: UUID = UUID(),
         role: String,
         content: String,
+        reasoning: String? = nil,
         hasImageAttachment: Bool = false,
+        imageThumbnailBase64: String? = nil,
         createdAt: Date = Date()
     ) {
         self.id = id
         self.role = role
         self.content = content
+        self.reasoning = reasoning
         self.hasImageAttachment = hasImageAttachment
+        self.imageThumbnailBase64 = imageThumbnailBase64
         self.createdAt = createdAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, role, content, reasoning, hasImageAttachment, imageThumbnailBase64, createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.role = try c.decode(String.self, forKey: .role)
+        self.content = try c.decode(String.self, forKey: .content)
+        self.reasoning = try c.decodeIfPresent(String.self, forKey: .reasoning)
+        self.hasImageAttachment = try c.decodeIfPresent(Bool.self, forKey: .hasImageAttachment) ?? false
+        self.imageThumbnailBase64 = try c.decodeIfPresent(String.self, forKey: .imageThumbnailBase64)
+        self.createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }
 }
 
@@ -642,17 +663,25 @@ public enum AIAssistantEngine {
             ["role": "system", "content": action.systemPrompt(for: lang, customOverride: config.customSystemPrompt)]
         ]
 
-        let lastIdx = cleanMessages.count - 1
-        for (idx, msg) in cleanMessages.enumerated() {
-            let trimmed = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
-            if idx == lastIdx, msg.role == "user", let b64 = imageBase64JPEG, !b64.isEmpty {
-                let parts: [[String: Any]] = [
-                    ["type": "text", "text": trimmed.isEmpty ? "Analyze this image." : trimmed],
-                    ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(b64)"]]
-                ]
-                apiMessages.append(["role": "user", "content": parts])
-            } else {
-                apiMessages.append(["role": msg.role, "content": trimmed])
+        if cleanMessages.isEmpty, let b64 = imageBase64JPEG, !b64.isEmpty {
+            let parts: [[String: Any]] = [
+                ["type": "text", "text": "Analyze this image."],
+                ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(b64)"]]
+            ]
+            apiMessages.append(["role": "user", "content": parts])
+        } else {
+            let lastIdx = cleanMessages.count - 1
+            for (idx, msg) in cleanMessages.enumerated() {
+                let trimmed = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                if idx == lastIdx, msg.role == "user", let b64 = imageBase64JPEG, !b64.isEmpty {
+                    let parts: [[String: Any]] = [
+                        ["type": "text", "text": trimmed.isEmpty ? "Analyze this image." : trimmed],
+                        ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(b64)"]]
+                    ]
+                    apiMessages.append(["role": "user", "content": parts])
+                } else {
+                    apiMessages.append(["role": msg.role, "content": trimmed])
+                }
             }
         }
 

@@ -13,6 +13,7 @@ struct ClipboardHistoryView: View {
     @State private var newExcludedBundleInput = ""
     @State private var decodedImage: NSImage?
     @State private var decodedCGImage: CGImage?
+    @State private var decodedRichText: AttributedString?
     @State private var primaryDetectedMatch: SmartMatchResult?
 
     private var filteredItems: [ClipboardItem] {
@@ -104,6 +105,12 @@ struct ClipboardHistoryView: View {
                                 appState.clipboardService.togglePin(id: current.id)
                             }
 
+                            if current.kind == .richText, let plain = current.text {
+                                OmniActionButton(title: OmniL10n.loc("复制纯文本"), role: .secondary, height: 26) {
+                                    appState.clipboardService.copyPlainText(plain, toastMessage: OmniL10n.loc("已复制纯文本"))
+                                }
+                            }
+
                             OmniActionButton(title: OmniL10n.loc("删除"), systemImage: "trash", role: .destructive, height: 26) {
                                 appState.clipboardService.delete(id: current.id)
                             }
@@ -143,8 +150,7 @@ struct ClipboardHistoryView: View {
                                 ClipboardFilePathsPreview(paths: current.filePaths, compact: false)
                             }
                         } else if current.kind == .richText,
-                                  let rtfURL = appState.clipboardService.richTextURL(for: current),
-                                  let attr = ClipboardRichTextHelper.attributedString(from: rtfURL) {
+                                  let attr = decodedRichText {
                             OmniCard(padding: 12) {
                                 ScrollView {
                                     Text(attr)
@@ -249,6 +255,7 @@ struct ClipboardHistoryView: View {
         .task(id: selectedItem?.id) {
             decodedImage = nil
             decodedCGImage = nil
+            decodedRichText = nil
             primaryDetectedMatch = nil
             guard let item = selectedItem else { return }
             if item.kind == .image, let imageURL = appState.clipboardService.imageURL(for: item) {
@@ -259,6 +266,19 @@ struct ClipboardHistoryView: View {
                 let loaded = data.flatMap { NSImage(data: $0) }
                 decodedImage = loaded
                 decodedCGImage = loaded?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            } else if item.kind == .richText, let rtfURL = appState.clipboardService.richTextURL(for: item) {
+                let rawData: Data? = await Task.detached(priority: .userInitiated) {
+                    try? Data(contentsOf: rtfURL)
+                }.value
+                guard !Task.isCancelled else { return }
+                if let rawData,
+                   let nsAttr = try? NSAttributedString(
+                       data: rawData,
+                       options: [.documentType: NSAttributedString.DocumentType.rtf],
+                       documentAttributes: nil
+                   ) {
+                    decodedRichText = AttributedString(nsAttr)
+                }
             } else if let text = item.text {
                 let match = await Task.detached(priority: .userInitiated) {
                     ClipboardIntentDetector.detect(from: text).first

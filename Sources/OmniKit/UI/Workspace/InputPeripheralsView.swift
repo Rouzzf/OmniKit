@@ -206,8 +206,20 @@ struct InputPeripheralsView: View {
 
             OmniCard(padding: 14) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle(OmniL10n.loc("启用全局文本缩写自动展开 (在任意输入框敲出触发词自动替换)"), isOn: svc.textExpanderEnabled)
-                        .font(.system(size: 13.5, weight: .semibold))
+                    HStack(spacing: 8) {
+                        Toggle(OmniL10n.loc("启用全局文本缩写自动展开 (在任意输入框敲出触发词自动替换)"), isOn: svc.textExpanderEnabled)
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Spacer()
+                        if service.textExpanderEnabled {
+                            OmniBadge(
+                                text: appState.permissionManager.isGranted(.accessibility)
+                                    ? OmniL10n.loc("实时监听中")
+                                    : OmniL10n.loc("需辅助功能权限"),
+                                color: appState.permissionManager.isGranted(.accessibility) ? .green : .orange,
+                                showDot: true
+                            )
+                        }
+                    }
                     Text(OmniL10n.loc("支持动态变量宏：{{date}}（今日日期）、{{datetime}}、{{timestamp}}、{{uuid}}、{{clipboard}}"))
                         .font(OmniFont.caption)
                         .foregroundStyle(.secondary)

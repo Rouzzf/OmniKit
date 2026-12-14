@@ -290,8 +290,8 @@ public enum DevToolsExtrasEngine {
         return parseYAMLBlock(lines: rawLines, index: &index, baseIndent: 0) ?? [:]
     }
 
-    private static func parseYAMLBlock(lines: [(indent: Int, content: String)], index: inout Int, baseIndent: Int) -> Any? {
-        guard index < lines.count else { return nil }
+    private static func parseYAMLBlock(lines: [(indent: Int, content: String)], index: inout Int, baseIndent: Int, depth: Int = 0) -> Any? {
+        guard depth <= 128, index < lines.count else { return nil }
         if lines[index].content.hasPrefix("- ") || lines[index].content == "-" {
             var arr: [Any] = []
             let listIndent = lines[index].indent
@@ -299,7 +299,7 @@ public enum DevToolsExtrasEngine {
                 let itemText = lines[index].content == "-" ? "" : String(lines[index].content.dropFirst(2)).trimmingCharacters(in: .whitespaces)
                 index += 1
                 if itemText.isEmpty, index < lines.count, lines[index].indent > listIndent {
-                    if let nested = parseYAMLBlock(lines: lines, index: &index, baseIndent: lines[index].indent) {
+                    if let nested = parseYAMLBlock(lines: lines, index: &index, baseIndent: lines[index].indent, depth: depth + 1) {
                         arr.append(nested)
                     }
                 } else if !itemText.hasPrefix("\""), !itemText.hasPrefix("'"), let colonRange = itemText.range(of: ": ") ?? (itemText.hasSuffix(":") ? itemText.index(before: itemText.endIndex)..<itemText.endIndex : nil) {
@@ -308,7 +308,7 @@ public enum DevToolsExtrasEngine {
                     let v = String(itemText[colonRange.upperBound...]).trimmingCharacters(in: .whitespaces)
                     if v.isEmpty {
                         if index < lines.count && lines[index].indent > listIndent {
-                            itemDict[k] = parseYAMLBlock(lines: lines, index: &index, baseIndent: lines[index].indent) ?? [:]
+                            itemDict[k] = parseYAMLBlock(lines: lines, index: &index, baseIndent: lines[index].indent, depth: depth + 1) ?? [:]
                         } else {
                             itemDict[k] = NSNull()
                         }
@@ -316,7 +316,7 @@ public enum DevToolsExtrasEngine {
                         itemDict[k] = parseScalar(v)
                     }
                     if index < lines.count && lines[index].indent > listIndent,
-                       let extra = parseYAMLBlock(lines: lines, index: &index, baseIndent: lines[index].indent) as? [String: Any] {
+                       let extra = parseYAMLBlock(lines: lines, index: &index, baseIndent: lines[index].indent, depth: depth + 1) as? [String: Any] {
                         for (ek, ev) in extra {
                             itemDict[ek] = ev
                         }
@@ -348,7 +348,7 @@ public enum DevToolsExtrasEngine {
             index += 1
             if rest.isEmpty {
                 if index < lines.count && (lines[index].indent > mapIndent || (lines[index].indent == mapIndent && (lines[index].content.hasPrefix("- ") || lines[index].content == "-"))) {
-                    dict[key] = parseYAMLBlock(lines: lines, index: &index, baseIndent: lines[index].indent) ?? [:]
+                    dict[key] = parseYAMLBlock(lines: lines, index: &index, baseIndent: lines[index].indent, depth: depth + 1) ?? [:]
                 } else {
                     dict[key] = NSNull()
                 }
@@ -1787,16 +1787,24 @@ public enum DevToolsExtrasEngine {
         return (stripped, defaultPort)
     }
 
+    public static func formatConnectTarget(host: String, port: Int) -> String {
+        if host.contains(":") && !host.hasPrefix("[") {
+            return "[\(host)]:\(port)"
+        }
+        return "\(host):\(port)"
+    }
+
     public static func inspectRemoteHostCertificate(host: String, port: Int = 443) throws -> CertificateSummary {
         guard let resolved = parseCertificateTarget(host, defaultPort: port) else {
             throw DevToolsEngine.ToolError.certificateInspectionFailed(OmniL10n.loc("请输入有效域名或 https:// 地址"))
         }
         let cleanHost = resolved.host
         let cleanPort = resolved.port
+        let connectArg = formatConnectTarget(host: cleanHost, port: cleanPort)
 
         let sClient = Process()
         sClient.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
-        sClient.arguments = ["s_client", "-servername", cleanHost, "-connect", "\(cleanHost):\(cleanPort)"]
+        sClient.arguments = ["s_client", "-servername", cleanHost, "-connect", connectArg]
 
         let x509 = Process()
         x509.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
@@ -1825,6 +1833,26 @@ public enum DevToolsExtrasEngine {
         }
         try? inPipe.fileHandleForWriting.close()
 
+        // Drain x509 output concurrently to prevent 64 KB pipe buffer deadlock.
+        let outLock = NSLock()
+        var outData = Data()
+        let readGroup = DispatchGroup()
+        readGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let handle = outPipe.fileHandleForReading
+            var buf = Data()
+            let cap = 2 * 1024 * 1024
+            while buf.count < cap {
+                let chunk = handle.readData(ofLength: min(65_536, cap - buf.count))
+                if chunk.isEmpty { break }
+                buf.append(chunk)
+            }
+            outLock.lock()
+            outData = buf
+            outLock.unlock()
+            readGroup.leave()
+        }
+
         let deadline = Date().addingTimeInterval(6.0)
         while sClient.isRunning && Date() < deadline {
             Thread.sleep(forTimeInterval: 0.05)
@@ -1833,9 +1861,21 @@ public enum DevToolsExtrasEngine {
         sClient.waitUntilExit()
         try? midPipe.fileHandleForWriting.close()
 
-        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        let x509Deadline = Date().addingTimeInterval(4.0)
+        while x509.isRunning && Date() < x509Deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if x509.isRunning {
+            x509.terminate()
+            try? outPipe.fileHandleForReading.close()
+        }
+        _ = readGroup.wait(timeout: .now() + 1.0)
         x509.waitUntilExit()
+
+        outLock.lock()
         let outText = String(data: outData, encoding: .utf8) ?? ""
+        outLock.unlock()
+
         guard x509.terminationStatus == 0 else {
             throw DevToolsEngine.ToolError.certificateInspectionFailed(OmniL10n.locf("获取 %@:%@ 证书失败：%@", "\(cleanHost)", "\(cleanPort)", "\(outText.trimmingCharacters(in: .whitespacesAndNewlines))"))
         }

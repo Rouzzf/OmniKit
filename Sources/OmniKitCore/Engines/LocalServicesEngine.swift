@@ -132,31 +132,58 @@ public enum LocalServicesEngine {
         return (combined, brewPath != nil, dockerPath != nil)
     }
 
+    private static let allowedServiceActions: Set<String> = ["start", "stop", "restart"]
+
+    public static func isValidServiceName(_ name: String) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed != ".",
+              trimmed != "..",
+              !trimmed.hasPrefix("-"),
+              !trimmed.contains("/"),
+              !trimmed.contains("\\"),
+              !trimmed.contains(".."),
+              !trimmed.contains("\0") else {
+            return false
+        }
+        return !trimmed.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+    }
+
     public static func controlService(_ service: LocalManagedService, action: String) -> (ok: Bool, message: String) {
+        let cleanAction = action.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard allowedServiceActions.contains(cleanAction) else {
+            return (false, OmniL10n.locf("不允许的服务操作：%@", action))
+        }
+        guard isValidServiceName(service.name) else {
+            return (false, OmniL10n.locf("非法服务名称：%@", service.name))
+        }
         switch service.provider {
         case .homebrew:
             guard let brew = discoverBrewExecutable() else {
                 return (false, OmniL10n.loc("未找到 brew 可执行文件"))
             }
-            let res = runCommand(executable: brew, arguments: ["services", action, service.name])
-            return (res.exitCode == 0, res.output.isEmpty ? "brew services \(action) \(service.name)" : res.output)
+            let res = runCommand(executable: brew, arguments: ["services", cleanAction, service.name], timeoutSeconds: 30)
+            return (res.exitCode == 0, res.output.isEmpty ? "brew services \(cleanAction) \(service.name)" : res.output)
         case .docker:
             guard let docker = discoverDockerExecutable() else {
                 return (false, OmniL10n.loc("未找到 docker 可执行文件"))
             }
-            let res = runCommand(executable: docker, arguments: [action, service.name])
-            return (res.exitCode == 0, res.output.isEmpty ? "docker \(action) \(service.name)" : res.output)
+            let res = runCommand(executable: docker, arguments: [cleanAction, service.name], timeoutSeconds: 30)
+            return (res.exitCode == 0, res.output.isEmpty ? "docker \(cleanAction) \(service.name)" : res.output)
         }
     }
 
     public static func fetchServiceLogs(_ service: LocalManagedService, tailLines: Int = 120) -> String {
+        guard isValidServiceName(service.name) else {
+            return OmniL10n.locf("非法服务名称：%@", service.name)
+        }
         let clampedLines = max(10, min(500, tailLines))
         switch service.provider {
         case .docker:
             guard let docker = discoverDockerExecutable() else {
                 return OmniL10n.loc("未找到 docker 可执行文件")
             }
-            let res = runCommand(executable: docker, arguments: ["logs", "--tail", "\(clampedLines)", service.name])
+            let res = runCommand(executable: docker, arguments: ["logs", "--tail", "\(clampedLines)", "--", service.name], timeoutSeconds: 15)
             return res.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? OmniL10n.loc("暂无容器日志输出")
                 : res.output
@@ -164,16 +191,22 @@ public enum LocalServicesEngine {
             let candidateDirs = ["/opt/homebrew/var/log", "/usr/local/var/log"]
             var collected: [String] = []
             for dir in candidateDirs {
-                let exact = "\(dir)/\(service.name).log"
-                if let text = tailFile(path: exact, maxLines: clampedLines) {
-                    collected.append("==> \(exact)\n\(text)")
+                let rootURL = URL(fileURLWithPath: dir, isDirectory: true).standardizedFileURL.resolvingSymlinksInPath()
+                let rootPrefix = rootURL.path + "/"
+                let exactURL = URL(fileURLWithPath: dir).appendingPathComponent("\(service.name).log")
+                let resolvedExact = exactURL.standardizedFileURL.resolvingSymlinksInPath().path
+                if resolvedExact.hasPrefix(rootPrefix), let text = tailFile(path: exactURL.path, maxLines: clampedLines) {
+                    collected.append("==> \(exactURL.path)\n\(text)")
                 }
-                let subDir = "\(dir)/\(service.name)"
-                if let entries = try? FileManager.default.contentsOfDirectory(atPath: subDir) {
+                let subDirURL = URL(fileURLWithPath: dir).appendingPathComponent(service.name, isDirectory: true)
+                let resolvedSubDir = subDirURL.standardizedFileURL.resolvingSymlinksInPath().path
+                if resolvedSubDir.hasPrefix(rootPrefix),
+                   let entries = try? FileManager.default.contentsOfDirectory(atPath: subDirURL.path) {
                     for file in entries.sorted() where file.hasSuffix(".log") {
-                        let p = "\(subDir)/\(file)"
-                        if let text = tailFile(path: p, maxLines: clampedLines) {
-                            collected.append("==> \(p)\n\(text)")
+                        let p = subDirURL.appendingPathComponent(file)
+                        let resolvedFile = p.standardizedFileURL.resolvingSymlinksInPath().path
+                        if resolvedFile.hasPrefix(resolvedSubDir + "/"), let text = tailFile(path: p.path, maxLines: clampedLines) {
+                            collected.append("==> \(p.path)\n\(text)")
                         }
                     }
                 }
@@ -182,7 +215,7 @@ public enum LocalServicesEngine {
                 return collected.joined(separator: "\n\n")
             }
             if let brew = discoverBrewExecutable() {
-                let info = runCommand(executable: brew, arguments: ["services", "info", service.name])
+                let info = runCommand(executable: brew, arguments: ["services", "info", service.name], timeoutSeconds: 15)
                 if !info.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     return info.output
                 }
@@ -191,48 +224,44 @@ public enum LocalServicesEngine {
         }
     }
 
-    private static func tailFile(path: String, maxLines: Int) -> String? {
+    public static func tailFile(path: String, maxLines: Int) -> String? {
         guard FileManager.default.fileExists(atPath: path),
-              let content = try? String(contentsOfFile: path, encoding: .utf8) else {
+              let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path)) else {
             return nil
         }
-        let lines = content.components(separatedBy: .newlines)
+        defer { try? handle.close() }
+        let fileSize = (try? handle.seekToEnd()) ?? 0
+        let windowBytes: UInt64 = 256 * 1024
+        let startOffset = fileSize > windowBytes ? fileSize - windowBytes : 0
+        try? handle.seek(toOffset: startOffset)
+        let data = handle.readDataToEndOfFile()
+        var text = String(decoding: data, as: UTF8.self)
+        if startOffset > 0, let firstNewline = text.firstIndex(of: "\n") {
+            text = String(text[text.index(after: firstNewline)...])
+        }
+        let lines = text.components(separatedBy: .newlines)
         let tail = lines.suffix(maxLines).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         return tail.isEmpty ? nil : tail
     }
 
-    private static func runCommand(executable: String, arguments: [String]) -> (exitCode: Int32, output: String) {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: executable)
-        proc.arguments = arguments
+    private static func runCommand(executable: String, arguments: [String], timeoutSeconds: TimeInterval = 20) -> (exitCode: Int32, output: String) {
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:\(env["PATH"] ?? "")"
-        proc.environment = env
-
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        proc.standardOutput = stdoutPipe
-        proc.standardError = stderrPipe
-        do {
-            try proc.run()
-            var stderrData = Data()
-            let group = DispatchGroup()
-            group.enter()
-            DispatchQueue.global(qos: .userInitiated).async {
-                stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-                group.leave()
-            }
-            let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-            group.wait()
-            proc.waitUntilExit()
-            let stdoutText = String(data: stdoutData, encoding: .utf8) ?? ""
-            if proc.terminationStatus != 0 && stdoutText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return (proc.terminationStatus, String(data: stderrData, encoding: .utf8) ?? "")
-            }
-            return (proc.terminationStatus, stdoutText)
-        } catch {
-            return (-1, error.localizedDescription)
+        let res = SafeProcessRunner.run(
+            executable: executable,
+            arguments: arguments,
+            environment: env,
+            timeoutSeconds: timeoutSeconds,
+            maxOutputBytes: 4 * 1024 * 1024
+        )
+        if res.timedOut {
+            return (-1, OmniL10n.loc("命令执行超时"))
         }
+        let stdoutText = res.stdoutString
+        if res.exitCode != 0 && stdoutText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return (res.exitCode, res.stderrString)
+        }
+        return (res.exitCode, stdoutText)
     }
 
     // MARK: - Docker Stats, Images, Volumes & Shell Helpers

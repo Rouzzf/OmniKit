@@ -72,7 +72,7 @@ public struct PublicIPInfo: Sendable, Equatable {
 
     public var locationDisplay: String {
         let parts = deduplicatedGeoParts
-        if parts.isEmpty { return "未知归属地" }
+        if parts.isEmpty { return OmniL10n.loc("未知归属地") }
         return "\(flagEmoji) " + parts.joined(separator: " · ")
     }
 
@@ -85,7 +85,7 @@ public struct PublicIPInfo: Sendable, Equatable {
         } else if !trimmedASN.isEmpty {
             parts.append(trimmedASN)
         }
-        return parts.isEmpty ? "未知归属地" : parts.joined(separator: " · ")
+        return parts.isEmpty ? OmniL10n.loc("未知归属地") : parts.joined(separator: " · ")
     }
 }
 
@@ -584,7 +584,7 @@ public enum NetworkDiagnosticsEngine {
         }
 
         guard !cleanHost.isEmpty else {
-            return DNSLookupResult(host: host, errorMessage: "请输入有效域名")
+            return DNSLookupResult(host: host, errorMessage: OmniL10n.loc("请输入有效域名"))
         }
 
         return await withCheckedContinuation { continuation in
@@ -637,7 +637,7 @@ public enum NetworkDiagnosticsEngine {
     public static func tcpPing(host: String, port: UInt16) async -> TCPPingResult {
         let cleanHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanHost.isEmpty, port > 0 else {
-            return TCPPingResult(host: host, port: port, reachable: false, latencyMs: 0, errorMessage: "无效主机或端口")
+            return TCPPingResult(host: host, port: port, reachable: false, latencyMs: 0, errorMessage: OmniL10n.loc("无效主机或端口"))
         }
 
         return await withCheckedContinuation { continuation in
@@ -664,7 +664,7 @@ public enum NetworkDiagnosticsEngine {
             let timeoutWork = DispatchWorkItem {
                 gate.run {
                     conn.cancel()
-                    continuation.resume(returning: TCPPingResult(host: cleanHost, port: port, reachable: false, latencyMs: 3500, errorMessage: "连接超时 (3.5s)"))
+                    continuation.resume(returning: TCPPingResult(host: cleanHost, port: port, reachable: false, latencyMs: 3500, errorMessage: OmniL10n.loc("连接超时 (3.5s)")))
                 }
             }
 
@@ -774,7 +774,18 @@ public actor GeoIPCache {
             return "\(resolved.flagEmoji) \(resolved.compactGeoSummary)"
         }
         negativeCache[ip] = Date()
+        pruneNegativeCache(now: Date())
         return "🌐 公网外连"
+    }
+
+    private func pruneNegativeCache(now: Date) {
+        negativeCache = negativeCache.filter { now.timeIntervalSince($0.value) < negativeTTL }
+        if negativeCache.count > maxEntries {
+            let excess = negativeCache.count - maxEntries
+            for (ip, _) in negativeCache.sorted(by: { $0.value < $1.value }).prefix(excess) {
+                negativeCache.removeValue(forKey: ip)
+            }
+        }
     }
 
     private func store(_ info: PublicIPInfo, for ip: String) {

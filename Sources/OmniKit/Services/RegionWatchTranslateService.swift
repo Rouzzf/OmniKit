@@ -4,18 +4,28 @@ import Foundation
 import Observation
 import OmniKitCore
 @preconcurrency import ScreenCaptureKit
+import SwiftUI
+
+@Observable
+@MainActor
+private final class RegionWatchHUDState {
+    var subtitle: String = OmniL10n.loc("区域持续翻译已启动，等待字幕…")
+    var isPaused: Bool = false
+    var isRemoteEngine: Bool = false
+}
 
 /// Continuous region translation: watches a user-selected screen region (e.g. a video's
-/// subtitle area), OCRs it on an interval and shows the translation in a subtitle bar
-/// pinned under the region whenever the recognized text changes.
+/// subtitle area), OCRs it on an interval and shows the translation in a SwiftUI glass
+/// subtitle bar pinned under the region whenever the recognized text changes.
 @Observable
 @MainActor
 final class RegionWatchTranslateService: NSObject {
     @ObservationIgnored private var selectPanel: NSPanel?
     @ObservationIgnored private var subtitlePanel: NSPanel?
-    @ObservationIgnored private var subtitleLabel: NSTextField?
+    @ObservationIgnored private let hudState = RegionWatchHUDState()
     @ObservationIgnored private var loopTask: Task<Void, Never>?
     @ObservationIgnored private var escMonitor: Any?
+    @ObservationIgnored private var globalEscMonitor: Any?
     @ObservationIgnored private var cachedFilter: SCContentFilter?
     private(set) var isActive: Bool = false
 
@@ -24,6 +34,29 @@ final class RegionWatchTranslateService: NSObject {
     private var lastRecognized: String = ""
     private var emptyStreak: Int = 0
     private weak var translationService: TranslationService?
+
+    deinit {
+        if let escMonitor { NSEvent.removeMonitor(escMonitor) }
+        if let globalEscMonitor { NSEvent.removeMonitor(globalEscMonitor) }
+    }
+
+    func start(withRegion rect: CGRect, on targetScreen: NSScreen, permissionManager: PermissionManager, translationService: TranslationService) {
+        guard !isActive else {
+            ToastHUDController.shared.show(message: OmniL10n.loc("区域持续翻译已在运行"), symbol: "captions.bubble", accent: .indigo)
+            return
+        }
+        guard rect.width >= 40, rect.height >= 24 else { return }
+        guard CGPreflightScreenCaptureAccess() else {
+            ToastHUDController.shared.show(message: OmniL10n.loc("需要屏幕录制权限以进行区域翻译"), symbol: "captions.bubble", accent: .orange)
+            permissionManager.request(.screenRecording)
+            return
+        }
+        self.translationService = translationService
+        self.screen = targetScreen
+        self.regionPoints = rect
+        self.isActive = true
+        self.beginWatch()
+    }
 
     func start(permissionManager: PermissionManager, translationService: TranslationService) {
         guard !isActive else {
@@ -64,13 +97,15 @@ final class RegionWatchTranslateService: NSObject {
 
     func stop() {
         isActive = false
+        hudState.isPaused = false
         loopTask?.cancel()
         loopTask = nil
         if let escMonitor { NSEvent.removeMonitor(escMonitor) }
         escMonitor = nil
+        if let globalEscMonitor { NSEvent.removeMonitor(globalEscMonitor) }
+        globalEscMonitor = nil
         subtitlePanel?.orderOut(nil)
         subtitlePanel = nil
-        subtitleLabel = nil
         cachedFilter = nil
         lastRecognized = ""
         emptyStreak = 0
@@ -78,13 +113,17 @@ final class RegionWatchTranslateService: NSObject {
 
     private func beginWatch() {
         guard let screen else { stop(); return }
+        hudState.subtitle = OmniL10n.loc("区域持续翻译已启动，等待字幕…")
+        hudState.isPaused = false
+        hudState.isRemoteEngine = translationService?.activeEngineIsRemote ?? false
         showSubtitleBar(on: screen)
         if let translationService {
             let message = translationService.activeEngineIsRemote
-                ? OmniL10n.loc("区域持续翻译已开启：识别到的文字会发送到当前翻译引擎（网络服务）处理，点字幕条 ✕ 或菜单栏停止")
-                : OmniL10n.loc("区域持续翻译已开启（本地引擎处理），点字幕条 ✕ 或菜单栏停止")
+                ? OmniL10n.loc("区域持续翻译已开启：识别到的文字会发送到当前翻译引擎（网络服务）处理，按 ESC 或点 ✕ 停止")
+                : OmniL10n.loc("区域持续翻译已开启（本地引擎处理），按 ESC 或点 ✕ 停止")
             ToastHUDController.shared.show(message: message, symbol: "captions.bubble", accent: .indigo)
         }
+        if let escMonitor { NSEvent.removeMonitor(escMonitor) }
         escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53, let panel = self?.subtitlePanel, event.window === panel {
                 Task { @MainActor [weak self] in self?.stop() }
@@ -92,10 +131,20 @@ final class RegionWatchTranslateService: NSObject {
             }
             return event
         }
+        if let globalEscMonitor { NSEvent.removeMonitor(globalEscMonitor) }
+        globalEscMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53 else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.isActive else { return }
+                self.stop()
+            }
+        }
         loopTask = Task { @MainActor [weak self] in
             guard let self else { return }
             while self.isActive {
-                await self.tick()
+                if !self.hudState.isPaused {
+                    await self.tick()
+                }
                 try? await Task.sleep(for: .milliseconds(1600))
             }
         }
@@ -197,8 +246,8 @@ final class RegionWatchTranslateService: NSObject {
     // MARK: - Subtitle bar
 
     private func showSubtitleBar(on screen: NSScreen) {
-        let width = max(280, regionPoints.width)
-        let height: CGFloat = 64
+        let width = max(320, min(680, regionPoints.width))
+        let height: CGFloat = 78
         let vis = screen.visibleFrame
         var originX = screen.frame.minX + regionPoints.minX + (regionPoints.width - width) / 2
         originX = max(vis.minX + 8, min(originX, vis.maxX - width - 8))
@@ -221,40 +270,90 @@ final class RegionWatchTranslateService: NSObject {
         panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let container = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-        container.material = .hudWindow
-        container.state = .active
-        container.wantsLayer = true
-        container.layer?.cornerRadius = 10
-        container.layer?.masksToBounds = true
-
-        let label = NSTextField(wrappingLabelWithString: OmniL10n.loc("区域持续翻译已启动，等待字幕…"))
-        label.font = .systemFont(ofSize: 14, weight: .medium)
-        label.textColor = .white
-        label.alignment = .center
-        label.maximumNumberOfLines = 3
-        label.frame = NSRect(x: 12, y: 8, width: max(120, width - 42), height: height - 16)
-        container.addSubview(label)
-        subtitleLabel = label
-
-        let stopButton = NSButton(title: "✕", target: self, action: #selector(stopButtonTapped))
-        stopButton.bezelStyle = .inline
-        stopButton.isBordered = false
-        stopButton.font = .systemFont(ofSize: 11, weight: .bold)
-        stopButton.contentTintColor = .white
-        stopButton.frame = NSRect(x: width - 26, y: height - 24, width: 20, height: 20)
-        container.addSubview(stopButton)
-
-        panel.contentView = container
+        let hudView = RegionWatchSubtitleHUDView(
+            state: hudState,
+            onTogglePause: { [weak self] in
+                self?.hudState.isPaused.toggle()
+            },
+            onCopy: { [weak self] in
+                guard let text = self?.hudState.subtitle, !text.isEmpty else { return }
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setString(text, forType: .string)
+                ToastHUDController.shared.show(message: OmniL10n.loc("译文已复制"), symbol: "doc.on.doc", accent: .green)
+            },
+            onStop: { [weak self] in
+                self?.stop()
+            }
+        )
+        panel.contentViewController = NSHostingController(rootView: hudView)
         subtitlePanel = panel
         panel.orderFrontRegardless()
     }
 
     private func updateSubtitle(_ text: String) {
-        subtitleLabel?.stringValue = text
+        hudState.subtitle = text
     }
+}
 
-    @objc private func stopButtonTapped() {
-        stop()
+private struct RegionWatchSubtitleHUDView: View {
+    let state: RegionWatchHUDState
+    let onTogglePause: () -> Void
+    let onCopy: () -> Void
+    let onStop: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(state.isPaused ? Color.orange : Color.green)
+                        .frame(width: 6.5, height: 6.5)
+                    Text(state.isPaused ? OmniL10n.loc("已暂停") : (state.isRemoteEngine ? OmniL10n.loc("云端引擎") : OmniL10n.loc("本地引擎")))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                Text(state.subtitle)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack(spacing: 4) {
+                Button(action: onCopy) {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 11.5))
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(Color.primary.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                .help(OmniL10n.loc("复制当前译文"))
+
+                Button(action: onTogglePause) {
+                    Image(systemName: state.isPaused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 11.5))
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(Color.primary.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                .help(state.isPaused ? OmniL10n.loc("继续识别") : OmniL10n.loc("暂停识别"))
+
+                Button(action: onStop) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(Color.primary.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                .help(OmniL10n.loc("停止区域翻译 (ESC)"))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .omniGlassSurface(RoundedRectangle(cornerRadius: 12, style: .continuous), material: .regularMaterial)
     }
 }

@@ -390,10 +390,10 @@ final class CommandPaletteState {
                 ].joined(separator: "\n")
                 result.append(CommandAction(
                     id: "live.killport.\(entry.pid).\(entry.port)",
-                    title: OmniL10n.locf("结束端口 :%@ · %@ (PID %@)", "\(entry.port)", "\(entry.processName)", "\(entry.pid)"),
-                    subtitle: OmniL10n.loc("↩ 结束进程 · ⌥↩ 复制 URL · ⌘O 打开端口管理"),
+                    title: OmniL10n.locf("端口 :%@ · %@ (PID %@)", "\(entry.port)", "\(entry.processName)", "\(entry.pid)"),
+                    subtitle: OmniL10n.loc("↩ 打开端口管理 · ⌥↩ 复制 URL · ⌘⌫ 结束进程"),
                     category: OmniL10n.loc("端口快查"),
-                    sfSymbol: "xmark.circle.fill",
+                    sfSymbol: "network",
                     shortcutLabel: ":\(entry.port)",
                     keywords: ["port", "kill", "\(entry.port)", entry.processName],
                     payload: "killport:\(entry.pid):\(entry.port):\(entry.processName)",
@@ -876,8 +876,8 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         if list.isEmpty {
             return headerAndFooter + 165
         }
-        let rowsHeight = CGFloat(min(list.count, 7)) * 46
-        return min(504, max(265, headerAndFooter + rowsHeight))
+        let rowsHeight = max(184, CGFloat(min(list.count, 7)) * 46)
+        return min(504, max(318, headerAndFooter + rowsHeight))
     }
 
     private func updatePanelHeightIfNeeded(forceReposition: Bool = false) {
@@ -954,6 +954,9 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
                 self?.appState.addDropShelfURLs([URL(fileURLWithPath: path)])
                 self?.appState.onShowDropShelf?()
             },
+            onKillPort: { [weak self] action in
+                self?.confirmAndKillPort(action)
+            },
             onQueryOrScopeChanged: { [weak self] in
                 self?.scheduleLocalFileSearch()
                 self?.updatePanelHeightIfNeeded()
@@ -1021,6 +1024,11 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         }
         hide()
         appState.commandFrecencyStore.recordUse(id: action.id)
+        // Safe default for :port results: Return inspects Port Manager; ⌘⌫ performs the destructive kill.
+        if action.payload.hasPrefix("killport:") {
+            openInStandaloneWindow(action)
+            return
+        }
         // For instant smart/computed matches (excluding killport, clip, and snippet actions which have custom handlers), Return copies plain text directly.
         if (action.id.hasPrefix("smart.") || action.id.hasPrefix("live."))
             && !action.payload.hasPrefix("killport:")
@@ -1070,6 +1078,21 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             initialInput: action.initialInput
         )
         appState.executeCommandAction(synthetic)
+    }
+
+    private func confirmAndKillPort(_ action: CommandAction) {
+        hide()
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = OmniL10n.loc("确认结束该端口进程？")
+        alert.informativeText = action.title
+        alert.addButton(withTitle: OmniL10n.loc("结束进程"))
+        alert.addButton(withTitle: OmniL10n.loc("取消"))
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            appState.commandFrecencyStore.recordUse(id: action.id)
+            appState.executeCommandAction(action)
+        }
     }
 
     private func previewToast(_ str: String) -> String {
@@ -1140,6 +1163,15 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
                selected.previewLanguage == "file",
                let filePath = selected.filePath {
                 self.quickLookFile(at: filePath)
+                return nil
+            }
+
+            // ⌘⌫ terminates listening process for :port query results (with confirmation)
+            if mods.contains(.command),
+               event.keyCode == 51,
+               let selected = self.paletteState.selectedAction,
+               selected.payload.hasPrefix("killport:") {
+                self.confirmAndKillPort(selected)
                 return nil
             }
 

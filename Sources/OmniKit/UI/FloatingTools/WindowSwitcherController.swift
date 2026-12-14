@@ -87,7 +87,7 @@ final class WindowSwitcherController: NSObject {
             case 126: // Up
                 self.model.moveSelection(delta: -1)
                 return nil
-            case 36: // Return
+            case 36, 76: // Return or Numpad Enter
                 if let item = self.model.selectedItem {
                     self.focusAndDismiss(item)
                 }

@@ -210,7 +210,16 @@ final class OmniNotchController: NSObject {
         }
         if monitorBag.localKeyMonitor == nil {
             monitorBag.localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
-                guard let self, self.state.isExpanded, ev.keyCode == 53 else { return ev }
+                guard let self,
+                      self.state.isExpanded,
+                      ev.keyCode == 53,
+                      let panel = self.panel,
+                      ev.window == nil || ev.window === panel else {
+                    return ev
+                }
+                if let textInput = panel.firstResponder as? NSTextInputClient, textInput.hasMarkedText() {
+                    return ev
+                }
                 self.setExpanded(false)
                 return nil
             }
@@ -243,21 +252,22 @@ final class OmniNotchController: NSObject {
         let compactZone = targetFrame(expanded: false, on: screen).insetBy(dx: -18, dy: -8)
 
         if let panel, state.isExpanded {
-            let expandedZone = panel.frame.insetBy(dx: -24, dy: -20)
+            let expandedZone = panel.frame.insetBy(dx: -28, dy: -24)
             if expandedZone.contains(loc) || state.isDropTargeted || NSEvent.pressedMouseButtons != 0 {
                 autoCollapseTask?.cancel()
                 autoCollapseTask = nil
             } else if autoCollapseTask == nil {
                 autoCollapseTask = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(420))
+                    try? await Task.sleep(for: .milliseconds(520))
                     guard !Task.isCancelled, let self else { return }
                     if NSEvent.pressedMouseButtons != 0 || self.state.isDropTargeted {
                         self.autoCollapseTask = nil
                         return
                     }
-                    if let p = self.panel, !p.frame.insetBy(dx: -20, dy: -16).contains(NSEvent.mouseLocation) {
+                    if let p = self.panel, !p.frame.insetBy(dx: -24, dy: -20).contains(NSEvent.mouseLocation) {
                         self.setExpanded(false)
                     }
+                    self.autoCollapseTask = nil
                 }
             }
             return

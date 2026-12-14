@@ -40,6 +40,8 @@ final class FocusTimerService {
     weak var keepAwakeService: KeepAwakeService?
     weak var translationService: TranslationService?
 
+    @ObservationIgnored private var didActivateKeepAwakeForSession = false
+
     private enum Keys {
         static let autoKeepAwake = "omnikit.focus.autoKeepAwake"
         static let pauseTranslatorOverlays = "omnikit.focus.pauseTranslatorOverlays"
@@ -119,6 +121,7 @@ final class FocusTimerService {
 
         if autoKeepAwake, let keepAwakeService, !keepAwakeService.isActive {
             keepAwakeService.activate(preset: .indefinite)
+            didActivateKeepAwakeForSession = keepAwakeService.isActive
         }
         if pauseTranslatorOverlays {
             translationService?.setFocusDND(true, source: .focusTimer)
@@ -133,6 +136,12 @@ final class FocusTimerService {
         }
     }
 
+    private func releaseSessionKeepAwakeIfOwned() {
+        guard didActivateKeepAwakeForSession else { return }
+        didActivateKeepAwakeForSession = false
+        keepAwakeService?.deactivate(showToast: false)
+    }
+
     func pause() {
         guard isRunning else { return }
         tick()
@@ -141,6 +150,7 @@ final class FocusTimerService {
         isRunning = false
         isPaused = true
         translationService?.setFocusDND(false, source: .focusTimer)
+        releaseSessionKeepAwakeIfOwned()
     }
 
     func stop() {
@@ -149,6 +159,7 @@ final class FocusTimerService {
         isRunning = false
         isPaused = false
         translationService?.setFocusDND(false, source: .focusTimer)
+        releaseSessionKeepAwakeIfOwned()
         elapsedSeconds = 0
         laps.removeAll()
         if preset == .stopwatch {
@@ -167,7 +178,7 @@ final class FocusTimerService {
     }
 
     func finishEarlyAndLog() {
-        let recordedDuration = preset == .stopwatch ? elapsedSeconds : max(60, totalSeconds - remainingSeconds)
+        let recordedDuration = preset == .stopwatch ? elapsedSeconds : max(0, totalSeconds - remainingSeconds)
         guard recordedDuration >= 5 else {
             stop()
             return

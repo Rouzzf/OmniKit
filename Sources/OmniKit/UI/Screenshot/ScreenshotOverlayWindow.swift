@@ -41,6 +41,8 @@ final class ScreenshotOverlayWindow {
     private let onOCR: (CGImage) -> Void
     private let onTranslate: (CGImage) -> Void
     private let onScrollCapture: ((CGRect, NSScreen) -> Void)?
+    private let onRecordRegion: ((CGRect, NSScreen) -> Void)?
+    private let onWatchTranslate: ((CGRect, NSScreen) -> Void)?
     private let onBeautify: ((CGImage) -> Void)?
     private let onVisionAI: ((CGImage) -> Void)?
     private let onOCRAI: ((CGImage, AIQuickActionKind) -> Void)?
@@ -62,6 +64,8 @@ final class ScreenshotOverlayWindow {
         onOCR: @escaping (CGImage) -> Void,
         onTranslate: @escaping (CGImage) -> Void,
         onScrollCapture: ((CGRect, NSScreen) -> Void)? = nil,
+        onRecordRegion: ((CGRect, NSScreen) -> Void)? = nil,
+        onWatchTranslate: ((CGRect, NSScreen) -> Void)? = nil,
         onBeautify: ((CGImage) -> Void)? = nil,
         onVisionAI: ((CGImage) -> Void)? = nil,
         onOCRAI: ((CGImage, AIQuickActionKind) -> Void)? = nil,
@@ -79,6 +83,8 @@ final class ScreenshotOverlayWindow {
         self.onOCR = onOCR
         self.onTranslate = onTranslate
         self.onScrollCapture = onScrollCapture
+        self.onRecordRegion = onRecordRegion
+        self.onWatchTranslate = onWatchTranslate
         self.onBeautify = onBeautify
         self.onVisionAI = onVisionAI
         self.onOCRAI = onOCRAI
@@ -129,6 +135,20 @@ final class ScreenshotOverlayWindow {
                 self?.onTranslate(img)
             },
             onScrollCapture: onScrollCapture.map { cb in
+                { [weak self] regionPoints in
+                    guard let self else { return }
+                    self.closeOverlay()
+                    cb(regionPoints, self.screen)
+                }
+            },
+            onRecordRegion: onRecordRegion.map { cb in
+                { [weak self] regionPoints in
+                    guard let self else { return }
+                    self.closeOverlay()
+                    cb(regionPoints, self.screen)
+                }
+            },
+            onWatchTranslate: onWatchTranslate.map { cb in
                 { [weak self] regionPoints in
                     guard let self else { return }
                     self.closeOverlay()
@@ -197,7 +217,8 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     private let capturedImage: CGImage
     private let nsImage: NSImage
     private let screenFrame: CGRect
-    private let mode: ScreenshotCaptureMode
+    private let initialMode: ScreenshotCaptureMode
+    private var activeMode: ScreenshotCaptureMode
     private let windowRects: [CGRect]
     private let isAIReady: Bool
     private let onCopy: (CGImage) -> Void
@@ -206,6 +227,8 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     private let onOCR: (CGImage) -> Void
     private let onTranslate: (CGImage) -> Void
     private let onScrollCapture: ((CGRect) -> Void)?
+    private let onRecordRegion: ((CGRect) -> Void)?
+    private let onWatchTranslate: ((CGRect) -> Void)?
     private let onBeautify: ((CGImage) -> Void)?
     private let onVisionAI: ((CGImage) -> Void)?
     private let onOCRAI: ((CGImage, AIQuickActionKind) -> Void)?
@@ -232,13 +255,24 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     private var activeColor: NSColor = NSColor(srgbRed: 1.0, green: 0.23, blue: 0.19, alpha: 1.0)
     private var activeStrokeWidth: CGFloat = 3.5
     private var annotations: [DrawnAnnotation] = []
+    private var redoStack: [DrawnAnnotation] = []
     private var activeAnnotation: DrawnAnnotation?
 
     private var inlineTextField: NSTextField?
     private var inlineTextPoint: CGPoint = .zero
 
     private var toolbarHost: NSHostingView<ScreenshotToolbarView>?
+    private var modeSwitcherHost: NSHostingView<CaptureModeSwitcherView>?
     private let toolbarState = ScreenshotToolbarState()
+
+    private var showsModeSwitcher: Bool {
+        switch initialMode {
+        case .interactive, .scrollCapture, .recordRegion, .watchTranslate:
+            return true
+        default:
+            return false
+        }
+    }
 
     private enum DragMode {
         case none
@@ -265,6 +299,8 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         onOCR: @escaping (CGImage) -> Void,
         onTranslate: @escaping (CGImage) -> Void,
         onScrollCapture: ((CGRect) -> Void)?,
+        onRecordRegion: ((CGRect) -> Void)?,
+        onWatchTranslate: ((CGRect) -> Void)?,
         onBeautify: ((CGImage) -> Void)?,
         onVisionAI: ((CGImage) -> Void)?,
         onOCRAI: ((CGImage, AIQuickActionKind) -> Void)?,
@@ -274,7 +310,8 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         self.capturedImage = capturedImage
         self.nsImage = NSImage(cgImage: capturedImage, size: frame.size)
         self.screenFrame = screenFrame
-        self.mode = mode
+        self.initialMode = mode
+        self.activeMode = mode
         self.windowRects = windowRects
         self.isAIReady = isAIReady
         self.onCopy = onCopy
@@ -283,6 +320,8 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         self.onOCR = onOCR
         self.onTranslate = onTranslate
         self.onScrollCapture = onScrollCapture
+        self.onRecordRegion = onRecordRegion
+        self.onWatchTranslate = onWatchTranslate
         self.onBeautify = onBeautify
         self.onVisionAI = onVisionAI
         self.onOCRAI = onOCRAI
@@ -291,6 +330,10 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         super.init(frame: frame)
 
         toolbarState.isAIReady = isAIReady
+        toolbarState.activeMode = mode
+        toolbarState.hasScrollCapture = onScrollCapture != nil
+        toolbarState.hasRecordRegion = onRecordRegion != nil
+        toolbarState.hasWatchTranslate = onWatchTranslate != nil
         setupToolbar()
     }
 
@@ -336,11 +379,25 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func setupToolbar() {
+        toolbarState.onSelectMode = { [weak self] newMode in
+            guard let self else { return }
+            self.commitInlineTextIfNeeded()
+            self.activeMode = newMode
+            self.toolbarState.activeMode = newMode
+            if newMode != .interactive {
+                self.activeTool = .none
+                self.toolbarState.activeTool = .none
+            }
+            self.repositionToolbar()
+            self.needsDisplay = true
+            self.window?.makeFirstResponder(self)
+        }
         toolbarState.onSelectTool = { [weak self] tool in
             guard let self else { return }
             self.commitInlineTextIfNeeded()
             self.activeTool = tool
             self.toolbarState.activeTool = tool
+            self.repositionToolbar()
             self.window?.makeFirstResponder(self)
         }
         toolbarState.onSelectColor = { [weak self] color in
@@ -367,9 +424,21 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                 self.window?.makeFirstResponder(self)
             }
         }
+        toolbarState.onRedo = { [weak self] in
+            guard let self else { return }
+            self.redoAnnotation()
+            if self.inlineTextField == nil {
+                self.window?.makeFirstResponder(self)
+            }
+        }
+        toolbarState.onResetSelection = { [weak self] in
+            guard let self else { return }
+            self.resetSelectionToHover()
+            self.window?.makeFirstResponder(self)
+        }
         toolbarState.onCopy = { [weak self] in
             self?.commitInlineTextIfNeeded()
-            self?.commitCopy()
+            self?.commitPrimaryAction()
         }
         toolbarState.onSave = { [weak self] in
             self?.commitInlineTextIfNeeded()
@@ -390,6 +459,14 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         toolbarState.onScrollCapture = { [weak self] in
             self?.commitInlineTextIfNeeded()
             self?.commitScrollCapture()
+        }
+        toolbarState.onRecordRegion = { [weak self] in
+            self?.commitInlineTextIfNeeded()
+            self?.commitRecordRegion()
+        }
+        toolbarState.onWatchTranslate = { [weak self] in
+            self?.commitInlineTextIfNeeded()
+            self?.commitWatchTranslate()
         }
         toolbarState.onAutoRedact = { [weak self] in
             self?.commitInlineTextIfNeeded()
@@ -416,6 +493,17 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         hosting.isHidden = true
         addSubview(hosting)
         toolbarHost = hosting
+
+        if showsModeSwitcher {
+            let switcher = NSHostingView(rootView: CaptureModeSwitcherView(state: toolbarState))
+            switcher.layoutSubtreeIfNeeded()
+            let size = switcher.fittingSize
+            let sx = max(12, (bounds.width - size.width) / 2)
+            let sy = max(12, bounds.height - size.height - 26)
+            switcher.frame = NSRect(origin: CGPoint(x: sx, y: sy), size: size)
+            addSubview(switcher)
+            modeSwitcherHost = switcher
+        }
     }
 
     override func resetCursorRects() {
@@ -465,7 +553,20 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                 NSBezierPath(ovalIn: handleRect).stroke()
             }
 
-            drawSizeBadge(for: sel, hintSuffix: (activeTool == .none && mode != .pipelineRegion) ? OmniL10n.loc(" · 双击复制") : nil)
+            let sizeHint: String?
+            switch activeMode {
+            case .interactive where activeTool == .none:
+                sizeHint = OmniL10n.loc(" · 双击复制")
+            case .scrollCapture:
+                sizeHint = OmniL10n.loc(" · ↩ 开始长截图")
+            case .recordRegion:
+                sizeHint = OmniL10n.loc(" · ↩ 开始录屏")
+            case .watchTranslate:
+                sizeHint = OmniL10n.loc(" · ↩ 持续翻译")
+            default:
+                sizeHint = nil
+            }
+            drawSizeBadge(for: sel, hintSuffix: sizeHint)
         } else if let winRect = hoveredWindowRect {
             let fullPath = NSBezierPath(rect: bounds)
             let holePath = NSBezierPath(rect: winRect)
@@ -532,7 +633,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
 
     private func drawPromptBanner() {
         let text: String
-        switch mode {
+        switch activeMode {
         case .ocrOnly:
             text = OmniL10n.loc("拖拽框选或单击窗口识别文字 · 按 ESC 取消")
         case .ocrTranslate:
@@ -543,6 +644,12 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             text = OmniL10n.loc("拖拽框选区域直接发图给多模态 AI 分析 · 按 ESC 取消")
         case .pipelineRegion:
             text = OmniL10n.loc("拖拽框选区域或单击窗口以继续动作链 · 按 ESC 取消")
+        case .scrollCapture:
+            text = OmniL10n.loc("拖拽框选长截图区域 · 选定后支持手动滚屏或自动滚屏 · 按 ESC 取消")
+        case .recordRegion:
+            text = OmniL10n.loc("拖拽框选区域开始录制 · 可微调选区后按 ↩ · 按 ESC 取消")
+        case .watchTranslate:
+            text = OmniL10n.loc("拖拽框选字幕或文本区域开始实时翻译 · 按 ESC 取消")
         case .interactive:
             text = OmniL10n.loc("拖拽框选区域或单击高亮窗口 · 按 C 取色 · ESC 取消")
         }
@@ -676,7 +783,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
 
         if let sel = normalizedSelection {
             if event.clickCount == 2 && activeTool == .none && sel.contains(pt) {
-                commitCopy()
+                commitPrimaryAction()
                 return
             }
 
@@ -697,7 +804,9 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                         stepNumber: nextNumber
                     )
                     annotations.append(stamp)
+                    redoStack.removeAll()
                     toolbarState.canUndo = true
+                    toolbarState.canRedo = false
                     dragMode = .none
                     needsDisplay = true
                     return
@@ -744,7 +853,9 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
 
         cancelAutoRedact()
         annotations.removeAll()
+        redoStack.removeAll()
         toolbarState.canUndo = false
+        toolbarState.canRedo = false
         activeTool = .none
         toolbarState.activeTool = .none
         selectionRect = CGRect(origin: pt, size: .zero)
@@ -821,7 +932,9 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         case .drawingAnnotation:
             if let item = activeAnnotation {
                 annotations.append(item)
+                redoStack.removeAll()
                 toolbarState.canUndo = !annotations.isEmpty
+                toolbarState.canRedo = false
                 activeAnnotation = nil
             }
         case .creatingSelection:
@@ -832,7 +945,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                     selectionRect = nil
                 }
             }
-            if mode == .pipelineRegion {
+            if activeMode == .pipelineRegion {
                 if let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
                     dragMode = .none
                     commitCopy()
@@ -843,17 +956,17 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                     needsDisplay = true
                 }
                 return
-            } else if (mode == .ocrOnly || mode == .ocrToAI || mode == .visionToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
+            } else if (activeMode == .ocrOnly || activeMode == .ocrToAI || activeMode == .visionToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
                 dragMode = .none
                 commitOCR()
                 return
-            } else if mode == .ocrTranslate, let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
+            } else if activeMode == .ocrTranslate, let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
                 dragMode = .none
                 commitTranslate()
                 return
             }
         case .movingSelection, .resizing:
-            if mode == .pipelineRegion {
+            if activeMode == .pipelineRegion {
                 if let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
                     dragMode = .none
                     commitCopy()
@@ -864,11 +977,11 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                     needsDisplay = true
                 }
                 return
-            } else if (mode == .ocrOnly || mode == .ocrToAI || mode == .visionToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
+            } else if (activeMode == .ocrOnly || activeMode == .ocrToAI || activeMode == .visionToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
                 dragMode = .none
                 commitOCR()
                 return
-            } else if mode == .ocrTranslate, let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
+            } else if activeMode == .ocrTranslate, let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
                 dragMode = .none
                 commitTranslate()
                 return
@@ -887,16 +1000,21 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             return super.performKeyEquivalent(with: event)
         }
         let cmd = event.modifierFlags.contains(.command)
+        let shift = event.modifierFlags.contains(.shift)
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if cmd && chars == "z" {
+        if cmd && shift && chars == "z" && activeMode != .pipelineRegion {
+            redoAnnotation()
+            return true
+        }
+        if cmd && chars == "z" && activeMode != .pipelineRegion {
             undoAnnotation()
             return true
         }
-        if cmd && chars == "s" && mode != .pipelineRegion {
+        if cmd && chars == "s" && activeMode == .interactive {
             commitSave()
             return true
         }
-        if cmd && chars == "c" && normalizedSelection != nil {
+        if cmd && chars == "c" && normalizedSelection != nil && activeMode == .interactive {
             commitCopy()
             return true
         }
@@ -916,30 +1034,26 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             if selectionRect == nil, let hoveredWindowRect {
                 selectionRect = hoveredWindowRect
             }
-            commitCopy()
+            commitPrimaryAction()
             return
         }
         let cmd = event.modifierFlags.contains(.command)
+        let shift = event.modifierFlags.contains(.shift)
         let opt = event.modifierFlags.contains(.option)
         let ctrl = event.modifierFlags.contains(.control)
         let plainKey = !cmd && !opt && !ctrl
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if cmd && chars == "z" && mode != .pipelineRegion {
+        if cmd && shift && chars == "z" && activeMode == .interactive {
+            redoAnnotation()
+        } else if cmd && chars == "z" && activeMode == .interactive {
             undoAnnotation()
-        } else if cmd && chars == "s" && mode != .pipelineRegion {
+        } else if cmd && chars == "s" && activeMode == .interactive {
             commitSave()
-        } else if cmd && chars == "c" && normalizedSelection != nil {
+        } else if cmd && chars == "c" && normalizedSelection != nil && activeMode == .interactive {
             commitCopy()
-        } else if plainKey && chars == "r" {
-            cancelAutoRedact()
-            annotations.removeAll()
-            toolbarState.canUndo = false
-            activeTool = .none
-            toolbarState.activeTool = .none
-            selectionRect = nil
-            toolbarHost?.isHidden = true
-            needsDisplay = true
-        } else if mode == .pipelineRegion {
+        } else if plainKey && chars == "r" && activeMode != .pipelineRegion {
+            resetSelectionToHover()
+        } else if activeMode == .pipelineRegion {
             return
         } else if plainKey && chars == "p" {
             commitPin()
@@ -949,7 +1063,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             commitTranslate()
         } else if plainKey && chars == "l" && normalizedSelection != nil {
             commitScrollCapture()
-        } else if plainKey && chars == "m" && normalizedSelection != nil {
+        } else if plainKey && chars == "m" && normalizedSelection != nil && activeMode == .interactive {
             performSmartAutoRedact()
         } else if plainKey && chars == "b" && normalizedSelection != nil {
             commitBeautify()
@@ -961,10 +1075,32 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         }
     }
 
+    private func resetSelectionToHover() {
+        cancelAutoRedact()
+        annotations.removeAll()
+        redoStack.removeAll()
+        toolbarState.canUndo = false
+        toolbarState.canRedo = false
+        activeTool = .none
+        toolbarState.activeTool = .none
+        selectionRect = nil
+        toolbarHost?.isHidden = true
+        needsDisplay = true
+    }
+
     private func undoAnnotation() {
-        guard !annotations.isEmpty else { return }
-        annotations.removeLast()
+        guard let last = annotations.popLast() else { return }
+        redoStack.append(last)
         toolbarState.canUndo = !annotations.isEmpty
+        toolbarState.canRedo = !redoStack.isEmpty
+        needsDisplay = true
+    }
+
+    private func redoAnnotation() {
+        guard let item = redoStack.popLast() else { return }
+        annotations.append(item)
+        toolbarState.canUndo = !annotations.isEmpty
+        toolbarState.canRedo = !redoStack.isEmpty
         needsDisplay = true
     }
 
@@ -1012,7 +1148,9 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             )
             item.text = value
             annotations.append(item)
+            redoStack.removeAll()
             toolbarState.canUndo = true
+            toolbarState.canRedo = false
             needsDisplay = true
         }
     }
@@ -1051,11 +1189,22 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             toolbarHost.layoutSubtreeIfNeeded()
             size = toolbarHost.fittingSize
         }
+        let maxBottomY: CGFloat = {
+            if let switcher = modeSwitcherHost, !switcher.isHidden {
+                return switcher.frame.minY - 12
+            }
+            return bounds.height - 12
+        }()
         var x = sel.maxX - size.width
         x = max(12, min(bounds.width - size.width - 12, x))
         var y = sel.maxY + 10
-        if y + size.height > bounds.height - 12 {
-            y = max(12, sel.minY - size.height - 10)
+        if y + size.height > maxBottomY {
+            let aboveY = sel.minY - size.height - 10
+            if aboveY >= 12 {
+                y = aboveY
+            } else {
+                y = max(12, maxBottomY - size.height)
+            }
         }
         toolbarHost.frame = NSRect(origin: CGPoint(x: x, y: y), size: size)
         toolbarHost.isHidden = false
@@ -1328,7 +1477,9 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             // Replace any previous auto-redact batch so pressing M twice doesn't create duplicate undo entries
             self.annotations.removeAll { $0.tool == .redactRect }
             self.annotations.append(item)
+            self.redoStack.removeAll()
             self.toolbarState.canUndo = true
+            self.toolbarState.canRedo = false
             self.needsDisplay = true
             ToastHUDController.shared.show(
                 message: OmniL10n.locf("已自动打码 %@ 处敏感信息（⌘Z 可撤销）", "\(detectedRects.count)"),
@@ -1381,6 +1532,29 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         return ctx.makeImage() ?? cropped
     }
 
+    private func commitPrimaryAction() {
+        switch activeMode {
+        case .scrollCapture:
+            commitScrollCapture()
+        case .recordRegion:
+            commitRecordRegion()
+        case .watchTranslate:
+            commitWatchTranslate()
+        default:
+            commitCopy()
+        }
+    }
+
+    private func selectionRegionInScreenPoints() -> CGRect? {
+        guard let sel = normalizedSelection else { return nil }
+        return CGRect(
+            x: sel.minX,
+            y: screenFrame.height - sel.maxY,
+            width: sel.width,
+            height: sel.height
+        )
+    }
+
     private func commitCopy() {
         guard guardNotAutoRedacting(), let img = renderFinalCroppedImage() else { return }
         onCopy(img)
@@ -1403,24 +1577,28 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func commitOCR() {
-        guard let img = renderFinalCroppedImage() else { return }
+        guard guardNotAutoRedacting(), let img = renderFinalCroppedImage() else { return }
         onOCR(img)
     }
 
     private func commitTranslate() {
-        guard let img = renderFinalCroppedImage() else { return }
+        guard guardNotAutoRedacting(), let img = renderFinalCroppedImage() else { return }
         onTranslate(img)
     }
 
     private func commitScrollCapture() {
-        guard let sel = normalizedSelection else { return }
-        let regionPoints = CGRect(
-            x: sel.minX,
-            y: screenFrame.height - sel.maxY,
-            width: sel.width,
-            height: sel.height
-        )
+        guard let regionPoints = selectionRegionInScreenPoints() else { return }
         onScrollCapture?(regionPoints)
+    }
+
+    private func commitRecordRegion() {
+        guard let regionPoints = selectionRegionInScreenPoints() else { return }
+        onRecordRegion?(regionPoints)
+    }
+
+    private func commitWatchTranslate() {
+        guard let regionPoints = selectionRegionInScreenPoints() else { return }
+        onWatchTranslate?(regionPoints)
     }
 
     private func commitBeautify() {
@@ -1429,12 +1607,12 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func commitVisionAI() {
-        guard let img = renderFinalCroppedImage(), let onVisionAI else { return }
+        guard guardNotAutoRedacting(), let img = renderFinalCroppedImage(), let onVisionAI else { return }
         onVisionAI(img)
     }
 
     private func commitOCRAI(action: AIQuickActionKind) {
-        guard let img = renderFinalCroppedImage(), let onOCRAI else { return }
+        guard guardNotAutoRedacting(), let img = renderFinalCroppedImage(), let onOCRAI else { return }
         onOCRAI(img, action)
     }
 }
@@ -1442,24 +1620,34 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
 @Observable
 @MainActor
 private final class ScreenshotToolbarState {
+    var activeMode: ScreenshotCaptureMode = .interactive
+    var hasScrollCapture: Bool = false
+    var hasRecordRegion: Bool = false
+    var hasWatchTranslate: Bool = false
     var activeTool: AnnotationTool = .none
     var activeColor: NSColor = NSColor(srgbRed: 1.0, green: 0.23, blue: 0.19, alpha: 1.0)
     var strokeWidth: CGFloat = 3.5
     var canUndo: Bool = false
+    var canRedo: Bool = false
     var isAIReady: Bool = false
     var isAutoRedacting: Bool = false
     var compactLabels: Bool = false
 
+    var onSelectMode: ((ScreenshotCaptureMode) -> Void)?
     var onSelectTool: ((AnnotationTool) -> Void)?
     var onSelectColor: ((NSColor) -> Void)?
     var onSelectWidth: ((CGFloat) -> Void)?
     var onUndo: (() -> Void)?
+    var onRedo: (() -> Void)?
+    var onResetSelection: (() -> Void)?
     var onCopy: (() -> Void)?
     var onSave: (() -> Void)?
     var onPin: (() -> Void)?
     var onOCR: (() -> Void)?
     var onTranslate: (() -> Void)?
     var onScrollCapture: (() -> Void)?
+    var onRecordRegion: (() -> Void)?
+    var onWatchTranslate: (() -> Void)?
     var onAutoRedact: (() -> Void)?
     var onBeautify: (() -> Void)?
     var onVisionAI: (() -> Void)?
@@ -1467,8 +1655,78 @@ private final class ScreenshotToolbarState {
     var onCancel: (() -> Void)?
 }
 
+private struct CaptureModeSwitcherView: View {
+    let state: ScreenshotToolbarState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var modePillNS
+
+    private struct ModeOption: Identifiable {
+        let mode: ScreenshotCaptureMode
+        let title: String
+        let icon: String
+        let tint: Color
+        var id: String { title }
+    }
+
+    private var options: [ModeOption] {
+        var list = [ModeOption(mode: .interactive, title: OmniL10n.loc("截图"), icon: "camera.viewfinder", tint: .accentColor)]
+        if state.hasScrollCapture {
+            list.append(ModeOption(mode: .scrollCapture, title: OmniL10n.loc("长截图"), icon: "rectangle.expand.vertical", tint: .pink))
+        }
+        if state.hasRecordRegion {
+            list.append(ModeOption(mode: .recordRegion, title: OmniL10n.loc("录屏"), icon: "record.circle", tint: .red))
+        }
+        if state.hasWatchTranslate {
+            list.append(ModeOption(mode: .watchTranslate, title: OmniL10n.loc("区域翻译"), icon: "captions.bubble", tint: .indigo))
+        }
+        return list
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(options) { item in
+                let isSelected = state.activeMode == item.mode
+                Button {
+                    withAnimation(OmniMotion.animation(OmniMotion.snappy, reducedMotion: reduceMotion)) {
+                        state.onSelectMode?(item.mode)
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: item.icon)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(isSelected ? .white : item.tint)
+                        Text(item.title)
+                            .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? .white : .primary)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background {
+                        if isSelected {
+                            Capsule(style: .continuous)
+                                .fill(item.tint)
+                                .matchedGeometryEffect(id: "captureModePill", in: modePillNS)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(VisualEffectView(material: .hudWindow, blendingMode: .withinWindow))
+        .clipShape(Capsule(style: .continuous))
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.32), radius: 14, y: 6)
+    }
+}
+
 private struct ScreenshotToolbarView: View {
     let state: ScreenshotToolbarState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let colors: [NSColor] = [
         NSColor(srgbRed: 1.0, green: 0.23, blue: 0.19, alpha: 1.0),
@@ -1479,149 +1737,254 @@ private struct ScreenshotToolbarView: View {
     ]
 
     var body: some View {
-        HStack(spacing: 5) {
-            toolButton(.rectangle, icon: "rectangle", help: OmniL10n.loc("矩形框"))
-            toolButton(.ellipse, icon: "circle", help: OmniL10n.loc("椭圆"))
-            toolButton(.arrow, icon: "arrow.up.right", help: OmniL10n.loc("箭头"))
-            toolButton(.pen, icon: "pencil.tip", help: OmniL10n.loc("画笔"))
-            toolButton(.highlighter, icon: "highlighter", help: OmniL10n.loc("荧光笔"))
-            toolButton(.stepStamp, icon: "1.circle.fill", help: OmniL10n.loc("序号标注 ①②③"))
-            toolButton(.mosaic, icon: "checkerboard.rectangle", help: OmniL10n.loc("像素马赛克"))
+        Group {
+            switch state.activeMode {
+            case .scrollCapture:
+                regionConfirmBar(
+                    title: OmniL10n.loc("开始长截图"),
+                    icon: "rectangle.expand.vertical",
+                    tint: .pink,
+                    action: { state.onScrollCapture?() }
+                )
+            case .recordRegion:
+                regionConfirmBar(
+                    title: OmniL10n.loc("开始录屏"),
+                    icon: "record.circle.fill",
+                    tint: .red,
+                    action: { state.onRecordRegion?() }
+                )
+            case .watchTranslate:
+                regionConfirmBar(
+                    title: OmniL10n.loc("开始区域翻译"),
+                    icon: "captions.bubble.fill",
+                    tint: .indigo,
+                    action: { state.onWatchTranslate?() }
+                )
+            default:
+                screenshotBar
+            }
+        }
+        .background(VisualEffectView(material: .hudWindow, blendingMode: .withinWindow))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+        .animation(OmniMotion.animation(OmniMotion.snappy, reducedMotion: reduceMotion), value: state.activeTool)
+        .animation(OmniMotion.animation(OmniMotion.snappy, reducedMotion: reduceMotion), value: state.activeMode)
+    }
+
+    private func regionConfirmBar(title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
             Button {
-                state.onAutoRedact?()
+                state.onResetSelection?()
             } label: {
-                Group {
-                    if state.isAutoRedacting {
-                        ProgressView()
-                            .controlSize(.mini)
-                    } else {
-                        Image(systemName: "eye.slash.fill")
-                            .font(.system(size: 12.5, weight: .medium))
-                    }
-                }
-                .frame(width: 25, height: 25)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.07)))
-                .foregroundStyle(.orange)
+                Label(OmniL10n.loc("重选 (R)"), systemImage: "arrow.counterclockwise")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.08)))
             }
             .buttonStyle(.plain)
-            .disabled(state.isAutoRedacting)
-            .help(OmniL10n.loc("一键智能打码敏感信息 (M)"))
-            toolButton(.text, icon: "textformat", help: OmniL10n.loc("画布文字标注"))
-
-            Divider().frame(height: 18)
-
-            HStack(spacing: 3) {
-                widthButton(2.0, size: 5, help: OmniL10n.loc("细线"))
-                widthButton(3.5, size: 8, help: OmniL10n.loc("中线"))
-                widthButton(6.0, size: 11, help: OmniL10n.loc("粗线"))
-            }
-
-            HStack(spacing: 4) {
-                ForEach(Array(colors.enumerated()), id: \.offset) { _, color in
-                    let isSelected = state.activeColor == color
-                    Button {
-                        state.onSelectColor?(color)
-                    } label: {
-                        Circle()
-                            .fill(Color(nsColor: color))
-                            .frame(width: 13, height: 13)
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(Color.white, lineWidth: isSelected ? 2 : 0.7)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            Divider().frame(height: 18)
-
-            Button {
-                state.onUndo?()
-            } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.system(size: 12.5))
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .disabled(!state.canUndo)
-            .help(OmniL10n.loc("撤销 (⌘Z)"))
-
-            Divider().frame(height: 18)
-
-            actionButton(OmniL10n.loc("贴图"), icon: "pin.fill", tint: .orange) { state.onPin?() }
-            actionButton("OCR", icon: "text.viewfinder", tint: .blue) { state.onOCR?() }
-            actionButton(OmniL10n.loc("翻译"), icon: "character.book.closed.fill", tint: .indigo) { state.onTranslate?() }
-            actionButton(OmniL10n.loc("长截图"), icon: "rectangle.expand.vertical", tint: .pink, help: OmniL10n.loc("滚动长截图 (L)")) { state.onScrollCapture?() }
-            actionButton(OmniL10n.loc("美化"), icon: "photo.artframe", tint: .teal, help: OmniL10n.loc("美化画布：渐变背景/圆角/阴影 (B)")) { state.onBeautify?() }
-            if state.isAIReady {
-                Menu {
-                    Button {
-                        state.onVisionAI?()
-                    } label: {
-                        Label(OmniL10n.loc("AI 识图分析"), systemImage: "sparkle.magnifyingglass")
-                    }
-                    Button {
-                        state.onOCRAI?(.ocrDigest)
-                    } label: {
-                        Label(OmniL10n.loc("OCR 提取并总结"), systemImage: "text.viewfinder")
-                    }
-                    Button {
-                        state.onOCRAI?(.explainError)
-                    } label: {
-                        Label(OmniL10n.loc("OCR 报错诊断"), systemImage: "ladybug.fill")
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.purple)
-                        Text("AI")
-                            .font(.system(size: 11.5, weight: .semibold))
-                    }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.purple.opacity(0.16)))
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help(OmniL10n.loc("AI 识图 / OCR 分析 (A)"))
-            }
-            actionButton(OmniL10n.loc("保存"), icon: "square.and.arrow.down", tint: .secondary) { state.onSave?() }
 
             Button {
                 state.onCancel?()
             } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 26, height: 26)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.08)))
+                Text(OmniL10n.loc("取消 (ESC)"))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.08)))
             }
             .buttonStyle(.plain)
-            .help(OmniL10n.loc("取消 (ESC)"))
 
-            Button {
-                state.onCopy?()
-            } label: {
-                Label(OmniL10n.loc("复制"), systemImage: "checkmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.accentColor))
-                    .foregroundStyle(.white)
+            Button(action: action) {
+                HStack(spacing: 5) {
+                    Image(systemName: icon)
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("\(title) (↩)")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tint))
+                .foregroundStyle(.white)
             }
             .buttonStyle(.plain)
-            .help(OmniL10n.loc("复制截图 (↩)"))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(VisualEffectView(material: .hudWindow, blendingMode: .withinWindow))
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+    }
+
+    private var screenshotBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                toolButton(.rectangle, icon: "rectangle", help: OmniL10n.loc("矩形框"))
+                toolButton(.ellipse, icon: "circle", help: OmniL10n.loc("椭圆"))
+                toolButton(.arrow, icon: "arrow.up.right", help: OmniL10n.loc("箭头"))
+                toolButton(.pen, icon: "pencil.tip", help: OmniL10n.loc("画笔"))
+                toolButton(.highlighter, icon: "highlighter", help: OmniL10n.loc("荧光笔"))
+                toolButton(.stepStamp, icon: "1.circle.fill", help: OmniL10n.loc("序号标注 ①②③"))
+                toolButton(.mosaic, icon: "checkerboard.rectangle", help: OmniL10n.loc("像素马赛克"))
+                Button {
+                    state.onAutoRedact?()
+                } label: {
+                    Group {
+                        if state.isAutoRedacting {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Image(systemName: "eye.slash.fill")
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                    }
+                    .frame(width: 25, height: 25)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.07)))
+                    .foregroundStyle(.orange)
+                }
+                .buttonStyle(.plain)
+                .disabled(state.isAutoRedacting)
+                .help(OmniL10n.loc("一键智能打码敏感信息 (M)"))
+                toolButton(.text, icon: "textformat", help: OmniL10n.loc("画布文字标注"))
+
+                Divider().frame(height: 18)
+
+                Button {
+                    state.onUndo?()
+                } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.system(size: 12.5))
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .disabled(!state.canUndo)
+                .help(OmniL10n.loc("撤销 (⌘Z)"))
+
+                Button {
+                    state.onRedo?()
+                } label: {
+                    Image(systemName: "arrow.uturn.forward")
+                        .font(.system(size: 12.5))
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .disabled(!state.canRedo)
+                .help(OmniL10n.loc("重做 (⇧⌘Z)"))
+
+                Divider().frame(height: 18)
+
+                actionButton(OmniL10n.loc("贴图"), icon: "pin.fill", tint: .orange) { state.onPin?() }
+                actionButton("OCR", icon: "text.viewfinder", tint: .blue) { state.onOCR?() }
+                actionButton(OmniL10n.loc("翻译"), icon: "character.book.closed.fill", tint: .indigo) { state.onTranslate?() }
+                actionButton(OmniL10n.loc("长截图"), icon: "rectangle.expand.vertical", tint: .pink, help: OmniL10n.loc("滚动长截图 (L)")) { state.onScrollCapture?() }
+                actionButton(OmniL10n.loc("美化"), icon: "photo.artframe", tint: .teal, help: OmniL10n.loc("美化画布：渐变背景/圆角/阴影 (B)")) { state.onBeautify?() }
+                if state.isAIReady {
+                    Menu {
+                        Button {
+                            state.onVisionAI?()
+                        } label: {
+                            Label(OmniL10n.loc("AI 识图分析"), systemImage: "sparkle.magnifyingglass")
+                        }
+                        Button {
+                            state.onOCRAI?(.ocrDigest)
+                        } label: {
+                            Label(OmniL10n.loc("OCR 提取并总结"), systemImage: "text.viewfinder")
+                        }
+                        Button {
+                            state.onOCRAI?(.explainError)
+                        } label: {
+                            Label(OmniL10n.loc("OCR 报错诊断"), systemImage: "ladybug.fill")
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.purple)
+                            Text("AI")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.purple.opacity(0.16)))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help(OmniL10n.loc("AI 识图 / OCR 分析 (A)"))
+                }
+                actionButton(OmniL10n.loc("保存"), icon: "square.and.arrow.down", tint: .secondary) { state.onSave?() }
+
+                Button {
+                    state.onCancel?()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 26, height: 26)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                .help(OmniL10n.loc("取消 (ESC)"))
+
+                Button {
+                    state.onCopy?()
+                } label: {
+                    Label(OmniL10n.loc("复制"), systemImage: "checkmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(Color.accentColor))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .help(OmniL10n.loc("复制截图 (↩)"))
+            }
+
+            if state.activeTool != .none {
+                HStack(spacing: 10) {
+                    HStack(spacing: 4) {
+                        widthButton(2.0, size: 5, help: OmniL10n.loc("细线"))
+                        widthButton(3.5, size: 8, help: OmniL10n.loc("中线"))
+                        widthButton(6.0, size: 11, help: OmniL10n.loc("粗线"))
+                    }
+                    Divider().frame(height: 14)
+                    HStack(spacing: 5) {
+                        ForEach(Array(colors.enumerated()), id: \.offset) { _, color in
+                            let isSelected = state.activeColor == color
+                            Button {
+                                state.onSelectColor?(color)
+                            } label: {
+                                Circle()
+                                    .fill(Color(nsColor: color))
+                                    .frame(width: 14, height: 14)
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(Color.white, lineWidth: isSelected ? 2 : 0.7)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Spacer(minLength: 6)
+                    Text(OmniL10n.loc("按 R 重选区域"))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                    Button {
+                        state.onSelectTool?(.none)
+                    } label: {
+                        Text(OmniL10n.loc("完成"))
+                            .font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.09)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 2)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
     }
 
     private func toolButton(_ tool: AnnotationTool, icon: String, help: String) -> some View {

@@ -1,6 +1,7 @@
 @preconcurrency import AVFoundation
 import AppKit
 import OmniKitCore
+import SwiftUI
 
 enum CameraBubbleShape: String {
     case roundedRect
@@ -19,6 +20,32 @@ enum CameraBubbleSize: CGFloat, CaseIterable {
         case .large: return OmniL10n.loc("大尺寸")
         }
     }
+
+    var next: CameraBubbleSize {
+        switch self {
+        case .small: return .medium
+        case .medium: return .large
+        case .large: return .small
+        }
+    }
+}
+
+private final class AtomicCameraToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: Int = 0
+
+    func advance() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        current &+= 1
+        return current
+    }
+
+    func matches(_ token: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return current == token
+    }
 }
 
 /// Floating camera preview bubble shown while screen recording (draggable PiP companion).
@@ -28,6 +55,13 @@ enum CameraBubbleSize: CGFloat, CaseIterable {
 final class CameraOverlayController {
     static let shared = CameraOverlayController()
 
+    private enum DefaultsKeys {
+        static let shape = "omnikit.cameraBubble.shape"
+        static let size = "omnikit.cameraBubble.size"
+        static let mirrored = "omnikit.cameraBubble.mirrored"
+        static let deviceID = "omnikit.cameraBubble.deviceID"
+    }
+
     private var panel: NSPanel?
     private var containerView: CameraBubbleContainerView?
     private var session: AVCaptureSession?
@@ -35,10 +69,21 @@ final class CameraOverlayController {
     private var targetScreen: NSScreen?
     private var targetCropRect: CGRect?
 
-    private var shape: CameraBubbleShape = .roundedRect
-    private var bubbleSize: CameraBubbleSize = .medium
-    private var isMirrored: Bool = true
-    private var selectedDeviceID: String?
+    private let sessionQueue = DispatchQueue(label: "com.omnikit.camera.session", qos: .userInitiated)
+    private let tokenBox = AtomicCameraToken()
+
+    private var shape: CameraBubbleShape {
+        didSet { UserDefaults.standard.set(shape.rawValue, forKey: DefaultsKeys.shape) }
+    }
+    private var bubbleSize: CameraBubbleSize {
+        didSet { UserDefaults.standard.set(Double(bubbleSize.rawValue), forKey: DefaultsKeys.size) }
+    }
+    private var isMirrored: Bool {
+        didSet { UserDefaults.standard.set(isMirrored, forKey: DefaultsKeys.mirrored) }
+    }
+    private var selectedDeviceID: String? {
+        didSet { UserDefaults.standard.set(selectedDeviceID, forKey: DefaultsKeys.deviceID) }
+    }
 
     /// Window ID included in ScreenCaptureKit filters when camera PiP is enabled.
     var overlayWindowID: CGWindowID? {
@@ -46,20 +91,43 @@ final class CameraOverlayController {
         return CGWindowID(panel.windowNumber)
     }
 
-    private init() {}
+    private init() {
+        let d = UserDefaults.standard
+        if let rawShape = d.string(forKey: DefaultsKeys.shape),
+           let parsedShape = CameraBubbleShape(rawValue: rawShape) {
+            self.shape = parsedShape
+        } else {
+            self.shape = .roundedRect
+        }
+        let rawSize = d.double(forKey: DefaultsKeys.size)
+        if rawSize > 0, let parsedSize = CameraBubbleSize(rawValue: CGFloat(rawSize)) {
+            self.bubbleSize = parsedSize
+        } else {
+            self.bubbleSize = .medium
+        }
+        self.isMirrored = d.object(forKey: DefaultsKeys.mirrored) as? Bool ?? true
+        self.selectedDeviceID = d.string(forKey: DefaultsKeys.deviceID)
+    }
 
     func show(on screen: NSScreen? = nil, cropRect: CGRect? = nil) {
         targetScreen = screen
         targetCropRect = cropRect
-        guard panel == nil else { return }
+        guard panel == nil else {
+            containerView?.snapTargetBoundsProvider = { [weak self] _ in
+                self?.resolvedSnapBounds(for: NSEvent.mouseLocation)
+            }
+            return
+        }
+        let token = tokenBox.advance()
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
-            buildAndShow()
+            buildAndShow(expectedToken: token)
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 Task { @MainActor [weak self] in
+                    guard let self, self.tokenBox.matches(token) else { return }
                     if granted {
-                        self?.buildAndShow()
+                        self.buildAndShow(expectedToken: token)
                     } else {
                         ToastHUDController.shared.show(message: OmniL10n.loc("未获得摄像头权限，已跳过摄像头预览"), symbol: "video.slash", accent: .orange)
                     }
@@ -71,14 +139,25 @@ final class CameraOverlayController {
     }
 
     func hide() {
-        session?.stopRunning()
+        _ = tokenBox.advance()
+        let sessionToStop = session
         session = nil
+        previewLayer?.session = nil
         previewLayer = nil
         containerView = nil
         let closingPanel = panel
         panel = nil
         targetScreen = nil
         targetCropRect = nil
+
+        if let sessionToStop {
+            sessionQueue.async {
+                if sessionToStop.isRunning {
+                    sessionToStop.stopRunning()
+                }
+            }
+        }
+
         guard let closingPanel else { return }
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = OmniMotion.isReducedMotionEnabled ? 0.12 : 0.15
@@ -91,7 +170,7 @@ final class CameraOverlayController {
         })
     }
 
-    private func discoveredVideoDevices() -> [AVCaptureDevice] {
+    private nonisolated static func discoveredVideoDevices() -> [AVCaptureDevice] {
         var types: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera]
         if #available(macOS 14.0, *) {
             types.append(contentsOf: [.continuityCamera, .external])
@@ -103,13 +182,13 @@ final class CameraOverlayController {
         ).devices
     }
 
-    private func buildAndShow() {
-        let devices = discoveredVideoDevices()
+    private func buildAndShow(expectedToken: Int) {
+        guard tokenBox.matches(expectedToken) else { return }
+        let devices = Self.discoveredVideoDevices()
         let device = devices.first(where: { $0.uniqueID == selectedDeviceID })
             ?? AVCaptureDevice.default(for: .video)
             ?? devices.first
-        guard let device,
-              let input = try? AVCaptureDeviceInput(device: device) else {
+        guard let device else {
             ToastHUDController.shared.show(message: OmniL10n.loc("未找到可用摄像头"), symbol: "video.slash", accent: .orange)
             return
         }
@@ -117,8 +196,6 @@ final class CameraOverlayController {
 
         let session = AVCaptureSession()
         session.sessionPreset = .medium
-        guard session.canAddInput(input) else { return }
-        session.addInput(input)
 
         let size = currentPixelSize()
         let origin = initialOrigin(for: size)
@@ -140,6 +217,30 @@ final class CameraOverlayController {
         container.menuBuilder = { [weak self] in
             self?.buildContextMenu() ?? NSMenu()
         }
+        container.snapTargetBoundsProvider = { [weak self] mousePoint in
+            self?.resolvedSnapBounds(for: mousePoint)
+        }
+        container.hoverActions = CameraHoverActions(
+            onToggleShape: { [weak self] in
+                guard let self else { return }
+                self.shape = (self.shape == .roundedRect) ? .circle : .roundedRect
+                self.applyLayoutUpdate()
+            },
+            onCycleSize: { [weak self] in
+                guard let self else { return }
+                self.bubbleSize = self.bubbleSize.next
+                self.applyLayoutUpdate()
+            },
+            onToggleMirror: { [weak self] in
+                guard let self else { return }
+                self.isMirrored.toggle()
+                self.applyMirrorTransform()
+            },
+            onClose: { [weak self] in
+                self?.hide()
+            }
+        )
+
         container.wantsLayer = true
         container.layer?.cornerRadius = currentCornerRadius(for: size)
         container.layer?.masksToBounds = true
@@ -151,6 +252,7 @@ final class CameraOverlayController {
         preview.videoGravity = .resizeAspectFill
         preview.frame = container.bounds
         container.layer?.addSublayer(preview)
+        container.installHoverControlsOverlay()
 
         panel.contentView = container
         self.session = session
@@ -165,9 +267,53 @@ final class CameraOverlayController {
             ctx.timingFunction = OmniMotion.appleEaseOut
             panel.animator().alphaValue = 1
         }
-        DispatchQueue.global(qos: .userInitiated).async { [weak session] in
-            session?.startRunning()
+
+        let tokenBox = self.tokenBox
+        sessionQueue.async {
+            guard tokenBox.matches(expectedToken) else { return }
+            guard let input = try? AVCaptureDeviceInput(device: device) else {
+                Task { @MainActor in
+                    if tokenBox.matches(expectedToken) {
+                        ToastHUDController.shared.show(message: OmniL10n.loc("未找到可用摄像头"), symbol: "video.slash", accent: .orange)
+                        CameraOverlayController.shared.hide()
+                    }
+                }
+                return
+            }
+            session.beginConfiguration()
+            if session.canAddInput(input) {
+                session.addInput(input)
+            }
+            session.commitConfiguration()
+            guard tokenBox.matches(expectedToken) else { return }
+            session.startRunning()
         }
+    }
+
+    private func resolvedSnapBounds(for mousePoint: NSPoint) -> (snapBounds: CGRect, dragClampBounds: CGRect, inset: CGFloat) {
+        let desktopBounds = NSScreen.screens.reduce(CGRect.null) { acc, s in
+            acc.isNull ? s.frame : acc.union(s.frame)
+        }
+        let activeScreen = NSScreen.screens.first(where: { $0.frame.contains(mousePoint) })
+            ?? targetScreen
+            ?? panel?.screen
+            ?? NSScreen.main
+        let visible = activeScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let clamp = desktopBounds.isNull ? visible : desktopBounds
+
+        if let screen = targetScreen,
+           let crop = targetCropRect,
+           crop.width >= 160,
+           crop.height >= 120 {
+            let cropScreen = NSRect(
+                x: screen.frame.minX + crop.minX,
+                y: screen.frame.minY + crop.minY,
+                width: crop.width,
+                height: crop.height
+            )
+            return (snapBounds: cropScreen, dragClampBounds: clamp, inset: 10)
+        }
+        return (snapBounds: visible, dragClampBounds: clamp, inset: 18)
     }
 
     private func currentPixelSize() -> NSSize {
@@ -222,6 +368,7 @@ final class CameraOverlayController {
         CATransaction.setDisableActions(true)
         previewLayer.frame = containerView.bounds
         CATransaction.commit()
+        containerView.layoutHoverControls()
     }
 
     private func applyMirrorTransform() {
@@ -234,20 +381,22 @@ final class CameraOverlayController {
 
     private func switchCameraDevice(uniqueID: String) {
         guard let session else { return }
-        let devices = discoveredVideoDevices()
-        guard let newDevice = devices.first(where: { $0.uniqueID == uniqueID }),
-              let newInput = try? AVCaptureDeviceInput(device: newDevice) else {
+        let devices = Self.discoveredVideoDevices()
+        guard let newDevice = devices.first(where: { $0.uniqueID == uniqueID }) else {
             return
         }
         selectedDeviceID = newDevice.uniqueID
-        session.beginConfiguration()
-        for existing in session.inputs {
-            session.removeInput(existing)
+        sessionQueue.async {
+            guard let newInput = try? AVCaptureDeviceInput(device: newDevice) else { return }
+            session.beginConfiguration()
+            for existing in session.inputs {
+                session.removeInput(existing)
+            }
+            if session.canAddInput(newInput) {
+                session.addInput(newInput)
+            }
+            session.commitConfiguration()
         }
-        if session.canAddInput(newInput) {
-            session.addInput(newInput)
-        }
-        session.commitConfiguration()
     }
 
     private func buildContextMenu() -> NSMenu {
@@ -283,7 +432,7 @@ final class CameraOverlayController {
         mirrorItem.target = actionTarget
         menu.addItem(mirrorItem)
 
-        let devices = discoveredVideoDevices()
+        let devices = Self.discoveredVideoDevices()
         if devices.count > 1 {
             let camSub = NSMenu()
             for dev in devices {
@@ -327,21 +476,118 @@ final class CameraOverlayController {
     }
 }
 
+private struct CameraHoverActions {
+    let onToggleShape: () -> Void
+    let onCycleSize: () -> Void
+    let onToggleMirror: () -> Void
+    let onClose: () -> Void
+}
+
+private struct CameraHoverControlsView: View {
+    let actions: CameraHoverActions
+
+    var body: some View {
+        HStack(spacing: 4) {
+            hoverBtn(icon: "circle.square", help: OmniL10n.loc("切换形状"), action: actions.onToggleShape)
+            hoverBtn(icon: "arrow.up.left.and.arrow.down.right", help: OmniL10n.loc("切换尺寸"), action: actions.onCycleSize)
+            hoverBtn(icon: "arrow.left.and.right.righttriangle.left.righttriangle.right", help: OmniL10n.loc("水平镜像"), action: actions.onToggleMirror)
+            hoverBtn(icon: "xmark", help: OmniL10n.loc("隐藏摄像头气泡"), tint: .red, action: actions.onClose)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Color.black.opacity(0.68)))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.65))
+    }
+
+    private func hoverBtn(icon: String, help: String, tint: Color = .white, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Color.white.opacity(0.12)))
+        }
+        .buttonStyle(OmniInteractiveButtonStyle())
+        .help(help)
+    }
+}
+
 private final class CameraBubbleContainerView: NSView {
     var menuBuilder: (() -> NSMenu)?
+    var snapTargetBoundsProvider: ((NSPoint) -> (snapBounds: CGRect, dragClampBounds: CGRect, inset: CGFloat)?)?
+    var hoverActions: CameraHoverActions?
 
     private var dragStartPoint: NSPoint = .zero
     private var grabOffset: NSPoint = .zero
     private var hasDragged = false
     private var velocitySamples: [(point: NSPoint, time: TimeInterval)] = []
+    private var hoverPillView: NSHostingView<CameraHoverControlsView>?
+    private var trackingArea: NSTrackingArea?
+
+    func installHoverControlsOverlay() {
+        guard hoverPillView == nil, let hoverActions else { return }
+        let pill = NSHostingView(rootView: CameraHoverControlsView(actions: hoverActions))
+        pill.alphaValue = 0
+        addSubview(pill)
+        hoverPillView = pill
+        layoutHoverControls()
+    }
+
+    func layoutHoverControls() {
+        guard let pill = hoverPillView else { return }
+        pill.layoutSubtreeIfNeeded()
+        let sz = pill.fittingSize
+        pill.frame = NSRect(
+            x: max(4, (bounds.width - sz.width) / 2),
+            y: 8,
+            width: sz.width,
+            height: sz.height
+        )
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        setHoverControlsVisible(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        setHoverControlsVisible(false)
+    }
+
+    private func setHoverControlsVisible(_ visible: Bool) {
+        guard let pill = hoverPillView else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = OmniMotion.isReducedMotionEnabled ? 0.10 : 0.16
+            ctx.timingFunction = OmniMotion.appleEaseOut
+            pill.animator().alphaValue = visible ? 1 : 0
+        }
+    }
 
     override func mouseDown(with event: NSEvent) {
         guard let window else {
             super.mouseDown(with: event)
             return
         }
-        // Interrupt any in-flight corner snap from the current on-screen position
-        window.setFrameOrigin(window.frame.origin)
+        // Cancel any in-flight corner snap animation immediately at the current rendered frame.
+        let currentFrame = window.frame
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            window.animator().setFrame(currentFrame, display: false)
+        }
         let screenPoint = NSEvent.mouseLocation
         dragStartPoint = screenPoint
         grabOffset = NSPoint(
@@ -363,29 +609,33 @@ private final class CameraBubbleContainerView: NSView {
         }
         guard hasDragged else { return }
 
-        let visible = (window.screen ?? NSScreen.main)?.visibleFrame
-            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let boundsInfo = snapTargetBoundsProvider?(screenPoint) ?? {
+            let vf = (NSScreen.screens.first(where: { $0.frame.contains(screenPoint) }) ?? window.screen ?? NSScreen.main)?.visibleFrame
+                ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            return (vf, vf, 18)
+        }()
+        let clampBounds = boundsInfo.dragClampBounds
         let rawOrigin = CGPoint(x: screenPoint.x - grabOffset.x, y: screenPoint.y - grabOffset.y)
 
-        let minX = visible.minX + 6
-        let maxX = max(minX, visible.maxX - window.frame.width - 6)
-        let minY = visible.minY + 6
-        let maxY = max(minY, visible.maxY - window.frame.height - 6)
+        let minX = clampBounds.minX + 6
+        let maxX = max(minX, clampBounds.maxX - window.frame.width - 6)
+        let minY = clampBounds.minY + 6
+        let maxY = max(minY, clampBounds.maxY - window.frame.height - 6)
 
         let dampedX: CGFloat
         if rawOrigin.x < minX {
-            dampedX = minX + FluidPhysicsEngine.rubberband(overshoot: rawOrigin.x - minX, dimension: visible.width)
+            dampedX = minX + FluidPhysicsEngine.rubberband(overshoot: rawOrigin.x - minX, dimension: clampBounds.width)
         } else if rawOrigin.x > maxX {
-            dampedX = maxX + FluidPhysicsEngine.rubberband(overshoot: rawOrigin.x - maxX, dimension: visible.width)
+            dampedX = maxX + FluidPhysicsEngine.rubberband(overshoot: rawOrigin.x - maxX, dimension: clampBounds.width)
         } else {
             dampedX = rawOrigin.x
         }
 
         let dampedY: CGFloat
         if rawOrigin.y < minY {
-            dampedY = minY + FluidPhysicsEngine.rubberband(overshoot: rawOrigin.y - minY, dimension: visible.height)
+            dampedY = minY + FluidPhysicsEngine.rubberband(overshoot: rawOrigin.y - minY, dimension: clampBounds.height)
         } else if rawOrigin.y > maxY {
-            dampedY = maxY + FluidPhysicsEngine.rubberband(overshoot: rawOrigin.y - maxY, dimension: visible.height)
+            dampedY = maxY + FluidPhysicsEngine.rubberband(overshoot: rawOrigin.y - maxY, dimension: clampBounds.height)
         } else {
             dampedY = rawOrigin.y
         }
@@ -403,15 +653,26 @@ private final class CameraBubbleContainerView: NSView {
             return
         }
         hasDragged = false
-        let visible = (window.screen ?? NSScreen.main)?.visibleFrame
-            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let releaseVel = computeReleaseVelocity()
+        defer { velocitySamples.removeAll() }
+
+        // Holding Option lets the user leave the camera bubble anywhere freely without corner snap.
+        if event.modifierFlags.contains(.option) {
+            return
+        }
+
+        let screenPoint = NSEvent.mouseLocation
+        let boundsInfo = snapTargetBoundsProvider?(screenPoint) ?? {
+            let vf = (NSScreen.screens.first(where: { $0.frame.contains(screenPoint) }) ?? window.screen ?? NSScreen.main)?.visibleFrame
+                ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            return (vf, vf, 18)
+        }()
+        let releaseVel = computeReleaseVelocity(releaseTime: event.timestamp)
         let snapOrigin = FluidPhysicsEngine.nearestCornerSnap(
             currentOrigin: window.frame.origin,
             releaseVelocity: releaseVel,
             itemSize: window.frame.size,
-            bounds: visible,
-            inset: 18,
+            bounds: boundsInfo.snapBounds,
+            inset: boundsInfo.inset,
             decelerationRate: 0.995
         )
         let targetFrame = NSRect(origin: snapOrigin, size: window.frame.size)
@@ -422,11 +683,13 @@ private final class CameraBubbleContainerView: NSView {
             window.animator().setFrame(targetFrame, display: true)
         }
         OmniHaptics.alignment()
-        velocitySamples.removeAll()
     }
 
-    private func computeReleaseVelocity() -> CGPoint {
+    private func computeReleaseVelocity(releaseTime: TimeInterval) -> CGPoint {
         guard let latest = velocitySamples.last else { return .zero }
+        if releaseTime - latest.time > 0.08 {
+            return .zero
+        }
         let cutoffTime = latest.time - 0.12
         let recent = velocitySamples.filter { $0.time >= cutoffTime }
         guard let first = recent.first, recent.count >= 2 else { return .zero }

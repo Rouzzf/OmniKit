@@ -96,7 +96,7 @@ public enum ClipboardIntentDetector {
             if mathVal.rounded() == mathVal, let intVal = Int64(exactly: mathVal) {
                 let hexPrefix = intVal < 0 ? "-0x" : "0x"
                 lines.append(OmniL10n.locf("十六进制: %@%@", "\(hexPrefix)", "\(String(intVal.magnitude, radix: 16, uppercase: true))"))
-                if abs(intVal) <= 65535 && intVal >= 0 {
+                if intVal >= 0 && intVal <= 65535 {
                     lines.append(OmniL10n.locf("二进制:   0b%@", "\(String(intVal, radix: 2))"))
                 }
             }
@@ -660,16 +660,18 @@ public enum ClipboardIntentDetector {
 private struct ArithmeticParser {
     let chars: [Character]
     var idx: Int = 0
+    private static let maxDepth = 128
 
     var isAtEnd: Bool { idx >= chars.count }
 
-    mutating func parseExpression() -> Double? {
-        guard var left = parseTerm() else { return nil }
+    mutating func parseExpression(depth: Int = 0) -> Double? {
+        guard depth <= Self.maxDepth else { return nil }
+        guard var left = parseTerm(depth: depth + 1) else { return nil }
         while !isAtEnd {
             let op = chars[idx]
             if op == "+" || op == "-" {
                 idx += 1
-                guard let right = parseTerm() else { return nil }
+                guard let right = parseTerm(depth: depth + 1) else { return nil }
                 left = op == "+" ? (left + right) : (left - right)
             } else {
                 break
@@ -678,13 +680,14 @@ private struct ArithmeticParser {
         return left
     }
 
-    mutating func parseTerm() -> Double? {
-        guard var left = parseFactor() else { return nil }
+    mutating func parseTerm(depth: Int = 0) -> Double? {
+        guard depth <= Self.maxDepth else { return nil }
+        guard var left = parseFactor(depth: depth + 1) else { return nil }
         while !isAtEnd {
             let op = chars[idx]
             if op == "*" || op == "/" || op == "%" {
                 idx += 1
-                guard let right = parseFactor() else { return nil }
+                guard let right = parseFactor(depth: depth + 1) else { return nil }
                 if op == "/" {
                     guard right != 0 else { return nil }
                     left /= right
@@ -701,20 +704,20 @@ private struct ArithmeticParser {
         return left
     }
 
-    mutating func parseFactor() -> Double? {
-        guard !isAtEnd else { return nil }
+    mutating func parseFactor(depth: Int = 0) -> Double? {
+        guard depth <= Self.maxDepth, !isAtEnd else { return nil }
         if chars[idx] == "+" {
             idx += 1
-            return parseFactor()
+            return parseFactor(depth: depth + 1)
         }
         if chars[idx] == "-" {
             idx += 1
-            guard let val = parseFactor() else { return nil }
+            guard let val = parseFactor(depth: depth + 1) else { return nil }
             return -val
         }
         if chars[idx] == "(" {
             idx += 1
-            guard let inner = parseExpression(), !isAtEnd, chars[idx] == ")" else {
+            guard let inner = parseExpression(depth: depth + 1), !isAtEnd, chars[idx] == ")" else {
                 return nil
             }
             idx += 1

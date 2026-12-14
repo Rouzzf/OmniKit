@@ -10,6 +10,8 @@ struct ClipboardPickerView: View {
     let onClose: () -> Void
 
     @FocusState private var searchFocused: Bool
+    @State private var loadedRichTextItemID: UUID?
+    @State private var loadedRichText: AttributedString?
 
     private var filtered: [ClipboardItem] {
         switch state.selectedFilter {
@@ -159,6 +161,25 @@ struct ClipboardPickerView: View {
                 state.selectedIndex = max(0, ids.count - 1)
             }
         }
+        .task(id: state.selectedIndex < filtered.count ? filtered[state.selectedIndex].id : nil) {
+            let current = state.selectedIndex < filtered.count ? filtered[state.selectedIndex] : nil
+            loadedRichTextItemID = nil
+            loadedRichText = nil
+            guard let current, current.kind == .richText,
+                  let rtfURL = appState.clipboardService.richTextURL(for: current) else { return }
+            let rawData: Data? = await Task.detached(priority: .userInitiated) {
+                try? Data(contentsOf: rtfURL)
+            }.value
+            guard !Task.isCancelled, let rawData else { return }
+            if let nsAttr = try? NSAttributedString(
+                data: rawData,
+                options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+            ) {
+                loadedRichTextItemID = current.id
+                loadedRichText = AttributedString(nsAttr)
+            }
+        }
     }
 
     @ViewBuilder
@@ -179,6 +200,33 @@ struct ClipboardPickerView: View {
                     }
                     .buttonStyle(.plain)
                     .help(OmniL10n.loc("置顶/取消置顶"))
+
+                    if let txt = item.text, !txt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button {
+                            let title = String(txt.prefix(20)).replacingOccurrences(of: "\n", with: " ")
+                            appState.addSnippet(
+                                title: title,
+                                keyword: "clip-\(Int(Date().timeIntervalSince1970) % 10000)",
+                                category: OmniL10n.loc("剪贴板"),
+                                content: txt
+                            )
+                            ToastHUDController.shared.show(message: OmniL10n.loc("已保存为代码片段"), symbol: "text.badge.plus", accent: .yellow)
+                        } label: {
+                            Image(systemName: "text.badge.plus")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help(OmniL10n.loc("存为常用片段"))
+                    }
+
+                    Button {
+                        appState.clipboardService.delete(id: item.id)
+                    } label: {
+                        Image(systemName: "trash")
+                            .foregroundStyle(.red.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                    .help(OmniL10n.loc("删除 (⌥⌫)"))
                 }
 
                 if item.kind == .color, let hex = item.hexColor {
@@ -216,8 +264,8 @@ struct ClipboardPickerView: View {
                 } else if item.kind == .file {
                     ClipboardFilePathsPreview(paths: item.filePaths, compact: true)
                 } else if item.kind == .richText,
-                          let rtfURL = appState.clipboardService.richTextURL(for: item),
-                          let attr = ClipboardRichTextHelper.attributedString(from: rtfURL) {
+                          loadedRichTextItemID == item.id,
+                          let attr = loadedRichText {
                     ScrollView {
                         Text(attr)
                             .frame(maxWidth: .infinity, alignment: .leading)

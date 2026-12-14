@@ -187,103 +187,112 @@ struct AIAssistantView: View {
             // Right Main Panel
             VStack(spacing: 10) {
                 // Top Action Strip
-                HStack(spacing: 6) {
-                    OmniActionButton(title: OmniL10n.loc("新建对话"), systemImage: "square.and.pencil", role: .secondary, height: 28) {
-                        ai.startNewConversation()
-                    }
-                    .keyboardShortcut("n", modifiers: .command)
-
-                    OmniActionButton(title: OmniL10n.loc("截图 OCR 总结"), systemImage: "text.viewfinder", role: .secondary, height: 28) {
-                        appState.triggerOCRToAI()
-                    }
-
-                    OmniActionButton(title: OmniL10n.loc("截图识图"), systemImage: "sparkle.magnifyingglass", role: .secondary, height: 28) {
-                        appState.triggerVisionToAI()
-                    }
-
-                    OmniPillToggle(
-                        title: OmniL10n.loc("自定义模板"),
-                        isOn: $showTemplatesBar,
-                        systemImage: "text.badge.star"
-                    )
-
-                    OmniPillToggle(
-                        title: OmniL10n.loc("模型与端点"),
-                        isOn: $showProviderSettings,
-                        systemImage: "slider.horizontal.3"
-                    )
-
-                    Menu {
-                        ForEach(ai.savedProfiles) { prof in
-                            let isCurrent = ai.activeSavedProfileID == prof.id
-                                || (ai.activeSavedProfileID == nil
-                                    && prof.provider == ai.config.provider
-                                    && prof.model == ai.config.model
-                                    && prof.baseURL == ai.config.baseURL
-                                    && prof.temperature == ai.config.temperature
-                                    && prof.customSystemPrompt == ai.config.customSystemPrompt)
-                            Button {
-                                ai.activateSavedProfile(prof)
-                            } label: {
-                                if isCurrent {
-                                    Label("\(prof.name) (\(prof.model))", systemImage: "checkmark")
-                                } else {
-                                    Text("\(prof.name) (\(prof.model))")
-                                }
+                HStack(spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            OmniActionButton(title: OmniL10n.loc("新建对话"), systemImage: "square.and.pencil", role: .secondary, height: 28) {
+                                ai.startNewConversation()
                             }
-                        }
-                        if !ai.savedProfiles.isEmpty {
-                            Divider()
-                        }
-                        Button {
-                            if ai.config.provider.requiresAPIKey {
-                                let cleanDraft = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if !cleanDraft.isEmpty && ai.config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                    ai.config.apiKey = cleanDraft
-                                }
+                            .keyboardShortcut("n", modifiers: .command)
+                            .fixedSize()
+
+                            OmniActionButton(title: OmniL10n.loc("截图 OCR 总结"), systemImage: "text.viewfinder", role: .secondary, height: 28) {
+                                appState.triggerOCRToAI()
                             }
-                            newProfileName = "\(ai.config.provider.title) · \(ai.config.model)"
-                            showSaveProfileSheet = true
-                        } label: {
-                            Label(OmniL10n.loc("保存当前为配置档…"), systemImage: "plus.circle")
-                        }
-                        if !ai.savedProfiles.isEmpty {
-                            Menu(OmniL10n.loc("删除配置档")) {
+                            .fixedSize()
+
+                            OmniActionButton(title: OmniL10n.loc("截图识图"), systemImage: "sparkle.magnifyingglass", role: .secondary, height: 28) {
+                                appState.triggerVisionToAI()
+                            }
+                            .fixedSize()
+
+                            OmniPillToggle(
+                                title: OmniL10n.loc("自定义模板"),
+                                isOn: $showTemplatesBar,
+                                systemImage: "text.badge.star"
+                            )
+                            .fixedSize()
+
+                            OmniPillToggle(
+                                title: OmniL10n.loc("模型与端点"),
+                                isOn: $showProviderSettings,
+                                systemImage: "slider.horizontal.3"
+                            )
+                            .fixedSize()
+
+                            Menu {
                                 ForEach(ai.savedProfiles) { prof in
-                                    Button(prof.name, role: .destructive) {
-                                        ai.deleteSavedProfile(id: prof.id)
+                                    let isCurrent = ai.activeSavedProfileID == prof.id
+                                        || (ai.activeSavedProfileID == nil
+                                            && prof.provider == ai.config.provider
+                                            && prof.model == ai.config.model
+                                            && prof.baseURL == ai.config.baseURL
+                                            && prof.temperature == ai.config.temperature
+                                            && prof.customSystemPrompt == ai.config.customSystemPrompt)
+                                    Button {
+                                        ai.activateSavedProfile(prof)
+                                    } label: {
+                                        if isCurrent {
+                                            Label("\(prof.name) (\(prof.model))", systemImage: "checkmark")
+                                        } else {
+                                            Text("\(prof.name) (\(prof.model))")
+                                        }
                                     }
                                 }
+                                if !ai.savedProfiles.isEmpty {
+                                    Divider()
+                                }
+                                Button {
+                                    if ai.config.provider.requiresAPIKey {
+                                        let cleanDraft = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        if !cleanDraft.isEmpty && ai.config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                            ai.config.apiKey = cleanDraft
+                                        }
+                                    }
+                                    newProfileName = "\(ai.config.provider.title) · \(ai.config.model)"
+                                    showSaveProfileSheet = true
+                                } label: {
+                                    Label(OmniL10n.loc("保存当前为配置档…"), systemImage: "plus.circle")
+                                }
+                                if !ai.savedProfiles.isEmpty {
+                                    Menu(OmniL10n.loc("删除配置档")) {
+                                        ForEach(ai.savedProfiles) { prof in
+                                            Button(prof.name, role: .destructive) {
+                                                ai.deleteSavedProfile(id: prof.id)
+                                            }
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "person.crop.rectangle.stack")
+                                        .font(.system(size: 11))
+                                    Text(OmniL10n.loc("配置档"))
+                                        .font(.system(size: 12, weight: .medium))
+                                }
+                                .padding(.horizontal, 9)
+                                .frame(height: 28)
+                                .background(Capsule().fill(OmniPalette.subtleSurface(colorScheme)))
+                                .overlay(Capsule().strokeBorder(OmniPalette.borderColor(colorScheme), lineWidth: 0.75))
                             }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
                         }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "person.crop.rectangle.stack")
-                                .font(.system(size: 11))
-                            Text(OmniL10n.loc("配置档"))
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                        .padding(.horizontal, 9)
-                        .frame(height: 28)
-                        .background(Capsule().fill(OmniPalette.subtleSurface(colorScheme)))
-                        .overlay(Capsule().strokeBorder(OmniPalette.borderColor(colorScheme), lineWidth: 0.75))
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-
-                    Spacer(minLength: 4)
 
                     if ai.isRunning {
                         OmniActionButton(title: OmniL10n.loc("停止生成"), systemImage: "stop.fill", role: .destructive, height: 28) {
                             ai.cancelCurrentRun()
                         }
                         .keyboardShortcut(.escape, modifiers: [])
+                        .fixedSize()
                     } else {
                         OmniActionButton(title: OmniL10n.loc("发送给 AI"), systemImage: "sparkles", role: .primary, height: 28) {
                             ai.startRun(lang: appState.appLanguage)
                         }
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(ai.draftInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && ai.pendingImageBase64 == nil)
+                        .fixedSize()
                     }
                 }
 
@@ -628,6 +637,35 @@ struct AIAssistantView: View {
                 Spacer()
                 if !msg.content.isEmpty {
                     CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: msg.content)
+                }
+            }
+
+            if let thumbB64 = msg.imageThumbnailBase64,
+               let data = Data(base64Encoded: thumbB64),
+               let nsImg = NSImage(data: data) {
+                Image(nsImage: nsImg)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: 220, maxHeight: 140)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+                    )
+            }
+
+            if !isUser, let reasoning = msg.reasoning, !reasoning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                DisclosureGroup {
+                    Text(reasoning)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 4)
+                } label: {
+                    Label(OmniL10n.loc("查看思考过程"), systemImage: "brain.head.profile")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.purple)
                 }
             }
 

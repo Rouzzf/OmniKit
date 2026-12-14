@@ -632,7 +632,9 @@ private final class StandaloneToolPanelController: NSObject, NSWindowDelegate {
                    (tv.delegate is NSSearchField) || (tv.superview?.className.contains("Find") == true) || (tv.superview?.superview?.className.contains("Find") == true) {
                     return event
                 }
-                if window.firstResponder is NSTextView || window.firstResponder is NSText {
+                if let responder = window.firstResponder,
+                   responder !== window,
+                   responder is NSTextView || responder is NSText || responder is NSControl {
                     window.makeFirstResponder(nil)
                     return nil
                 }

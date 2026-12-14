@@ -239,12 +239,12 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
                     self.state.selectedIndex = (self.state.selectedIndex - 1 + list.count) % list.count
                 }
                 return nil
-            case 36: // Return (Shift+Return pastes as plain text)
+            case 36, 76: // Return or Numpad Enter (Shift+Return pastes as plain text)
                 if self.state.selectedIndex < list.count {
                     let chosen = list[self.state.selectedIndex]
-                    let targetApp = self.appState.windowManager.lastExternalApplication
+                    let targetApp = self.previousExternalApp ?? self.appState.windowManager.lastExternalApplication
                     let plainMode = event.modifierFlags.contains(.shift)
-                    self.hide()
+                    self.hide(restoreFocus: false)
                     if plainMode, let plain = chosen.text ?? chosen.hexColor {
                         self.appState.clipboardService.copyAndAutoPastePlainText(plain, targetApp: targetApp)
                     } else {

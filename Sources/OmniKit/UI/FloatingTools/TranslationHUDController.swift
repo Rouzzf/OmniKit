@@ -109,7 +109,7 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
             }
             hudWindow.alphaValue = 0
             hudWindow.orderFrontRegardless()
-            installGlobalEscMonitor()
+            installHUDMonitors()
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = reducedMotion ? 0.12 : 0.16
                 ctx.timingFunction = OmniMotion.appleEaseOut
@@ -137,10 +137,7 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
         translationTask?.cancel()
         translationTask = nil
         activeRequestID &+= 1
-        if let m = monitorBag.globalKeyDownMonitor {
-            NSEvent.removeMonitor(m)
-            monitorBag.globalKeyDownMonitor = nil
-        }
+        removeAllMonitors()
         hudWindow?.orderOut(nil)
         appState.translationService.resetLastHoverWord()
         if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier,
@@ -151,11 +148,71 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
         previousExternalApp = nil
     }
 
-    private func installGlobalEscMonitor() {
+    private func removeAllMonitors() {
+        if let m = monitorBag.localKeyMonitor {
+            NSEvent.removeMonitor(m)
+            monitorBag.localKeyMonitor = nil
+        }
+        if let m = monitorBag.localMouseDownMonitor {
+            NSEvent.removeMonitor(m)
+            monitorBag.localMouseDownMonitor = nil
+        }
+        if let m = monitorBag.globalMouseDownMonitor {
+            NSEvent.removeMonitor(m)
+            monitorBag.globalMouseDownMonitor = nil
+        }
         if let m = monitorBag.globalKeyDownMonitor {
             NSEvent.removeMonitor(m)
             monitorBag.globalKeyDownMonitor = nil
         }
+    }
+
+    private func installHUDMonitors() {
+        removeAllMonitors()
+        monitorBag.localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let win = self.hudWindow, win.isVisible else {
+                return event
+            }
+            if event.keyCode == 53 && !self.hudState.isPinned {
+                self.hideHUD()
+                return nil
+            }
+            return event
+        }
+
+        monitorBag.localMouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self, let win = self.hudWindow, win.isVisible, !self.hudState.isPinned else {
+                return event
+            }
+            if event.window === win || event.window === self.badgeWindow {
+                return event
+            }
+            if let otherWin = event.window, otherWin.level.rawValue >= NSWindow.Level.popUpMenu.rawValue {
+                return event
+            }
+            self.hideHUD()
+            return event
+        }
+
+        monitorBag.globalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let win = self.hudWindow, win.isVisible, !self.hudState.isPinned else {
+                    return
+                }
+                let loc = NSEvent.mouseLocation
+                // Do not auto-hide when clicking inside the HUD's own open Picker/NSMenu popup window
+                let clickedAppPopup = NSApp.windows.contains { otherWin in
+                    otherWin !== win
+                        && otherWin.isVisible
+                        && otherWin.level.rawValue >= NSWindow.Level.popUpMenu.rawValue
+                        && otherWin.frame.contains(loc)
+                }
+                if !win.frame.contains(loc) && !clickedAppPopup {
+                    self.hideHUD()
+                }
+            }
+        }
+
         monitorBag.globalKeyDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard event.keyCode == 53 else { return }
             Task { @MainActor [weak self] in
@@ -187,14 +244,16 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
             onAIExplain: { [weak self] in
                 guard let self else { return }
                 let captured = self.pendingBadgeText
+                let loc = NSEvent.mouseLocation
                 self.hideSelectionBadge()
-                self.appState.openAIAssistant(action: .explainError, initialInput: captured, autoRun: true)
+                self.appState.presentAIQuickHUD(action: .explainError, prompt: captured, anchorPoint: loc)
             },
             onAIPolish: { [weak self] in
                 guard let self else { return }
                 let captured = self.pendingBadgeText
+                let loc = NSEvent.mouseLocation
                 self.hideSelectionBadge()
-                self.appState.openAIAssistant(action: .polish, initialInput: captured, autoRun: true)
+                self.appState.presentAIQuickHUD(action: .polish, prompt: captured, anchorPoint: loc)
             },
             onCopyPlain: { [weak self] in
                 guard let self else { return }
@@ -302,53 +361,6 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.contentViewController = NSHostingController(rootView: content)
         hudWindow = panel
-
-        if let m = monitorBag.localKeyMonitor { NSEvent.removeMonitor(m) }
-        monitorBag.localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let win = self.hudWindow, win.isVisible else {
-                return event
-            }
-            if event.keyCode == 53 && !self.hudState.isPinned {
-                self.hideHUD()
-                return nil
-            }
-            return event
-        }
-
-        if let m = monitorBag.localMouseDownMonitor { NSEvent.removeMonitor(m) }
-        monitorBag.localMouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            guard let self, let win = self.hudWindow, win.isVisible, !self.hudState.isPinned else {
-                return event
-            }
-            if event.window === win || event.window === self.badgeWindow {
-                return event
-            }
-            if let otherWin = event.window, otherWin.level.rawValue >= NSWindow.Level.popUpMenu.rawValue {
-                return event
-            }
-            self.hideHUD()
-            return event
-        }
-
-        if let m = monitorBag.globalMouseDownMonitor { NSEvent.removeMonitor(m) }
-        monitorBag.globalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, let win = self.hudWindow, win.isVisible, !self.hudState.isPinned else {
-                    return
-                }
-                let loc = NSEvent.mouseLocation
-                // Do not auto-hide when clicking inside the HUD's own open Picker/NSMenu popup window
-                let clickedAppPopup = NSApp.windows.contains { otherWin in
-                    otherWin !== win
-                        && otherWin.isVisible
-                        && otherWin.level.rawValue >= NSWindow.Level.popUpMenu.rawValue
-                        && otherWin.frame.contains(loc)
-                }
-                if !win.frame.contains(loc) && !clickedAppPopup {
-                    self.hideHUD()
-                }
-            }
-        }
     }
 
     func windowDidResignKey(_ notification: Notification) {

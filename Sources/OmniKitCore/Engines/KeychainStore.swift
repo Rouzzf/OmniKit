@@ -4,7 +4,7 @@ import Security
 /// Lightweight zero-dependency macOS Keychain wrapper for storing user-provided API keys securely.
 public enum OmniKeychainStore {
     public static let defaultService = "com.omnikit.app.secrets"
-    private static let lock = NSLock()
+    private static let lock = NSRecursiveLock()
     private static var ephemeralCache: [String: String] = [:]
 
     private static var shouldUseEphemeralOnly: Bool {
@@ -16,7 +16,7 @@ public enum OmniKeychainStore {
             return true
         }
         let env = ProcessInfo.processInfo.environment
-        if env["XCTestConfigurationFilePath"] != nil || env["CI"] == "true" {
+        if env["XCTestConfigurationFilePath"] != nil || env["OMNIKIT_EPHEMERAL_KEYCHAIN"] == "1" {
             return true
         }
         let args = ProcessInfo.processInfo.arguments
@@ -27,14 +27,14 @@ public enum OmniKeychainStore {
     public static func save(secret: String, forAccount account: String, service: String = defaultService) -> Bool {
         let cacheKey = "\(service)::\(account)"
         lock.lock()
-        if secret.isEmpty {
-            ephemeralCache.removeValue(forKey: cacheKey)
-        } else {
-            ephemeralCache[cacheKey] = secret
-        }
-        lock.unlock()
+        defer { lock.unlock() }
 
         if shouldUseEphemeralOnly {
+            if secret.isEmpty {
+                ephemeralCache.removeValue(forKey: cacheKey)
+            } else {
+                ephemeralCache[cacheKey] = secret
+            }
             return true
         }
 
@@ -55,7 +55,7 @@ public enum OmniKeychainStore {
         ]
 
         let lookupStatus = SecItemCopyMatching(query as CFDictionary, nil)
-        let writeStatus: OSStatus
+        var writeStatus: OSStatus
         if lookupStatus == errSecSuccess {
             writeStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         } else {
@@ -63,17 +63,20 @@ public enum OmniKeychainStore {
             addItem[kSecValueData as String] = data
             addItem[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             writeStatus = SecItemAdd(addItem as CFDictionary, nil)
+            if writeStatus == errSecDuplicateItem {
+                writeStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+            }
         }
         return writeStatus == errSecSuccess
     }
 
     public static func load(forAccount account: String, service: String = defaultService) -> String? {
         let cacheKey = "\(service)::\(account)"
+        lock.lock()
+        defer { lock.unlock() }
+
         if shouldUseEphemeralOnly {
-            lock.lock()
-            let val = ephemeralCache[cacheKey]
-            lock.unlock()
-            return val
+            return ephemeralCache[cacheKey]
         }
 
         let query: [String: Any] = [
@@ -88,24 +91,18 @@ public enum OmniKeychainStore {
         if status == errSecSuccess,
            let data = result as? Data,
            let decoded = String(data: data, encoding: .utf8) {
-            lock.lock()
-            ephemeralCache[cacheKey] = decoded
-            lock.unlock()
             return decoded
         }
-        lock.lock()
-        let fallback = ephemeralCache[cacheKey]
-        lock.unlock()
-        return fallback
+        return nil
     }
 
     public static func delete(forAccount account: String, service: String = defaultService) {
         let cacheKey = "\(service)::\(account)"
         lock.lock()
-        ephemeralCache.removeValue(forKey: cacheKey)
-        lock.unlock()
+        defer { lock.unlock() }
 
         if shouldUseEphemeralOnly {
+            ephemeralCache.removeValue(forKey: cacheKey)
             return
         }
 

@@ -7,6 +7,8 @@ final class OCRResultWindowController: NSObject, NSWindowDelegate {
     private let text: String
     private let onTranslate: ((String) -> Void)?
     private let onSendToAI: ((String, AIQuickActionKind) -> Void)?
+    private let onSendToScratchpad: ((String) -> Void)?
+    private let onSaveAsSnippet: ((String) -> Void)?
     private let onClosed: () -> Void
     private var window: StandaloneToolWindow?
     private var didClose = false
@@ -15,11 +17,15 @@ final class OCRResultWindowController: NSObject, NSWindowDelegate {
         text: String,
         onTranslate: ((String) -> Void)? = nil,
         onSendToAI: ((String, AIQuickActionKind) -> Void)? = nil,
+        onSendToScratchpad: ((String) -> Void)? = nil,
+        onSaveAsSnippet: ((String) -> Void)? = nil,
         onClosed: @escaping () -> Void
     ) {
         self.text = text
         self.onTranslate = onTranslate
         self.onSendToAI = onSendToAI
+        self.onSendToScratchpad = onSendToScratchpad
+        self.onSaveAsSnippet = onSaveAsSnippet
         self.onClosed = onClosed
         super.init()
     }
@@ -27,18 +33,10 @@ final class OCRResultWindowController: NSObject, NSWindowDelegate {
     func show() {
         let view = OCRResultView(
             initialText: text,
-            onTranslate: onTranslate.map { handler in
-                { [weak self] currentText in
-                    self?.close()
-                    handler(currentText)
-                }
-            },
-            onSendToAI: onSendToAI.map { handler in
-                { [weak self] currentText, action in
-                    self?.close()
-                    handler(currentText, action)
-                }
-            },
+            onTranslate: onTranslate,
+            onSendToAI: onSendToAI,
+            onSendToScratchpad: onSendToScratchpad,
+            onSaveAsSnippet: onSaveAsSnippet,
             onClose: { [weak self] in
                 self?.close()
             }
@@ -91,20 +89,32 @@ final class OCRResultWindowController: NSObject, NSWindowDelegate {
 private struct OCRResultView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var editableText: String
+    @State private var lastCopiedText: String
     let onTranslate: ((String) -> Void)?
     let onSendToAI: ((String, AIQuickActionKind) -> Void)?
+    let onSendToScratchpad: ((String) -> Void)?
+    let onSaveAsSnippet: ((String) -> Void)?
     let onClose: () -> Void
 
     init(
         initialText: String,
         onTranslate: ((String) -> Void)?,
         onSendToAI: ((String, AIQuickActionKind) -> Void)?,
+        onSendToScratchpad: ((String) -> Void)?,
+        onSaveAsSnippet: ((String) -> Void)?,
         onClose: @escaping () -> Void
     ) {
         _editableText = State(initialValue: initialText)
+        _lastCopiedText = State(initialValue: initialText)
         self.onTranslate = onTranslate
         self.onSendToAI = onSendToAI
+        self.onSendToScratchpad = onSendToScratchpad
+        self.onSaveAsSnippet = onSaveAsSnippet
         self.onClose = onClose
+    }
+
+    private var isSyncedWithClipboard: Bool {
+        editableText == lastCopiedText
     }
 
     var body: some View {
@@ -117,9 +127,9 @@ private struct OCRResultView: View {
                 Text(OmniL10n.loc("OCR 文字识别结果"))
                     .font(.system(size: 13.5, weight: .semibold))
                 Spacer()
-                Text(OmniL10n.loc("已复制"))
+                Text(isSyncedWithClipboard ? OmniL10n.loc("已复制 ✓") : OmniL10n.loc("内容已修改 · 待复制"))
                     .font(OmniFont.caption)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(isSyncedWithClipboard ? .green : .orange)
             }
             .padding(.horizontal, 14)
             .frame(height: 52)
@@ -133,6 +143,32 @@ private struct OCRResultView: View {
                 HStack(spacing: 8) {
                     OmniActionButton(title: OmniL10n.loc("关闭"), role: .secondary, action: onClose)
                         .keyboardShortcut(.cancelAction)
+                    if onSendToScratchpad != nil || onSaveAsSnippet != nil {
+                        Menu {
+                            if let onSendToScratchpad {
+                                Button {
+                                    onSendToScratchpad(editableText)
+                                } label: {
+                                    Label(OmniL10n.loc("保存到暂存便签"), systemImage: "note.text.badge.plus")
+                                }
+                            }
+                            if let onSaveAsSnippet {
+                                Button {
+                                    onSaveAsSnippet(editableText)
+                                } label: {
+                                    Label(OmniL10n.loc("存为常用文本片段"), systemImage: "text.badge.plus")
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .font(.system(size: 13))
+                                .frame(width: 30, height: 30)
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.07)))
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .help(OmniL10n.loc("更多操作"))
+                    }
                     Spacer()
                     if let onSendToAI {
                         Menu {
@@ -170,7 +206,17 @@ private struct OCRResultView: View {
                             onTranslate(editableText)
                         }
                     }
-                    CopyActionButton(title: OmniL10n.loc("重新复制"), valueToCopy: editableText, toastMessage: OmniL10n.loc("已复制 OCR 文本"))
+                    OmniActionButton(
+                        title: isSyncedWithClipboard ? OmniL10n.loc("复制文本") : OmniL10n.loc("复制更新内容"),
+                        systemImage: "doc.on.doc",
+                        role: isSyncedWithClipboard ? .secondary : .primary
+                    ) {
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        pb.setString(editableText, forType: .string)
+                        lastCopiedText = editableText
+                        ToastHUDController.shared.show(message: OmniL10n.loc("已复制 OCR 文本"), symbol: "doc.on.doc", accent: .green)
+                    }
                 }
             }
             .padding(16)

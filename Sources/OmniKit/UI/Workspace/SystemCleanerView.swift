@@ -199,28 +199,42 @@ struct SystemCleanerView: View {
     private var systemCachesContent: some View {
         HStack(spacing: 8) {
             OmniBadge(text: OmniL10n.locf("%@ 项分类（含浏览器与 13 种包管理缓存）", "\(categories.count)"), color: .green, showDot: true)
-            Spacer()
-            if appState.isAIReady && !categories.isEmpty {
-                OmniActionButton(title: OmniL10n.loc("AI 清理方案"), systemImage: "sparkles", role: .secondary, height: 26) {
-                    let summary = categories.filter { $0.totalBytes > 0 }.map {
-                        "- \(OmniL10n.loc($0.name)) [\(OmniL10n.loc($0.safetyTag))]: \(SystemMetricsFormatter.formatBytes($0.totalBytes))"
-                    }.joined(separator: "\n")
-                    omniAskAI?(.summarize, OmniL10n.locf("请分析以下 macOS 扫描到的缓存与空间分类，给出推荐优先安全清理的顺序与注意事项：\n%@", summary))
+                .fixedSize()
+            Spacer(minLength: 4)
+            let actionsRow = HStack(spacing: 6) {
+                if appState.isAIReady && !categories.isEmpty {
+                    OmniActionButton(title: OmniL10n.loc("AI 清理方案"), systemImage: "sparkles", role: .secondary, height: 26) {
+                        let summary = categories.filter { $0.totalBytes > 0 }.map {
+                            "- \(OmniL10n.loc($0.name)) [\(OmniL10n.loc($0.safetyTag))]: \(SystemMetricsFormatter.formatBytes($0.totalBytes))"
+                        }.joined(separator: "\n")
+                        omniAskAI?(.summarize, OmniL10n.locf("请分析以下 macOS 扫描到的缓存与空间分类，给出推荐优先安全清理的顺序与注意事项：\n%@", summary))
+                    }
+                    .fixedSize()
+                }
+                OmniActionButton(title: OmniL10n.loc("仅选安全项"), role: .secondary, height: 26) {
+                    setSafeCategoriesSelected()
+                }
+                .fixedSize()
+                OmniActionButton(title: OmniL10n.loc("全选"), role: .secondary, height: 26) {
+                    setAllCategoriesSelected(true)
+                }
+                .fixedSize()
+                OmniActionButton(title: OmniL10n.loc("全不选"), role: .secondary, height: 26) {
+                    setAllCategoriesSelected(false)
+                }
+                .fixedSize()
+                OmniActionButton(title: isScanningCaches ? OmniL10n.loc("扫描中…") : OmniL10n.loc("重新扫描"), systemImage: "arrow.clockwise", role: .secondary, height: 26) {
+                    scanCachesNow()
+                }
+                .disabled(isScanningCaches)
+                .fixedSize()
+            }
+            ViewThatFits(in: .horizontal) {
+                actionsRow
+                ScrollView(.horizontal, showsIndicators: false) {
+                    actionsRow
                 }
             }
-            OmniActionButton(title: OmniL10n.loc("仅选安全项"), role: .secondary, height: 26) {
-                setSafeCategoriesSelected()
-            }
-            OmniActionButton(title: OmniL10n.loc("全选"), role: .secondary, height: 26) {
-                setAllCategoriesSelected(true)
-            }
-            OmniActionButton(title: OmniL10n.loc("全不选"), role: .secondary, height: 26) {
-                setAllCategoriesSelected(false)
-            }
-            OmniActionButton(title: isScanningCaches ? OmniL10n.loc("扫描中…") : OmniL10n.loc("重新扫描"), systemImage: "arrow.clockwise", role: .secondary, height: 26) {
-                scanCachesNow()
-            }
-            .disabled(isScanningCaches)
         }
 
         OmniCard(padding: 18) {
@@ -236,10 +250,15 @@ struct SystemCleanerView: View {
                             .monospacedDigit()
                     }
                     Spacer()
+                    let hasRiskySelection = categories.contains {
+                        $0.isSelected && ($0.safetyLevel == .caution || $0.safetyLevel == .irreversible)
+                    }
                     OmniActionButton(
-                        title: isCleaningCaches ? OmniL10n.loc("清理中…") : OmniL10n.loc("安全清理选中项"),
-                        systemImage: "trash.fill",
-                        role: .primary
+                        title: isCleaningCaches
+                            ? OmniL10n.loc("清理中…")
+                            : (hasRiskySelection ? OmniL10n.loc("谨慎清理选中项") : OmniL10n.loc("安全清理选中项")),
+                        systemImage: hasRiskySelection ? "exclamationmark.triangle.fill" : "trash.fill",
+                        role: hasRiskySelection ? .destructive : .primary
                     ) {
                         showCacheConfirm = true
                     }
@@ -682,34 +701,47 @@ struct SystemCleanerView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
+                Spacer(minLength: 8)
 
-                OmniSegmentedControl(
-                    options: [(50, "≥50M"), (100, "≥100M"), (500, "≥500M")],
-                    selection: $minLargeMB
-                )
-                .onChange(of: minLargeMB) { _, _ in scanLargeFilesNow() }
+                let largeActionsRow = HStack(spacing: 6) {
+                    OmniSegmentedControl(
+                        options: [(50, "≥50M"), (100, "≥100M"), (500, "≥500M")],
+                        selection: $minLargeMB
+                    )
+                    .fixedSize()
+                    .onChange(of: minLargeMB) { _, _ in scanLargeFilesNow() }
 
-                OmniActionButton(title: OmniL10n.loc("选文件夹"), systemImage: "folder.badge.plus", role: .secondary) {
-                    pickFolder { url in
-                        if !largeFileRoots.contains(url) { largeFileRoots.append(url) }
+                    OmniActionButton(title: OmniL10n.loc("选文件夹"), systemImage: "folder.badge.plus", role: .secondary) {
+                        pickFolder { url in
+                            if !largeFileRoots.contains(url) { largeFileRoots.append(url) }
+                            scanLargeFilesNow()
+                        }
+                    }
+                    .fixedSize()
+
+                    OmniActionButton(title: OmniL10n.loc("磁盘透视"), systemImage: "internaldrive", role: .secondary) {
+                        omniOpenTool?(.diskLens, nil)
+                    }
+                    .fixedSize()
+
+                    OmniActionButton(title: isScanningLarge ? OmniL10n.loc("扫描中…") : OmniL10n.loc("重新扫描"), systemImage: "arrow.clockwise", role: .secondary) {
                         scanLargeFilesNow()
                     }
-                }
+                    .disabled(isScanningLarge)
+                    .fixedSize()
 
-                OmniActionButton(title: OmniL10n.loc("磁盘透视"), systemImage: "internaldrive", role: .secondary) {
-                    omniOpenTool?(.diskLens, nil)
+                    OmniActionButton(title: isCleaningLarge ? OmniL10n.loc("清理中…") : OmniL10n.loc("移至废纸篓"), systemImage: "trash.fill", role: .destructive) {
+                        showLargeConfirm = true
+                    }
+                    .disabled(isScanningLarge || isCleaningLarge || largeFiles.allSatisfy { !$0.isSelected })
+                    .fixedSize()
                 }
-
-                OmniActionButton(title: isScanningLarge ? OmniL10n.loc("扫描中…") : OmniL10n.loc("重新扫描"), systemImage: "arrow.clockwise", role: .secondary) {
-                    scanLargeFilesNow()
+                ViewThatFits(in: .horizontal) {
+                    largeActionsRow
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        largeActionsRow
+                    }
                 }
-                .disabled(isScanningLarge)
-
-                OmniActionButton(title: isCleaningLarge ? OmniL10n.loc("清理中…") : OmniL10n.loc("移至废纸篓"), systemImage: "trash.fill", role: .destructive) {
-                    showLargeConfirm = true
-                }
-                .disabled(isScanningLarge || isCleaningLarge || largeFiles.allSatisfy { !$0.isSelected })
             }
         }
 

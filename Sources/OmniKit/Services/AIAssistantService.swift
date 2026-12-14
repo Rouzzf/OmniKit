@@ -49,6 +49,18 @@ final class AIAssistantService {
     var inlineError: String? = nil
     private(set) var inlineIsRunning: Bool = false
 
+    // Floating Quick Action HUD streaming state (non-destructive; never aborts main chat)
+    var quickHUDAction: AIQuickActionKind = .ask
+    var quickHUDPrompt: String = ""
+    var quickHUDOutput: String = ""
+    var quickHUDReasoning: String = ""
+    var quickHUDError: String? = nil
+    private(set) var quickHUDIsRunning: Bool = false
+    var quickHUDImagePreview: NSImage? = nil
+    @ObservationIgnored private var quickHUDImageBase64: String? = nil
+    @ObservationIgnored private var quickHUDTask: Task<Void, Never>?
+    @ObservationIgnored private var quickHUDRunID: Int = 0
+
     @ObservationIgnored private let historyURL: URL
     @ObservationIgnored private let templatesURL: URL
     @ObservationIgnored private var activeTask: Task<Void, Never>?
@@ -677,11 +689,13 @@ final class AIAssistantService {
 
         var snapshotMessages = activeMessages
         let attachedImage = explicitImageBase64 ?? pendingImageBase64
+        let thumbB64 = attachedImage.flatMap { Self.makeCompactThumbnailBase64(fromJPEG: $0) }
         if let appendUserText {
             let userMsg = AIConversationMessage(
                 role: "user",
                 content: appendUserText.isEmpty ? OmniL10n.loc("请分析图片内容", lang: lang) : appendUserText,
-                hasImageAttachment: attachedImage != nil
+                hasImageAttachment: attachedImage != nil,
+                imageThumbnailBase64: thumbB64
             )
             snapshotMessages.append(userMsg)
         }
@@ -760,6 +774,7 @@ final class AIAssistantService {
                     let now = ContinuousClock.now
                     if now - lastUIUpdate >= .milliseconds(35) {
                         currentReasoning = accumulatedReasoning
+                        updateMessageContent(id: assistantID, content: accumulated, reasoning: accumulatedReasoning)
                         lastUIUpdate = now
                     }
                 }
@@ -769,7 +784,7 @@ final class AIAssistantService {
                     if now - lastUIUpdate >= .milliseconds(35) {
                         currentOutput = accumulated
                         currentReasoning = accumulatedReasoning
-                        updateMessageContent(id: assistantID, content: accumulated)
+                        updateMessageContent(id: assistantID, content: accumulated, reasoning: accumulatedReasoning)
                         lastUIUpdate = now
                     }
                 } else if chunk.finished {
@@ -779,13 +794,23 @@ final class AIAssistantService {
                 }
             }
 
+            guard !Task.isCancelled && self.activeRunID == runID else {
+                removeMessageIfEmpty(id: assistantID)
+                return
+            }
+
+            let finalReasoning = accumulatedReasoning.trimmingCharacters(in: .whitespacesAndNewlines)
             if accumulatedReasoning != currentReasoning {
                 currentReasoning = accumulatedReasoning
             }
             if accumulated != currentOutput {
                 currentOutput = accumulated
-                updateMessageContent(id: assistantID, content: accumulated)
             }
+            updateMessageContent(
+                id: assistantID,
+                content: accumulated,
+                reasoning: finalReasoning.isEmpty ? nil : finalReasoning
+            )
 
             if accumulated.isEmpty && !nonStreamBuffer.isEmpty {
                 let raw = nonStreamBuffer.joined(separator: "\n")
@@ -793,7 +818,11 @@ final class AIAssistantService {
                    let full = try? AIAssistantEngine.parseChatCompletionResponse(from: data) {
                     accumulated = full
                     currentOutput = full
-                    updateMessageContent(id: assistantID, content: full)
+                    updateMessageContent(
+                        id: assistantID,
+                        content: full,
+                        reasoning: finalReasoning.isEmpty ? nil : finalReasoning
+                    )
                 }
             }
 
@@ -805,7 +834,11 @@ final class AIAssistantService {
                     recomputeReadiness()
                 }
                 lastRunLatencyMs = max(1, Int(Date().timeIntervalSince(startTime) * 1000))
-                updateMessageContent(id: assistantID, content: trimmedOut)
+                updateMessageContent(
+                    id: assistantID,
+                    content: trimmedOut,
+                    reasoning: finalReasoning.isEmpty ? nil : finalReasoning
+                )
                 saveOrUpdateHistory(
                     action: action,
                     firstInput: activeMessages.first(where: { $0.role == "user" })?.content ?? fallbackTitleInput,
@@ -813,12 +846,13 @@ final class AIAssistantService {
                 )
             } else {
                 removeMessageIfEmpty(id: assistantID)
-                if !Task.isCancelled && self.activeRunID == runID && errorMessage == nil {
+                if errorMessage == nil {
                     errorMessage = OmniL10n.loc("AI 未返回有效文本", lang: lang)
                 }
             }
         } catch {
             removeMessageIfEmpty(id: assistantID)
+            guard !Task.isCancelled && self.activeRunID == runID else { return }
             if appendUserText != nil && !savedDraftBackup.isEmpty {
                 draftInput = savedDraftBackup
             }
@@ -826,13 +860,11 @@ final class AIAssistantService {
                 pendingImageBase64 = savedImgB64
                 pendingImagePreview = savedImgPreview
             }
-            if !Task.isCancelled && self.activeRunID == runID {
-                errorMessage = error.localizedDescription
-                if !config.provider.requiresAPIKey {
-                    localServerVerified.remove(config.provider)
-                    localServerLastError[config.provider] = error.localizedDescription
-                    recomputeReadiness()
-                }
+            errorMessage = error.localizedDescription
+            if !config.provider.requiresAPIKey {
+                localServerVerified.remove(config.provider)
+                localServerLastError[config.provider] = error.localizedDescription
+                recomputeReadiness()
             }
         }
     }
@@ -874,19 +906,22 @@ final class AIAssistantService {
             }
             do {
                 let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                guard !Task.isCancelled && self.inlineRunID == myRunID else { return }
                 if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                     var rawData = Data()
                     for try await b in bytes {
+                        if Task.isCancelled || self.inlineRunID != myRunID { return }
                         rawData.append(b)
                         if rawData.count > 16_384 { break }
                     }
+                    guard !Task.isCancelled && self.inlineRunID == myRunID else { return }
                     self.inlineError = AIAssistantEngine.extractErrorMessage(from: rawData, statusCode: http.statusCode)
                     return
                 }
                 var accumulated = ""
                 var fallbackLines: [String] = []
                 for try await line in bytes.lines {
-                    if Task.isCancelled { break }
+                    if Task.isCancelled || self.inlineRunID != myRunID { break }
                     let parsed = AIAssistantEngine.parseSSEDelta(fromLine: line)
                     if let delta = parsed.delta {
                         accumulated += delta
@@ -897,25 +932,234 @@ final class AIAssistantService {
                         fallbackLines.append(line)
                     }
                 }
+                guard !Task.isCancelled && self.inlineRunID == myRunID else { return }
                 if accumulated.isEmpty && !fallbackLines.isEmpty,
                    let data = fallbackLines.joined(separator: "\n").data(using: .utf8),
                    let full = try? AIAssistantEngine.parseChatCompletionResponse(from: data) {
+                    accumulated = full
                     self.inlineOutput = full
-                } else if self.inlineOutput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !Task.isCancelled {
+                }
+                let finalInline = self.inlineOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+                if finalInline.isEmpty {
                     self.inlineError = OmniL10n.loc("AI 未返回有效文本", lang: lang)
+                } else {
+                    self.recordOneShotToHistory(action: .ask, prompt: clean, output: finalInline)
                 }
             } catch {
-                if !Task.isCancelled {
-                    self.inlineError = error.localizedDescription
-                }
+                guard !Task.isCancelled && self.inlineRunID == myRunID else { return }
+                self.inlineError = error.localizedDescription
             }
         }
     }
 
     func cancelInlinePaletteQuery() {
+        inlineRunID &+= 1
         inlineTask?.cancel()
         inlineTask = nil
         inlineIsRunning = false
+    }
+
+    // MARK: - Non-Destructive Quick Action HUD Streaming
+
+    func runQuickHUDAction(
+        action: AIQuickActionKind,
+        prompt: String,
+        cgImage: CGImage? = nil,
+        lang: AppLanguage
+    ) {
+        commitAPIKeyNow()
+        quickHUDRunID &+= 1
+        let myRunID = quickHUDRunID
+        quickHUDTask?.cancel()
+
+        let clean = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        quickHUDAction = action
+        quickHUDPrompt = clean
+        quickHUDOutput = ""
+        quickHUDReasoning = ""
+        quickHUDError = nil
+
+        var encodedImage: String?
+        if let cgImage {
+            let maxEdge: CGFloat = 1280
+            let w = CGFloat(cgImage.width)
+            let h = CGFloat(cgImage.height)
+            let scale = min(1.0, maxEdge / max(1, max(w, h)))
+            let targetW = max(1, Int((w * scale).rounded()))
+            let targetH = max(1, Int((h * scale).rounded()))
+            let rep = NSBitmapImageRep(cgImage: cgImage)
+            let resized = NSImage(size: NSSize(width: targetW, height: targetH))
+            resized.lockFocus()
+            rep.draw(in: NSRect(x: 0, y: 0, width: targetW, height: targetH))
+            resized.unlockFocus()
+            if let tiff = resized.tiffRepresentation,
+               let outRep = NSBitmapImageRep(data: tiff),
+               let jpeg = outRep.representation(using: .jpeg, properties: [.compressionFactor: 0.82]) {
+                encodedImage = jpeg.base64EncodedString()
+                quickHUDImagePreview = resized
+            } else {
+                quickHUDImagePreview = NSImage(cgImage: cgImage, size: NSSize(width: w, height: h))
+            }
+        } else {
+            quickHUDImagePreview = nil
+        }
+        quickHUDImageBase64 = encodedImage
+
+        let request: URLRequest
+        do {
+            let effectivePrompt = clean.isEmpty && encodedImage != nil ? OmniL10n.loc("请分析图片内容", lang: lang) : clean
+            let userMsg = AIConversationMessage(
+                role: "user",
+                content: effectivePrompt,
+                hasImageAttachment: encodedImage != nil
+            )
+            request = try AIAssistantEngine.buildMultiTurnChatRequest(
+                config: config,
+                action: action,
+                messages: [userMsg],
+                imageBase64JPEG: encodedImage,
+                lang: lang,
+                stream: true
+            )
+        } catch {
+            quickHUDError = error.localizedDescription
+            return
+        }
+
+        quickHUDIsRunning = true
+        quickHUDTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if self.quickHUDRunID == myRunID {
+                    self.quickHUDIsRunning = false
+                }
+            }
+            do {
+                let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                guard !Task.isCancelled && self.quickHUDRunID == myRunID else { return }
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    var rawData = Data()
+                    for try await b in bytes {
+                        if Task.isCancelled || self.quickHUDRunID != myRunID { return }
+                        rawData.append(b)
+                        if rawData.count > 16_384 { break }
+                    }
+                    guard !Task.isCancelled && self.quickHUDRunID == myRunID else { return }
+                    self.quickHUDError = AIAssistantEngine.extractErrorMessage(from: rawData, statusCode: http.statusCode)
+                    return
+                }
+                var accumulated = ""
+                var accumulatedReasoning = ""
+                var fallbackLines: [String] = []
+                for try await line in bytes.lines {
+                    if Task.isCancelled || self.quickHUDRunID != myRunID { break }
+                    let chunk = AIAssistantEngine.parseSSEChunk(fromLine: line)
+                    if let r = chunk.reasoning {
+                        accumulatedReasoning += r
+                        self.quickHUDReasoning = accumulatedReasoning
+                    }
+                    if let delta = chunk.content {
+                        accumulated += delta
+                        self.quickHUDOutput = accumulated
+                    } else if chunk.finished {
+                        break
+                    } else if !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !line.hasPrefix("data:") {
+                        fallbackLines.append(line)
+                    }
+                }
+                guard !Task.isCancelled && self.quickHUDRunID == myRunID else { return }
+                if accumulated.isEmpty && !fallbackLines.isEmpty,
+                   let data = fallbackLines.joined(separator: "\n").data(using: .utf8),
+                   let full = try? AIAssistantEngine.parseChatCompletionResponse(from: data) {
+                    accumulated = full
+                    self.quickHUDOutput = full
+                }
+                let finalOut = self.quickHUDOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+                if finalOut.isEmpty {
+                    self.quickHUDError = OmniL10n.loc("AI 未返回有效文本", lang: lang)
+                } else {
+                    self.recordOneShotToHistory(
+                        action: action,
+                        prompt: clean.isEmpty ? OmniL10n.loc("截图识图", lang: lang) : clean,
+                        output: finalOut,
+                        reasoning: self.quickHUDReasoning.isEmpty ? nil : self.quickHUDReasoning
+                    )
+                }
+            } catch {
+                guard !Task.isCancelled && self.quickHUDRunID == myRunID else { return }
+                self.quickHUDError = error.localizedDescription
+            }
+        }
+    }
+
+    func cancelQuickHUDRun() {
+        quickHUDRunID &+= 1
+        quickHUDTask?.cancel()
+        quickHUDTask = nil
+        quickHUDIsRunning = false
+    }
+
+    func promoteQuickHUDToMainThread() {
+        let prompt = quickHUDPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let answer = quickHUDOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let reasoning = quickHUDReasoning.trimmingCharacters(in: .whitespacesAndNewlines)
+        let action = quickHUDAction
+        let thumbB64 = quickHUDImageBase64.flatMap { Self.makeCompactThumbnailBase64(fromJPEG: $0) }
+        cancelQuickHUDRun()
+        cancelCurrentRun()
+        archiveCurrentConversationIfNeeded()
+        selectedAction = action
+        errorMessage = quickHUDError
+        activeHistoryRecordID = nil
+        if !prompt.isEmpty || !answer.isEmpty {
+            var msgs = [
+                AIConversationMessage(
+                    role: "user",
+                    content: prompt.isEmpty ? OmniL10n.loc("请分析图片内容") : prompt,
+                    hasImageAttachment: quickHUDImageBase64 != nil,
+                    imageThumbnailBase64: thumbB64
+                )
+            ]
+            if !answer.isEmpty {
+                msgs.append(AIConversationMessage(
+                    role: "assistant",
+                    content: answer,
+                    reasoning: reasoning.isEmpty ? nil : reasoning
+                ))
+                saveOrUpdateHistory(action: action, firstInput: prompt, latestOutput: answer)
+            }
+            activeMessages = msgs
+            currentOutput = answer
+            currentReasoning = reasoning
+            draftInput = ""
+            lastTurnImageBase64 = quickHUDImageBase64
+            lastTurnImagePreview = quickHUDImagePreview
+        }
+    }
+
+    func recordOneShotToHistory(action: AIQuickActionKind, prompt: String, output: String, reasoning: String? = nil) {
+        let cleanOut = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanOut.isEmpty else { return }
+        let recID = UUID()
+        let msgs = [
+            AIConversationMessage(role: "user", content: prompt),
+            AIConversationMessage(role: "assistant", content: cleanOut, reasoning: reasoning)
+        ]
+        let rec = AISessionRecord(
+            id: recID,
+            createdAt: Date(),
+            action: action,
+            input: prompt,
+            output: cleanOut,
+            model: config.model,
+            providerName: config.provider.title,
+            messages: msgs
+        )
+        history.insert(rec, at: 0)
+        if history.count > 50 {
+            history = Array(history.prefix(50))
+        }
+        persistHistory()
     }
 
     func promoteInlineToMainThread() {
@@ -992,17 +1236,38 @@ final class AIAssistantService {
         persistTemplates()
     }
 
-    private func updateMessageContent(id: UUID, content: String) {
+    private func updateMessageContent(id: UUID, content: String, reasoning: String? = nil) {
         if let idx = activeMessages.firstIndex(where: { $0.id == id }) {
             let old = activeMessages[idx]
             activeMessages[idx] = AIConversationMessage(
                 id: old.id,
                 role: old.role,
                 content: content,
+                reasoning: reasoning ?? old.reasoning,
                 hasImageAttachment: old.hasImageAttachment,
+                imageThumbnailBase64: old.imageThumbnailBase64,
                 createdAt: old.createdAt
             )
         }
+    }
+
+    private static func makeCompactThumbnailBase64(fromJPEG base64: String) -> String? {
+        guard let data = Data(base64Encoded: base64),
+              let img = NSImage(data: data) else { return nil }
+        let maxSide: CGFloat = 240
+        let scale = min(1.0, maxSide / max(1, max(img.size.width, img.size.height)))
+        let w = max(1, (img.size.width * scale).rounded())
+        let h = max(1, (img.size.height * scale).rounded())
+        let small = NSImage(size: NSSize(width: w, height: h))
+        small.lockFocus()
+        img.draw(in: NSRect(x: 0, y: 0, width: w, height: h))
+        small.unlockFocus()
+        guard let tiff = small.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.65]) else {
+            return nil
+        }
+        return jpeg.base64EncodedString()
     }
 
     private func removeMessageIfEmpty(id: UUID) {

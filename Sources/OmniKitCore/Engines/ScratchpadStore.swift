@@ -35,11 +35,17 @@ public final class ScratchpadStore {
     }
 
     public func load() {
-        if let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode([ScratchpadNote].self, from: data),
-           !decoded.isEmpty {
-            notes = decoded
-            return
+        let fm = FileManager.default
+        if fm.fileExists(atPath: fileURL.path) {
+            if let data = try? Data(contentsOf: fileURL),
+               let decoded = try? JSONDecoder().decode([ScratchpadNote].self, from: data),
+               !decoded.isEmpty {
+                notes = decoded
+                return
+            }
+            let backupURL = fileURL.deletingLastPathComponent().appendingPathComponent("scratchpad.corrupt.json")
+            try? fm.removeItem(at: backupURL)
+            try? fm.copyItem(at: fileURL, to: backupURL)
         }
         notes = Self.defaultNotes()
         saveImmediate()

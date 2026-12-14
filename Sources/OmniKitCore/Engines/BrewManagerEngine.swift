@@ -280,40 +280,20 @@ public enum BrewManagerEngine {
     }
 
     private static func runCommand(executable: String, arguments: [String]) -> (exitCode: Int32, stdoutData: Data, stdout: String, stderr: String) {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: executable)
-        proc.arguments = arguments
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:\(env["PATH"] ?? "")"
         env["HOMEBREW_NO_AUTO_UPDATE"] = "1"
         env["HOMEBREW_NO_COLOR"] = "1"
-        proc.environment = env
-
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        proc.standardOutput = stdoutPipe
-        proc.standardError = stderrPipe
-        do {
-            try proc.run()
-            var stderrData = Data()
-            let group = DispatchGroup()
-            group.enter()
-            DispatchQueue.global(qos: .userInitiated).async {
-                stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-                group.leave()
-            }
-            let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-            group.wait()
-            proc.waitUntilExit()
-            return (
-                proc.terminationStatus,
-                stdoutData,
-                String(data: stdoutData, encoding: .utf8) ?? "",
-                String(data: stderrData, encoding: .utf8) ?? ""
-            )
-        } catch {
-            let msg = error.localizedDescription
-            return (-1, Data(), "", msg)
+        let res = SafeProcessRunner.run(
+            executable: executable,
+            arguments: arguments,
+            environment: env,
+            timeoutSeconds: 120.0,
+            maxOutputBytes: 8 * 1024 * 1024
+        )
+        if res.timedOut {
+            return (-1, res.stdout, res.stdoutString, OmniL10n.loc("Homebrew 命令执行超时"))
         }
+        return (res.exitCode, res.stdout, res.stdoutString, res.stderrString)
     }
 }

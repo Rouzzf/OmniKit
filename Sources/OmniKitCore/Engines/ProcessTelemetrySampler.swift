@@ -69,6 +69,7 @@ public final class ProcessTelemetrySampler {
         let architecture: String
     }
 
+    private let sampleLock = NSRecursiveLock()
     private var previousSamples: [Int32: PreviousSample] = [:]
     private var previousGPUClientNs: [UInt64: UInt64] = [:]
     private var previousGPUSampleDate: Date?
@@ -167,6 +168,8 @@ public final class ProcessTelemetrySampler {
     }
 
     public func sampleProcesses(now: Date = Date()) -> [ProcessResourceSample] {
+        sampleLock.lock()
+        defer { sampleLock.unlock() }
         let gpuByPID = samplePerProcessGPUPercents(now: now)
         let estimatedCount = proc_listallpids(nil, 0)
         guard estimatedCount > 0 else { return [] }

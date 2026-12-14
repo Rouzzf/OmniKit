@@ -182,8 +182,13 @@ public enum PDFToolsEngine {
         for oneBased in pages {
             guard let page = doc.page(at: oneBased - 1) else { continue }
             let bounds = page.bounds(for: .mediaBox)
-            let width = max(1, Int((bounds.width * scale).rounded()))
-            let height = max(1, Int((bounds.height * scale).rounded()))
+            let normalizedRot = ((page.rotation % 360) + 360) % 360
+            let swapAxes = normalizedRot == 90 || normalizedRot == 270
+            let displaySizePoints = swapAxes
+                ? CGSize(width: bounds.height, height: bounds.width)
+                : bounds.size
+            let width = max(1, Int((displaySizePoints.width * scale).rounded()))
+            let height = max(1, Int((displaySizePoints.height * scale).rounded()))
 
             guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
                   let ctx = CGContext(
@@ -200,8 +205,12 @@ public enum PDFToolsEngine {
 
             ctx.setFillColor(NSColor.white.cgColor)
             ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            ctx.saveGState()
             ctx.scaleBy(x: scale, y: scale)
+            let drawTransform = page.transform(for: .mediaBox)
+            ctx.concatenate(drawTransform)
             page.draw(with: .mediaBox, to: ctx)
+            ctx.restoreGState()
 
             guard let cgImg = ctx.makeImage() else {
                 throw PDFToolsError.writeFailed(OmniL10n.locf("渲染第 %@ 页失败", "\(oneBased)"))

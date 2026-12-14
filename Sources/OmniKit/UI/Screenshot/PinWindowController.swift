@@ -14,6 +14,7 @@ final class PinWindowController {
     private let onClosed: (PinWindowController) -> Void
     private var panel: PinPanel?
     private var currentOpacity: Double = 1.0
+    private var isZoomedActual = false
 
     init(
         cgImage: CGImage,
@@ -52,10 +53,32 @@ final class PinWindowController {
         p.hasShadow = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
+        let showVisionAI = onVisionAI != nil && (canVisionAI?() ?? true)
         let toolbarView = PinToolbarView(
+            hasOCR: onOCR != nil,
+            hasTranslate: onTranslate != nil,
+            hasBeautify: onBeautify != nil,
+            hasVisionAI: showVisionAI,
             onZoom: { [weak self] factor in self?.zoom(by: factor) },
             onToggleOpacity: { [weak self] in self?.toggleOpacity() },
             onCopy: { [weak self] in self?.copyImage() },
+            onOCR: { [weak self] in
+                guard let self else { return }
+                self.onOCR?(self.cgImage)
+            },
+            onTranslate: { [weak self] in
+                guard let self else { return }
+                self.onTranslate?(self.cgImage)
+            },
+            onBeautify: { [weak self] in
+                guard let self else { return }
+                self.onBeautify?(self.cgImage)
+            },
+            onVisionAI: { [weak self] in
+                guard let self else { return }
+                self.onVisionAI?(self.cgImage)
+            },
+            onSave: { [weak self] in self?.saveImage() },
             onClose: { [weak self] in self?.closePin() }
         )
 
@@ -63,7 +86,7 @@ final class PinWindowController {
             frame: NSRect(origin: .zero, size: initialScreenRect.size),
             image: NSImage(cgImage: cgImage, size: initialScreenRect.size),
             toolbarView: toolbarView,
-            onDoubleClick: { [weak self] in self?.closePin() },
+            onDoubleClick: { [weak self] in self?.toggleZoom100() },
             contextMenuBuilder: { [weak self] in self?.buildContextMenu() ?? NSMenu() }
         )
 
@@ -97,8 +120,39 @@ final class PinWindowController {
         panel.setFrame(updated, display: true)
     }
 
+    private func toggleZoom100() {
+        guard let panel else { return }
+        if isZoomedActual {
+            isZoomedActual = false
+            resetSize()
+            return
+        }
+        let scale = max(1.0, (panel.screen ?? NSScreen.main)?.backingScaleFactor ?? 2.0)
+        var targetW = max(80, CGFloat(cgImage.width) / scale)
+        var targetH = max(80, CGFloat(cgImage.height) / scale)
+        if let vis = (panel.screen ?? NSScreen.main)?.visibleFrame {
+            let clampScale = min(1.0, min((vis.width * 0.9) / targetW, (vis.height * 0.9) / targetH))
+            targetW *= clampScale
+            targetH *= clampScale
+        }
+        let current = panel.frame
+        if abs(current.width - targetW) < 4 && abs(current.height - targetH) < 4 {
+            resetSize()
+            return
+        }
+        isZoomedActual = true
+        let updated = NSRect(
+            x: current.midX - targetW / 2,
+            y: current.midY - targetH / 2,
+            width: targetW,
+            height: targetH
+        )
+        panel.setFrame(updated, display: true, animate: true)
+    }
+
     private func resetSize() {
         guard let panel else { return }
+        isZoomedActual = false
         let current = panel.frame
         let updated = NSRect(
             x: current.midX - initialScreenRect.width / 2,
@@ -106,7 +160,7 @@ final class PinWindowController {
             width: initialScreenRect.width,
             height: initialScreenRect.height
         )
-        panel.setFrame(updated, display: true)
+        panel.setFrame(updated, display: true, animate: true)
     }
 
     private func toggleOpacity() {
@@ -118,9 +172,16 @@ final class PinWindowController {
         panel?.alphaValue = alpha
     }
 
+    nonisolated private static func encodePNG(from img: CGImage) -> Data? {
+        NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])
+    }
+
     private func copyImage() {
-        let rep = NSBitmapImageRep(cgImage: cgImage)
-        if let png = rep.representation(using: .png, properties: [:]) {
+        let img = cgImage
+        Task { @MainActor in
+            guard let png = await Task.detached(priority: .userInitiated, operation: {
+                Self.encodePNG(from: img)
+            }).value else { return }
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setData(png, forType: .png)
@@ -129,24 +190,34 @@ final class PinWindowController {
     }
 
     private func saveImage() {
-        let rep = NSBitmapImageRep(cgImage: cgImage)
-        guard let pngData = rep.representation(using: .png, properties: [:]) else { return }
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
         let savePanel = NSSavePanel()
         savePanel.allowedContentTypes = [.png]
         savePanel.nameFieldStringValue = "OmniKit_Pin_\(formatter.string(from: Date())).png"
         NSApp.activate(ignoringOtherApps: true)
-        if savePanel.runModal() == .OK, let url = savePanel.url {
-            do {
-                try pngData.write(to: url, options: .atomic)
-                ToastHUDController.shared.show(message: OmniL10n.loc("已保存贴图"), symbol: "square.and.arrow.down", accent: .green)
-            } catch {
+        guard savePanel.runModal() == .OK, let url = savePanel.url else { return }
+        let img = cgImage
+        Task { @MainActor in
+            let writeError: Error? = await Task.detached(priority: .userInitiated) {
+                guard let pngData = Self.encodePNG(from: img) else {
+                    return NSError(domain: "OmniKit.Pin", code: -1, userInfo: [NSLocalizedDescriptionKey: "PNG encode failed"])
+                }
+                do {
+                    try pngData.write(to: url, options: .atomic)
+                    return nil
+                } catch {
+                    return error
+                }
+            }.value
+            if let writeError {
                 ToastHUDController.shared.show(
-                    message: OmniL10n.locf("保存贴图失败: %@", "\(error.localizedDescription)"),
+                    message: OmniL10n.locf("保存贴图失败: %@", "\(writeError.localizedDescription)"),
                     symbol: "exclamationmark.triangle.fill",
                     accent: .red
                 )
+            } else {
+                ToastHUDController.shared.show(message: OmniL10n.loc("已保存贴图"), symbol: "square.and.arrow.down", accent: .green)
             }
         }
     }
@@ -212,7 +283,7 @@ final class PinWindowController {
             menu.addItem(.separator())
         }
 
-        let closeItem = NSMenuItem(title: OmniL10n.loc("关闭贴图 (Esc / 双击)"), action: #selector(PinMenuActionTarget.closeAction), keyEquivalent: "w")
+        let closeItem = NSMenuItem(title: OmniL10n.loc("关闭贴图 (Esc)"), action: #selector(PinMenuActionTarget.closeAction), keyEquivalent: "w")
         closeItem.target = copyItem.target
         menu.addItem(closeItem)
 
@@ -462,9 +533,18 @@ private final class PinImageDragView: NSImageView {
 }
 
 private struct PinToolbarView: View {
+    let hasOCR: Bool
+    let hasTranslate: Bool
+    let hasBeautify: Bool
+    let hasVisionAI: Bool
     let onZoom: (CGFloat) -> Void
     let onToggleOpacity: () -> Void
     let onCopy: () -> Void
+    let onOCR: () -> Void
+    let onTranslate: () -> Void
+    let onBeautify: () -> Void
+    let onVisionAI: () -> Void
+    let onSave: () -> Void
     let onClose: () -> Void
 
     var body: some View {
@@ -492,6 +572,41 @@ private struct PinToolbarView: View {
             }
             .buttonStyle(.plain)
             .help(OmniL10n.loc("复制贴图"))
+
+            Menu {
+                if hasOCR {
+                    Button(action: onOCR) {
+                        Label(OmniL10n.loc("OCR 识字"), systemImage: "text.viewfinder")
+                    }
+                }
+                if hasTranslate {
+                    Button(action: onTranslate) {
+                        Label(OmniL10n.loc("原位翻译"), systemImage: "character.book.closed.fill")
+                    }
+                }
+                if hasBeautify {
+                    Button(action: onBeautify) {
+                        Label(OmniL10n.loc("美化画布…"), systemImage: "photo.artframe")
+                    }
+                }
+                if hasVisionAI {
+                    Button(action: onVisionAI) {
+                        Label(OmniL10n.loc("AI 识图分析"), systemImage: "sparkles")
+                    }
+                }
+                Divider()
+                Button(action: onSave) {
+                    Label(OmniL10n.loc("保存为 PNG…"), systemImage: "square.and.arrow.down")
+                }
+                Button(role: .destructive, action: onClose) {
+                    Label(OmniL10n.loc("关闭贴图"), systemImage: "xmark.circle")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help(OmniL10n.loc("更多操作"))
 
             Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill")

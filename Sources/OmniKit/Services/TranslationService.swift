@@ -556,8 +556,9 @@ final class TranslationService {
             AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
             var focusedObj: CFTypeRef?
             if AXUIElementCopyAttributeValue(appEl, kAXFocusedUIElementAttribute as CFString, &focusedObj) == .success,
-               let focusedObj {
-                let focusedElement = focusedObj as! AXUIElement
+               let focusedObj,
+               CFGetTypeID(focusedObj) == AXUIElementGetTypeID() {
+                let focusedElement = unsafeDowncast(focusedObj, to: AXUIElement.self)
                 var selectedObj: CFTypeRef?
                 if AXUIElementCopyAttributeValue(focusedElement, kAXSelectedTextAttribute as CFString, &selectedObj) == .success,
                    let str = selectedObj as? String {
@@ -570,10 +571,11 @@ final class TranslationService {
         let systemWide = AXUIElementCreateSystemWide()
         var focusedObj: CFTypeRef?
         guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedObj) == .success,
-              let focusedObj else {
+              let focusedObj,
+              CFGetTypeID(focusedObj) == AXUIElementGetTypeID() else {
             return nil
         }
-        let focusedElement = focusedObj as! AXUIElement
+        let focusedElement = unsafeDowncast(focusedObj, to: AXUIElement.self)
         var selectedObj: CFTypeRef?
         guard AXUIElementCopyAttributeValue(focusedElement, kAXSelectedTextAttribute as CFString, &selectedObj) == .success,
               let str = selectedObj as? String else {
@@ -588,6 +590,96 @@ final class TranslationService {
         let appEl = AXUIElementCreateApplication(pid)
         AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    }
+
+    nonisolated private static let textInputRoles: Set<String> = [
+        "AXTextField",
+        "AXTextArea",
+        "AXComboBox",
+        "AXSearchField",
+        "AXWebArea"
+    ]
+
+    nonisolated private static let textSelectionCapableRoles: Set<String> = [
+        "AXTextField",
+        "AXTextArea",
+        "AXComboBox",
+        "AXSearchField",
+        "AXWebArea",
+        "AXStaticText"
+    ]
+
+    nonisolated private static func focusedElementAcceptsTextInputOffMain(frontPID: pid_t?, targetPID: pid_t?) -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        var candidateElements: [AXUIElement] = []
+        var pids: [pid_t] = []
+        if let frontPID { pids.append(frontPID) }
+        if let targetPID, !pids.contains(targetPID) { pids.append(targetPID) }
+        for pid in pids {
+            let appEl = AXUIElementCreateApplication(pid)
+            var focusedObj: CFTypeRef?
+            if AXUIElementCopyAttributeValue(appEl, kAXFocusedUIElementAttribute as CFString, &focusedObj) == .success,
+               let focusedObj,
+               CFGetTypeID(focusedObj) == AXUIElementGetTypeID() {
+                candidateElements.append(unsafeDowncast(focusedObj, to: AXUIElement.self))
+            }
+        }
+        let systemWide = AXUIElementCreateSystemWide()
+        var sysObj: CFTypeRef?
+        if AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &sysObj) == .success,
+           let sysObj,
+           CFGetTypeID(sysObj) == AXUIElementGetTypeID() {
+            candidateElements.append(unsafeDowncast(sysObj, to: AXUIElement.self))
+        }
+
+        for el in candidateElements {
+            if let role = readAXRole(of: el), textInputRoles.contains(role) {
+                return true
+            }
+            var settable: DarwinBoolean = false
+            if AXUIElementIsAttributeSettable(el, kAXValueAttribute as CFString, &settable) == .success, settable.boolValue {
+                return true
+            }
+        }
+        return false
+    }
+
+    nonisolated private static func focusedAXSelectionForPillOffMain(frontPID: pid_t?, requireTextRole: Bool) -> String? {
+        guard AXIsProcessTrusted() else { return nil }
+        var candidates: [AXUIElement] = []
+        if let frontPID {
+            let appEl = AXUIElementCreateApplication(frontPID)
+            AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            var focusedObj: CFTypeRef?
+            if AXUIElementCopyAttributeValue(appEl, kAXFocusedUIElementAttribute as CFString, &focusedObj) == .success,
+               let focusedObj,
+               CFGetTypeID(focusedObj) == AXUIElementGetTypeID() {
+                candidates.append(unsafeDowncast(focusedObj, to: AXUIElement.self))
+            }
+        }
+        let systemWide = AXUIElementCreateSystemWide()
+        var sysObj: CFTypeRef?
+        if AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &sysObj) == .success,
+           let sysObj,
+           CFGetTypeID(sysObj) == AXUIElementGetTypeID() {
+            candidates.append(unsafeDowncast(sysObj, to: AXUIElement.self))
+        }
+
+        for el in candidates {
+            if requireTextRole {
+                let role = readAXRole(of: el)
+                if let role, !textSelectionCapableRoles.contains(role) {
+                    continue
+                }
+            }
+            var selectedObj: CFTypeRef?
+            if AXUIElementCopyAttributeValue(el, kAXSelectedTextAttribute as CFString, &selectedObj) == .success,
+               let str = selectedObj as? String {
+                let clean = str.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !clean.isEmpty { return clean }
+            }
+        }
+        return nil
     }
 
     nonisolated private static func readAXRole(of element: AXUIElement) -> String? {
@@ -969,6 +1061,19 @@ final class TranslationService {
                     targetApp.activate(options: [])
                     try? await Task.sleep(for: .milliseconds(45))
                 }
+                let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                let targetPID = targetApp?.processIdentifier
+                let acceptsText = await Task.detached(priority: .userInitiated) {
+                    Self.focusedElementAcceptsTextInputOffMain(frontPID: frontPID, targetPID: targetPID)
+                }.value
+                guard acceptsText else {
+                    ToastHUDController.shared.show(
+                        message: OmniL10n.loc("请先将光标置于文本输入框中再触发就地翻译"),
+                        symbol: "character.textbox",
+                        accent: .orange
+                    )
+                    return
+                }
                 self.synthesizeCommandShortcut(keyCode: CGKeyCode(kVK_ANSI_A))
                 try? await Task.sleep(for: .milliseconds(35))
                 grabbed = await self.captureSelectedText(targetApp: targetApp, clipboardMonitor: clipboardMonitor)
@@ -1075,7 +1180,8 @@ final class TranslationService {
                     self?.dragStartPoint = NSEvent.mouseLocation
                 }
             }
-            monitorBag.mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+            monitorBag.mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
+                let clickCount = event.clickCount
                 Task { @MainActor [weak self] in
                     guard let self, let start = self.dragStartPoint else { return }
                     self.dragStartPoint = nil
@@ -1085,14 +1191,23 @@ final class TranslationService {
                     }
                     let end = NSEvent.mouseLocation
                     let dist = hypot(end.x - start.x, end.y - start.y)
-                    guard dist > 16 else { return }
-                    try? await Task.sleep(for: .milliseconds(80))
+                    let isDoubleClick = clickCount == 2 && dist <= 8
+                    let isTextDrag = dist > 16
+                    guard isTextDrag || isDoubleClick else { return }
+
+                    try? await Task.sleep(for: .milliseconds(85))
                     guard !self.isFocusDNDActive else { return }
-                    if let selected = await self.readAXSelectedTextAsync(targetPID: nil), !selected.isEmpty {
+                    // Reject stale triggers if pointer moved far away during settle wait
+                    guard hypot(NSEvent.mouseLocation.x - end.x, NSEvent.mouseLocation.y - end.y) <= 44 else { return }
+
+                    let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                    let selected = await Task.detached(priority: .userInitiated) {
+                        Self.focusedAXSelectionForPillOffMain(frontPID: frontPID, requireTextRole: isDoubleClick)
+                    }.value
+                    if let selected, !selected.isEmpty {
                         guard !self.isFocusDNDActive else { return }
                         self.onSelectionBadgeReady?(end, selected)
-                    } else if !AXIsProcessTrusted() {
-                        // Silent failure is the worst outcome here: tell the user (throttled by the delegate).
+                    } else if isTextDrag && !AXIsProcessTrusted() {
                         self.onSelectionBadgeFailed?()
                     }
                 }

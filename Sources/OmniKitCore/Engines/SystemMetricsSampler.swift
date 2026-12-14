@@ -47,6 +47,7 @@ public final class SystemMetricsSampler {
     private var previousDiskIO: DiskIOCounters?
     private var lastDiskRates: (readBps: Double, writeBps: Double, readIOPS: Double, writeIOPS: Double) = (0, 0, 0, 0)
 
+    private let sampleLock = NSLock()
     private let gpuLock = NSLock()
     private var gpuSampleBuffer: [GPUSample] = []
     private var lastSmoothedGPU: GPUSample?
@@ -97,6 +98,8 @@ public final class SystemMetricsSampler {
     }
 
     public func sample() -> SystemMetricsSnapshot {
+        sampleLock.lock()
+        defer { sampleLock.unlock() }
         let now = Date()
         let cpu = sampleCPU(now: now)
         let load = sampleLoadAverage()
@@ -1040,6 +1043,7 @@ final class IOReportPowerReader {
     private let getUnit: GetUnitFn?
     private let getInt: GetIntFn?
 
+    private let ioLock = NSLock()
     private var subscription: UnsafeMutableRawPointer?
     private var subbedChannels: CFMutableDictionary?
     private var lastSample: CFDictionary?
@@ -1096,6 +1100,8 @@ final class IOReportPowerReader {
     }
 
     func sample(now: Date) -> (cpu: Double?, gpu: Double?, ane: Double?) {
+        ioLock.lock()
+        defer { ioLock.unlock() }
         guard let subscription,
               let subbedChannels,
               let createSamples,

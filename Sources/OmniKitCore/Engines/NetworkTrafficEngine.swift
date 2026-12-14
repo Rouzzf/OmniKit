@@ -34,12 +34,15 @@ public final class NetworkTrafficSampler {
         var lastUpBps: Double
     }
 
+    private let sampleLock = NSLock()
     private var interfaceTrackers: [String: InterfaceSessionTracker] = [:]
     private var previousProcessTotals: [Int32: (bytesIn: UInt64, bytesOut: UInt64, time: Date)] = [:]
 
     public init() {}
 
     public func resetSession() {
+        sampleLock.lock()
+        defer { sampleLock.unlock() }
         interfaceTrackers.removeAll()
         previousProcessTotals.removeAll()
     }
@@ -53,6 +56,8 @@ public final class NetworkTrafficSampler {
     }
 
     public func sampleInterfaces(now: Date = Date()) -> [InterfaceTrafficInfo] {
+        sampleLock.lock()
+        defer { sampleLock.unlock() }
         var ifaddrPointer: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddrPointer) == 0, let firstAddr = ifaddrPointer else {
             return []

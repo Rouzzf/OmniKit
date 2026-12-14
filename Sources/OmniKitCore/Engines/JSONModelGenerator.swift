@@ -189,33 +189,35 @@ public enum JSONModelGenerator {
     private static func renderSwift(structs: [(name: String, fields: [InferredField])]) -> String {
         structs.map { item in
             var lines = ["struct \(item.name): Codable, Sendable {"]
-            var codingKeys: [(prop: String, raw: String)] = []
+            var resolvedFields: [(prop: String, raw: String, type: InferredType)] = []
+            var needsCodingKeys = false
             var usedProps: Set<String> = []
             for field in item.fields {
                 var prop = camelCase(field.key)
                 if swiftKeywords.contains(prop) {
                     prop = "`\(prop)`"
-                } else if usedProps.contains(prop) {
-                    prop += "Value"
+                } else {
+                    while usedProps.contains(prop) {
+                        prop += "Value"
+                    }
                 }
                 usedProps.insert(prop)
                 let cleanProp = prop.replacingOccurrences(of: "`", with: "")
                 if cleanProp != field.key {
-                    codingKeys.append((prop: prop, raw: field.key))
+                    needsCodingKeys = true
                 }
+                resolvedFields.append((prop: prop, raw: field.key, type: field.type))
                 lines.append("    let \(prop): \(swiftTypeString(field.type))")
             }
-            if !codingKeys.isEmpty {
+            if needsCodingKeys {
                 lines.append("")
                 lines.append("    enum CodingKeys: String, CodingKey {")
-                for field in item.fields {
-                    var prop = camelCase(field.key)
-                    if swiftKeywords.contains(prop) { prop = "`\(prop)`" }
-                    let cleanProp = prop.replacingOccurrences(of: "`", with: "")
-                    if cleanProp == field.key {
-                        lines.append("        case \(prop)")
+                for entry in resolvedFields {
+                    let cleanProp = entry.prop.replacingOccurrences(of: "`", with: "")
+                    if cleanProp == entry.raw {
+                        lines.append("        case \(entry.prop)")
                     } else {
-                        lines.append("        case \(prop) = \"\(field.key)\"")
+                        lines.append("        case \(entry.prop) = \"\(entry.raw)\"")
                     }
                 }
                 lines.append("    }")

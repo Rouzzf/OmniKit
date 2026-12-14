@@ -691,6 +691,82 @@ final class AppState {
                 autoRun: true
             )
         }
+        screenshotService.onStartRegionRecording = { [weak self] regionPoints, targetScreen in
+            guard let self else { return }
+            self.screenRecorderService.startWithRegion(regionPoints, on: targetScreen, permissionManager: self.permissionManager)
+        }
+        screenshotService.onStartRegionWatchTranslate = { [weak self] regionPoints, targetScreen in
+            guard let self else { return }
+            self.regionWatchTranslateService.start(
+                withRegion: regionPoints,
+                on: targetScreen,
+                permissionManager: self.permissionManager,
+                translationService: self.translationService
+            )
+        }
+        screenshotService.onPickColorHex = { [weak self] hex in
+            self?.colorPickerService.recordPickedHex(hex)
+        }
+        screenshotService.onSendURLToDropShelf = { [weak self] url in
+            guard let self else { return }
+            self.addDropShelfURLs([url])
+            self.onToggleDropShelf?()
+            ToastHUDController.shared.show(message: OmniL10n.loc("已加入隔空暂存柜"), symbol: "tray.and.arrow.down.fill", accent: .teal)
+        }
+        screenshotService.onOCRTextToScratchpad = { [weak self] text in
+            guard let self else { return }
+            _ = self.addScratchpadNote(title: OmniL10n.loc("OCR 识别"), content: text)
+            self.openStandaloneTool(.scratchpad)
+            ToastHUDController.shared.show(message: OmniL10n.loc("已保存到暂存便签"), symbol: "note.text.badge.plus", accent: .blue)
+        }
+        screenshotService.onOCRTextToSnippet = { [weak self] text in
+            guard let self else { return }
+            let preview = String(text.prefix(20)).replacingOccurrences(of: "\n", with: " ")
+            self.addSnippet(
+                title: preview.isEmpty ? OmniL10n.loc("OCR 片段") : preview,
+                keyword: "ocr-\(Int(Date().timeIntervalSince1970) % 10000)",
+                category: OmniL10n.loc("截图提取"),
+                content: text
+            )
+            self.openStandaloneTool(.snippets)
+            ToastHUDController.shared.show(message: OmniL10n.loc("已保存为常用文本片段"), symbol: "text.badge.plus", accent: .purple)
+        }
+        screenRecorderService.onExportReady = { [weak self] record, preferredScreen in
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                let thumb = await ScreenRecorderService.generateThumbnail(for: record.url, format: record.format)
+                guard let self else { return }
+                self.screenshotService.showRecordingQuickAccess(
+                    record: record,
+                    thumbnail: thumb,
+                    alreadyCopied: self.screenRecorderService.config.copyToClipboardOnFinish,
+                    preferredScreen: preferredScreen,
+                    onCopyFile: { rec in
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        pb.writeObjects([rec.url as NSURL])
+                        ToastHUDController.shared.show(message: OmniL10n.loc("已复制录屏文件"), symbol: "doc.on.doc", accent: .green)
+                    },
+                    onOpen: { rec in
+                        NSWorkspace.shared.open(rec.url)
+                    },
+                    onReveal: { rec in
+                        NSWorkspace.shared.activateFileViewerSelecting([rec.url])
+                    },
+                    onTrim: record.format == .mp4 ? { [weak self] _ in
+                        self?.openStandaloneTool(.screenRecorder)
+                    } : nil,
+                    onShareLAN: { [weak self] rec in
+                        guard let self else { return }
+                        self.lanShareService.addSharedFiles([rec.url])
+                        if !self.lanShareService.isRunning {
+                            self.lanShareService.start()
+                        }
+                        self.openStandaloneTool(.lanShare)
+                    }
+                )
+            }
+        }
 
         hotkeyManager.syncRegistrations { [weak self] module in
             self?.isEnabled(module) ?? false
@@ -889,7 +965,15 @@ final class AppState {
             onClosePopover?()
             onToggleShortcutCheatsheet?()
         case .screenRecorder:
-            openStandaloneTool(.screenRecorder)
+            if screenRecorderService.isRecording {
+                screenRecorderService.stopRecording()
+            } else {
+                onClosePopover?()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                    guard let self else { return }
+                    self.screenshotService.startUnifiedRegionRecording(permissionManager: self.permissionManager)
+                }
+            }
         case .toggleKeystrokeHUD:
             onToggleKeystrokeHUD?()
         case .miniCalendar:
@@ -991,6 +1075,36 @@ final class AppState {
         case .aiAssistant: openAIAssistant(openSetup: !isAIReady)
         case .scrollingCapture: triggerScrollingScreenshot()
         case .regionWatchTranslate: triggerRegionWatchTranslate()
+        }
+    }
+
+    @ObservationIgnored private var aiQuickHUDController: AIQuickHUDController?
+
+    func presentAIQuickHUD(action: AIQuickActionKind, prompt: String, cgImage: CGImage? = nil, anchorPoint: NSPoint = NSEvent.mouseLocation) {
+        onClosePopover?()
+        let ctrl = aiQuickHUDController ?? AIQuickHUDController(appState: self)
+        aiQuickHUDController = ctrl
+        ctrl.present(action: action, prompt: prompt, cgImage: cgImage, anchorPoint: anchorPoint)
+    }
+
+    func confirmAndQuit() {
+        let hasLiveTask = screenRecorderService.isRecording
+            || packetCaptureService.isRunning
+            || tunnelService.activeTunnelCount > 0
+            || lanShareService.isRunning
+            || regionWatchTranslateService.isActive
+        guard hasLiveTask else {
+            NSApp.terminate(nil)
+            return
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = OmniL10n.loc("当前有进行中的录屏、抓包、穿透或快传任务，确定退出 OmniKit？")
+        alert.addButton(withTitle: OmniL10n.loc("退出"))
+        alert.addButton(withTitle: OmniL10n.loc("取消"))
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSApp.terminate(nil)
         }
     }
 
@@ -1119,9 +1233,13 @@ final class AppState {
 
     func triggerRegionWatchTranslate() {
         onClosePopover?()
+        if regionWatchTranslateService.isActive {
+            regionWatchTranslateService.stop()
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self else { return }
-            self.regionWatchTranslateService.start(permissionManager: self.permissionManager, translationService: self.translationService)
+            self.screenshotService.startUnifiedRegionWatchTranslate(permissionManager: self.permissionManager)
         }
     }
 
@@ -1332,8 +1450,14 @@ final class AppState {
 
     func applyWindowWorkspace(_ preset: WindowWorkspacePreset) {
         onClosePopover?()
-        let count = windowManager.applyWorkspace(preset, permissionManager: permissionManager)
-        ToastHUDController.shared.show(message: OmniL10n.locf("已恢复工作区「%@」（对齐 %@ 个窗口）", "\(preset.name)", "\(count)"), symbol: "macwindow.on.rectangle", accent: .indigo)
+        let result = windowManager.applyWorkspace(preset, permissionManager: permissionManager)
+        let msg: String
+        if result.skippedApps.isEmpty {
+            msg = OmniL10n.locf("已恢复工作区「%@」（对齐 %@ 个窗口）", "\(preset.name)", "\(result.restored)")
+        } else {
+            msg = OmniL10n.locf("已恢复工作区「%@」（对齐 %@ 个窗口 · %@ 个未运行已跳过）", "\(preset.name)", "\(result.restored)", "\(result.skippedApps.count)")
+        }
+        ToastHUDController.shared.show(message: msg, symbol: "macwindow.on.rectangle", accent: result.restored > 0 ? .indigo : .orange)
     }
 
     func deleteWindowWorkspace(id: UUID) {

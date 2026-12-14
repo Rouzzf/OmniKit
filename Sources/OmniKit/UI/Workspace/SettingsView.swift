@@ -53,6 +53,8 @@ struct SettingsView: View {
         case shortcuts = 3
         case general = 4
         case permissions = 5
+        case workflows = 6
+        case extensions = 7
 
         var id: Int { rawValue }
 
@@ -62,8 +64,10 @@ struct SettingsView: View {
             case .aiService: return OmniL10n.loc("AI 服务")
             case .menuBar: return OmniL10n.loc("菜单栏监控")
             case .shortcuts: return OmniL10n.loc("全局快捷键")
-            case .general: return OmniL10n.loc("通用与扩展")
+            case .general: return OmniL10n.loc("通用设置")
             case .permissions: return OmniL10n.loc("系统权限")
+            case .workflows: return OmniL10n.loc("动作串联")
+            case .extensions: return OmniL10n.loc("脚本与扩展")
             }
         }
 
@@ -76,6 +80,8 @@ struct SettingsView: View {
             case .shortcuts: return "Shortcuts"
             case .general: return "General & Sync"
             case .permissions: return "Permissions"
+            case .workflows: return "Workflows"
+            case .extensions: return "Extensions"
             }
         }
 
@@ -87,6 +93,8 @@ struct SettingsView: View {
             case .shortcuts: return "keyboard"
             case .general: return "slider.horizontal.3"
             case .permissions: return "lock.shield"
+            case .workflows: return "arrow.triangle.branch"
+            case .extensions: return "puzzlepiece.extension"
             }
         }
     }
@@ -144,6 +152,8 @@ struct SettingsView: View {
                     case .shortcuts: shortcutsTab
                     case .general: generalTab
                     case .permissions: permissionsTab
+                    case .workflows: workflowsTab
+                    case .extensions: extensionsTab
                     }
                 }
                 .padding(16)
@@ -1084,7 +1094,11 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+    }
 
+    private var extensionsTab: some View {
+        VStack(alignment: .leading, spacing: 14) {
             OmniCard {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -1232,10 +1246,19 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+    }
 
+    private var workflowsTab: some View {
+        VStack(alignment: .leading, spacing: 14) {
             // Workflows / Action Pipelines Card
             OmniCard {
                 VStack(alignment: .leading, spacing: 10) {
+                    if !appState.isAIReady {
+                        Label(OmniL10n.loc("包含 AI 摘要/润色步骤的工作流需先在「AI 服务」中启用模型"), systemImage: "info.circle")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
                     HStack {
                         Text(OmniL10n.loc("动作串联工作流 (Workflow Pipelines)"))
                             .font(.system(size: 13.5, weight: .semibold))

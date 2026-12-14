@@ -130,6 +130,21 @@ final class ColorPickerService {
         }
     }
 
+    func recordPickedHex(_ hex: String) {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else { return }
+        let r = Double((value >> 16) & 0xFF) / 255.0
+        let g = Double((value >> 8) & 0xFF) / 255.0
+        let b = Double(value & 0xFF) / 255.0
+        let record = PickedColorRecord(red: r, green: g, blue: b)
+        history.removeAll { $0.hexString == record.hexString }
+        history.insert(record, at: 0)
+        if history.count > 36 {
+            history = Array(history.prefix(36))
+        }
+        save()
+    }
+
     func formattedString(for record: PickedColorRecord, format: ColorCopyFormat) -> String {
         switch format {
         case .hex: return record.hexString

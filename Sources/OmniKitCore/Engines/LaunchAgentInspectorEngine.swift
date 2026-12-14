@@ -177,14 +177,11 @@ public enum LaunchAgentInspectorEngine {
 
         // Best-effort bootout so launchd unloads cleanly before trashing
         let uid = getuid()
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        proc.arguments = ["bootout", "gui/\(uid)/\(effectiveLabel)"]
-        proc.standardOutput = FileHandle.nullDevice
-        proc.standardError = FileHandle.nullDevice
-        if (try? proc.run()) != nil {
-            proc.waitUntilExit()
-        }
+        _ = SafeProcessRunner.run(
+            executable: "/bin/launchctl",
+            arguments: ["bootout", "gui/\(uid)/\(effectiveLabel)"],
+            timeoutSeconds: 5.0
+        )
 
         do {
             try FileManager.default.trashItem(at: rawTarget, resultingItemURL: nil)
