@@ -5,6 +5,18 @@ All notable changes to **OmniKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-14
+
+### Added & Redesigned
+- **Unified Capture Stage & Manual-First Long Screenshot (`ScreenshotOverlayWindow`, `ScrollingCaptureService`, `LongCaptureResultWindowController`)**: Shared capture selection stage across region/long screenshot, recording, pinning, and translation; passthrough manual scrolling capture with live stitched preview, secondary auto-scroll fallback, and post-capture handoff (Redact, Pin, Beautify, OCR, Translate, AI, Drop Shelf, Copy, Save).
+- **Unified Quick Access Card & Global AI HUD (`ScreenshotQuickAccessController`, `AIQuickHUDController`, `AIAssistantView`)**: CleanShot-style bottom-right quick access card for both screenshots and recordings (`336pt` width), global AI Quick HUD with `restoreFocus` window promotion, and consolidated `Capture ▾` menu pill in the AI Assistant toolbar so all actions remain visible without horizontal clipping.
+- **8-Pane Settings Architecture (`SettingsView`)**: Separated **Workflows** and **Extensions** into dedicated top-level Settings panes for cleaner navigation and direct-manipulation clarity.
+
+### Security, Concurrency & UX Hardening
+- **Subprocess & Streaming Hardening (`SafeProcessRunner`, `ArchivePeekEngine`, `LANShareService`)**: Added `SafeProcessRunner` bounded pipe reads with timeout `SIGTERM`/`SIGKILL` escalation; migrated `ArchivePeekEngine` off blocking waits and eliminated `maxBytes + 1` overflow traps; upgraded LAN `/download/<id>` transfers to 256 KB chunked `FileHandle` streaming over `NWConnection`.
+- **Recording & Workflow Lifecycle (`ScreenRecorderService`, `WorkflowPipelineRunner`)**: Synchronized audio/microphone PTS across MP4 pause/resume boundaries, cleaned up failed/cancelled recording sessions, and guarded pipeline `defer` cleanup with monotonic `runGeneration` tokens.
+- **Keyboard Discipline, Confirmation Guards & Localization (`OmniNotchController`, `CommandPaletteController`, `ScreenRecorderView`, `TrafficMonitorView`)**: Scoped `OmniNotchController` `Esc` handling to active panel focus, added Sheet & `NSTextInputClient.hasMarkedText()` IME guards across floating overlays and Numpad Enter support in `WindowSwitcherController`, added confirmation alerts before `:port` process kills (`⌘⌫`) and recording deletions, localized `remoteGeoLabels` at all UI display call sites, and expanded the suite to **3,328** verified 6-locale keys and **201** passing unit tests (`SecurityAndAuditRegressionTests`).
+
 ## [2.5.1] - 2026-12-14
 
 ### Added

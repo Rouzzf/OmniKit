@@ -20,12 +20,12 @@
 
 ---
 
-**OmniKit v2.5.1** brings **57+ native macOS tools** into one interconnected Apple-crafted productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
+**OmniKit v2.6.0** brings **57+ native macOS tools** into one interconnected Apple-crafted productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
 
-## What's New in v2.5.1
+## What's New in v2.6.0
 
-- **Apple Fluid Interfaces, Materials & Accessibility Polish (`FluidPhysicsEngine` & `OmniTheme`)**: Added 1:1 rubber-band dragging + momentum corner snapping (`CameraOverlayController`), critically damped `OmniMotion` springs, `OmniFont` optical tracking, `matchedGeometryEffect` gliding pills (`paletteScopePill` / `popoverDrawerPill`), symmetric HUD transitions, full **Reduce Motion / Reduce Transparency / Increase Contrast** support, and expanded the suite to **189** passing unit tests.
-- **v2.5.0 Core Capabilities Included**: **Dev Environment Hub** (`nvm`/`pyenv`/`rbenv`/`rustup`, `JAVA_HOME`, `PATH` doctor, Git identities, SSH hosts), **Action Chains** (`wf:` composable pipelines in `⌥Space`), **Smart Command Palette** (`CommandIntentRouter` + contextual top-3 + Finder Quick Actions), one-click **Focus Mode**, **Archive Peek** & `.omnikitext` safe sharing, **Full Document Translation** (`.pdf`/`.md`/`.txt`), sanitized diagnostics, and **3,213** verified 6-locale keys.
+- **Unified Capture Stage, Manual-First Long Screenshot & Global AI HUD**: Redesigned region/long capture selection (`ScreenshotOverlayWindow`), manual-scrolling long capture with live progress & post-capture handoff (`ScrollingCaptureService` & `LongCaptureResultWindowController`), unified screenshot/recording Quick Access card, global `AIQuickHUDController` + clean `Capture ▾` AI toolbar menu, and an 8-pane Settings IA.
+- **Security, Concurrency & UX Hardening (`SafeProcessRunner`, Streaming LAN Share, IME/Confirmation Guards)**: Added bounded subprocess execution (`ArchivePeekEngine` migrated), 256 KB chunked LAN downloads, MP4 pause/resume A/V PTS alignment, cancellation-safe workflow runs, scoped `Esc` & IME composition protection, destructive-action confirmations, display-layer geo localization, **3,328** verified 6-locale keys, and **201** passing unit tests (`SecurityAndAuditRegressionTests`).
 
 ## Screenshots
 
@@ -162,7 +162,7 @@ On first launch (or anytime in **Settings → Module Toggles**), choose a preset
 
 ### Option 1: Universal DMG or Homebrew Tap (macOS 14.0+ Sonoma / Sequoia, $0 Open-Source Builds)
 
-Download `OmniKit-v2.5.1-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
+Download `OmniKit-v2.6.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
 
 Or install via Homebrew by tapping this repository directly:
 
@@ -288,6 +288,8 @@ OmniKit/
   - [x] **Archive Peek, `.omnikitext` Sharing, Full Doc Translate & Diagnostics**: Non-extracting `.zip`/`.tar.gz`/`.omnikitext` 2-pane inspection (Zip-Slip/symlink/Zip-Bomb hardened, login-shell PATH capture, source-keyed Focus DND & crash recovery), `.pdf`/`.md`/`.txt` document translation preserving CommonMark code fences & Glossary, reviewable diagnostic export, **3,213** 6-locale keys, and **185** unit tests
 - [x] **v2.5.1**:
   - [x] **Apple Fluid Interfaces, Materials & Accessibility**: Added `FluidPhysicsEngine` (1:1 rubber-band + momentum corner-snap Camera PiP), critically damped `OmniMotion` springs, `OmniFont` optical tracking, `matchedGeometryEffect` gliding pills, symmetric HUD enter/exit animations, system Reduce Motion / Reduce Transparency / Increase Contrast support, and **189** passing unit tests
+- [x] **v2.6.0**:
+  - [x] **Unified Capture, Manual Long Screenshot, Global AI HUD & Security Hardening**: Redesigned unified capture stage, passthrough manual-first long capture with post-capture handoff, unified Quick Access card, global `AIQuickHUDController` & 8-pane Settings IA, `SafeProcessRunner` & chunked LAN streaming, MP4 pause/resume A/V alignment, scoped `Esc` + IME/confirmation guards, **3,328** 6-locale keys, and **201** passing unit tests
 
 ---
 
