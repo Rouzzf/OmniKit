@@ -816,7 +816,7 @@ struct TrafficMonitorView: View {
             LazyVStack(spacing: 5) {
                 ForEach(filteredConnections.prefix(80)) { conn in
                     let cleanIP = NetworkDiagnosticsEngine.stripBracketsAndScope(conn.remoteAddress)
-                    let geoLabel = traffic.remoteGeoLabels[cleanIP]
+                    let geoLabel = traffic.localizedGeoLabel(for: cleanIP, lang: appState.appLanguage)
                         ?? conn.localizedRouteBadge(lang: appState.appLanguage)
 
                     HStack(spacing: 10) {

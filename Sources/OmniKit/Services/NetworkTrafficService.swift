@@ -229,4 +229,8 @@ final class NetworkTrafficService {
             self.remoteGeoLabels[k] = v
         }
     }
+
+    func localizedGeoLabel(for cleanIP: String, lang: AppLanguage? = nil) -> String? {
+        remoteGeoLabels[cleanIP].map { NetworkConnectionEntry.localizeRouteLabel($0, lang: lang) }
+    }
 }

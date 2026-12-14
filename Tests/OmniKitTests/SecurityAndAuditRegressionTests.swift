@@ -203,4 +203,13 @@ final class SecurityAndAuditRegressionTests: XCTestCase {
         XCTAssertNil(decoded.reasoning)
         XCTAssertNil(decoded.imageThumbnailBase64)
     }
+
+    // MARK: - 12. NetworkConnectionEntry Geo/Route Localization
+
+    func testLocalizeRouteLabelTranslatesCanonicalGeoFallbacks() {
+        XCTAssertEqual(NetworkConnectionEntry.localizeRouteLabel("🌐 公网外连", lang: .en), "🌐 Public Internet")
+        XCTAssertEqual(NetworkConnectionEntry.localizeRouteLabel("🏠 本机回环", lang: .en), "🏠 Loopback")
+        XCTAssertEqual(NetworkConnectionEntry.localizeRouteLabel("🏢 局域网内网", lang: .en), "🏢 Local Network (LAN)")
+        XCTAssertEqual(NetworkConnectionEntry.localizeRouteLabel("🛡️ 虚拟隧道 (TUN)", lang: .en), "🛡️ Virtual Tunnel (TUN)")
+    }
 }

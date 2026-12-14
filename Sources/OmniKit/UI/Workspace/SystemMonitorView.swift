@@ -113,7 +113,7 @@ struct SystemMonitorView: View {
             }
             let remoteGeo: String? = bestConn.map { c in
                 let ip = NetworkDiagnosticsEngine.stripBracketsAndScope(c.remoteAddress)
-                return traffic.remoteGeoLabels[ip] ?? c.localizedRouteBadge()
+                return traffic.localizedGeoLabel(for: ip, lang: appState.appLanguage) ?? c.localizedRouteBadge(lang: appState.appLanguage)
             }
 
             merged.append(UnifiedProcessRowData(
@@ -139,7 +139,7 @@ struct SystemMonitorView: View {
             let remoteLabel = bestConn.map { $0.remoteAddress.isEmpty ? $0.remoteEndpoint : "\($0.remoteAddress):\($0.remotePort)" }
             let remoteGeo: String? = bestConn.map {
                 let ip = NetworkDiagnosticsEngine.stripBracketsAndScope($0.remoteAddress)
-                return traffic.remoteGeoLabels[ip] ?? $0.localizedRouteBadge()
+                return traffic.localizedGeoLabel(for: ip, lang: appState.appLanguage) ?? $0.localizedRouteBadge(lang: appState.appLanguage)
             }
             merged.append(UnifiedProcessRowData(
                 id: t.pid,

@@ -197,22 +197,26 @@ public struct NetworkConnectionEntry: Identifiable, Sendable, Equatable {
     }
 
     public func localizedRouteBadge(lang: AppLanguage? = nil) -> String {
-        if routeBadge.isEmpty {
+        Self.localizeRouteLabel(routeBadge, lang: lang)
+    }
+
+    public static func localizeRouteLabel(_ raw: String, lang: AppLanguage? = nil) -> String {
+        if raw.isEmpty {
             return OmniL10n.loc("🌐 公网外连", lang: lang)
         }
-        if routeBadge.hasPrefix("代理 -> ") {
-            let suffix = String(routeBadge.dropFirst("代理 -> ".count))
+        if raw.hasPrefix("代理 -> ") {
+            let suffix = String(raw.dropFirst("代理 -> ".count))
             return "\(OmniL10n.loc("代理", lang: lang)) -> \(suffix)"
         }
-        if routeBadge.hasPrefix("本地服务 -> ") {
-            let suffix = String(routeBadge.dropFirst("本地服务 -> ".count))
+        if raw.hasPrefix("本地服务 -> ") {
+            let suffix = String(raw.dropFirst("本地服务 -> ".count))
             return "\(OmniL10n.loc("本地服务", lang: lang)) -> \(suffix)"
         }
-        if routeBadge.hasPrefix("🛡️ 本地代理 (") {
-            let suffix = String(routeBadge.dropFirst("🛡️ 本地代理 (".count))
+        if raw.hasPrefix("🛡️ 本地代理 (") {
+            let suffix = String(raw.dropFirst("🛡️ 本地代理 (".count))
             return "🛡️ \(OmniL10n.loc("本地代理", lang: lang)) (\(suffix)"
         }
-        return OmniL10n.loc(routeBadge, lang: lang)
+        return OmniL10n.loc(raw, lang: lang)
     }
 
     public static func splitEndpoint(_ endpoint: String) -> (address: String, port: Int) {

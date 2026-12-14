@@ -68,7 +68,7 @@ struct ProcessDetailInspectorSheet: View {
         for conn in processConnections {
             let ip = NetworkDiagnosticsEngine.stripBracketsAndScope(conn.remoteAddress)
             guard !ip.isEmpty, seen.insert(ip).inserted else { continue }
-            let label = appState.trafficService.remoteGeoLabels[ip]
+            let label = appState.trafficService.localizedGeoLabel(for: ip, lang: appState.appLanguage)
                 ?? conn.localizedRouteBadge(lang: appState.appLanguage)
             result.append((ip, label))
         }
@@ -334,7 +334,7 @@ struct ProcessDetailInspectorSheet: View {
                             } else {
                                 ForEach(processConnections.prefix(60)) { conn in
                                     let cleanRemoteIP = NetworkDiagnosticsEngine.stripBracketsAndScope(conn.remoteAddress)
-                                    let geoOrRoute = appState.trafficService.remoteGeoLabels[cleanRemoteIP]
+                                    let geoOrRoute = appState.trafficService.localizedGeoLabel(for: cleanRemoteIP, lang: appState.appLanguage)
                                         ?? conn.localizedRouteBadge(lang: appState.appLanguage)
 
                                     HStack(spacing: 10) {
