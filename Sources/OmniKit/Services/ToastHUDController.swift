@@ -65,11 +65,26 @@ final class ToastHUDController {
         }
         p.appearance = NSApp?.appearance
 
-        p.alphaValue = 0
-        p.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.16
-            p.animator().alphaValue = 1
+        let reducedMotion = OmniMotion.isReducedMotionEnabled
+        if reducedMotion {
+            p.setFrame(frame, display: true)
+            p.alphaValue = 0
+            p.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.14
+                p.animator().alphaValue = 1
+            }
+        } else {
+            p.setFrame(frame.offsetBy(dx: 0, dy: 10), display: true)
+            p.alphaValue = 0
+            p.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.20
+                ctx.timingFunction = OmniMotion.appleEaseOut
+                ctx.allowsImplicitAnimation = true
+                p.animator().setFrame(frame, display: true)
+                p.animator().alphaValue = 1
+            }
         }
 
         let displaySeconds: Double = (accent == .red || accent == .orange) ? 3.4 : 2.0
@@ -88,9 +103,16 @@ final class ToastHUDController {
 
     private func hide(expectedGeneration: UInt64) {
         guard let panel, generation == expectedGeneration else { return }
+        let reducedMotion = OmniMotion.isReducedMotionEnabled
+        let exitFrame = reducedMotion ? panel.frame : panel.frame.offsetBy(dx: 0, dy: 10)
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.22
+            ctx.duration = reducedMotion ? 0.14 : 0.18
+            ctx.timingFunction = OmniMotion.appleEaseOut
+            ctx.allowsImplicitAnimation = true
             panel.animator().alphaValue = 0
+            if !reducedMotion {
+                panel.animator().setFrame(exitFrame, display: true)
+            }
         }, completionHandler: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == expectedGeneration else { return }
@@ -126,19 +148,9 @@ private struct ToastHUDView: View {
         .frame(maxWidth: 448)
         .background {
             if multiLine {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(OmniPalette.topSpecularBorder(colorScheme), lineWidth: 0.75)
-                    )
+                Color.clear.omniGlassSurface(RoundedRectangle(cornerRadius: 14, style: .continuous))
             } else {
-                Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(OmniPalette.topSpecularBorder(colorScheme), lineWidth: 0.75)
-                    )
+                Color.clear.omniGlassSurface(Capsule())
             }
         }
     }

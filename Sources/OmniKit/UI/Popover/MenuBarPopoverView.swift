@@ -6,6 +6,10 @@ import UniformTypeIdentifiers
 
 struct MenuBarPopoverView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Namespace private var drawerTabNS
     let appState: AppState
     @State private var drawerTab = 0 // 0: CPU, 1: 内存, 2: 流量, 3: 端口, 4: 剪贴板
 
@@ -51,8 +55,9 @@ struct MenuBarPopoverView: View {
         .frame(width: 428)
         .fixedSize(horizontal: false, vertical: true)
         .background(
-            OmniPalette.windowBackground(colorScheme)
-                .opacity(colorScheme == .dark ? 0.84 : 0.88)
+            reduceTransparency
+                ? OmniPalette.windowBackground(colorScheme)
+                : OmniPalette.windowBackground(colorScheme).opacity(colorScheme == .dark ? 0.84 : 0.88)
         )
         .preferredColorScheme(appState.appearanceMode.colorScheme)
         .environment(\.omniLanguage, appState.appLanguage)
@@ -213,7 +218,7 @@ struct MenuBarPopoverView: View {
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(OmniInteractiveButtonStyle())
                 .help(appState.isAIReady
                     ? (appState.hotkeyManager.activeDisplayLabel(for: .aiAssistant).map { "\(OmniL10n.loc("打开 AI 工作台")) (\($0))" } ?? OmniL10n.loc("打开 AI 工作台"))
                     : OmniL10n.loc("点击 30 秒配置 AI 智能助手"))
@@ -243,7 +248,7 @@ struct MenuBarPopoverView: View {
                     )
                     .foregroundStyle(appState.keepAwake.isActive ? .orange : .secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(OmniInteractiveButtonStyle())
                 .help(OmniL10n.loc("点击开启/关闭防休眠"))
             }
 
@@ -259,7 +264,7 @@ struct MenuBarPopoverView: View {
                             .fill(appState.focusModeService.isActive ? Color.indigo.opacity(0.18) : Color.primary.opacity(0.06))
                     )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(OmniInteractiveButtonStyle())
             .help(appState.focusModeService.isActive ? OmniL10n.loc("退出专注模式") : OmniL10n.loc("进入专注模式"))
 
             Button {
@@ -271,7 +276,7 @@ struct MenuBarPopoverView: View {
                     .frame(width: 26, height: 26)
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.06)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(OmniInteractiveButtonStyle())
             .help(OmniL10n.loc("设置 (⌘,)"))
 
             Button {
@@ -283,7 +288,7 @@ struct MenuBarPopoverView: View {
                     .frame(width: 26, height: 26)
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.06)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(OmniInteractiveButtonStyle())
             .help(OmniL10n.loc("退出 OmniKit (⌘Q)"))
         }
     }
@@ -610,7 +615,7 @@ struct MenuBarPopoverView: View {
                     .trim(from: 0, to: max(0, min(1, progress)))
                     .stroke(tint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(.easeInOut(duration: 0.35), value: progress)
+                    .animation(OmniMotion.animation(OmniMotion.defaultSpring, reducedMotion: reduceMotion), value: progress)
             }
             .frame(width: 26, height: 26)
 
@@ -724,7 +729,10 @@ struct MenuBarPopoverView: View {
     private func drawerTabPill(_ title: String, index: Int) -> some View {
         let selected = drawerTab == index
         return Button {
-            drawerTab = index
+            withAnimation(OmniMotion.animation(OmniMotion.snappy, reducedMotion: reduceMotion)) {
+                drawerTab = index
+            }
+            OmniHaptics.alignment()
             if index == 2 {
                 Task { await appState.trafficService.refreshProcessesAndConnections() }
             }
@@ -735,13 +743,16 @@ struct MenuBarPopoverView: View {
                 .minimumScaleFactor(0.80)
                 .padding(.horizontal, 7)
                 .frame(height: 24)
-                .background(
-                    Capsule()
-                        .fill(selected ? Color.accentColor : Color.clear)
-                )
+                .background {
+                    if selected {
+                        Capsule()
+                            .fill(Color.accentColor)
+                            .matchedGeometryEffect(id: "popoverDrawerPill", in: drawerTabNS)
+                    }
+                }
                 .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.74))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OmniInteractiveButtonStyle())
     }
 
     @ViewBuilder
@@ -1033,6 +1044,8 @@ struct MenuBarPopoverView: View {
 
 private struct PopoverSectionCard<Content: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var padding: CGFloat = 12
     @ViewBuilder let content: Content
 
@@ -1042,11 +1055,20 @@ private struct PopoverSectionCard<Content: View>: View {
             .padding(padding)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.75))
+                    .fill(
+                        reduceTransparency
+                            ? OmniPalette.cardFill(colorScheme)
+                            : (colorScheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.75))
+                    )
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.07), lineWidth: 0.8)
+                    .strokeBorder(
+                        contrast == .increased
+                            ? OmniPalette.borderColor(colorScheme, increasedContrast: true)
+                            : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.07)),
+                        lineWidth: contrast == .increased ? 1.15 : 0.8
+                    )
             )
     }
 }

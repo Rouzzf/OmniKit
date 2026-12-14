@@ -75,10 +75,20 @@ final class CameraOverlayController {
         session = nil
         previewLayer = nil
         containerView = nil
-        panel?.orderOut(nil)
+        let closingPanel = panel
         panel = nil
         targetScreen = nil
         targetCropRect = nil
+        guard let closingPanel else { return }
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = OmniMotion.isReducedMotionEnabled ? 0.12 : 0.15
+            ctx.timingFunction = OmniMotion.appleEaseOut
+            closingPanel.animator().alphaValue = 0
+        }, completionHandler: {
+            Task { @MainActor in
+                closingPanel.orderOut(nil)
+            }
+        })
     }
 
     private func discoveredVideoDevices() -> [AVCaptureDevice] {
@@ -123,7 +133,7 @@ final class CameraOverlayController {
         panel.level = .statusBar
         panel.sharingType = .readOnly
         panel.hasShadow = true
-        panel.isMovableByWindowBackground = true
+        panel.isMovableByWindowBackground = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let container = CameraBubbleContainerView(frame: NSRect(origin: .zero, size: size))
@@ -148,7 +158,13 @@ final class CameraOverlayController {
         self.containerView = container
         self.panel = panel
         applyMirrorTransform()
+        panel.alphaValue = 0
         panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = OmniMotion.isReducedMotionEnabled ? 0.14 : 0.18
+            ctx.timingFunction = OmniMotion.appleEaseOut
+            panel.animator().alphaValue = 1
+        }
         DispatchQueue.global(qos: .userInitiated).async { [weak session] in
             session?.startRunning()
         }
@@ -313,6 +329,113 @@ final class CameraOverlayController {
 
 private final class CameraBubbleContainerView: NSView {
     var menuBuilder: (() -> NSMenu)?
+
+    private var dragStartPoint: NSPoint = .zero
+    private var grabOffset: NSPoint = .zero
+    private var hasDragged = false
+    private var velocitySamples: [(point: NSPoint, time: TimeInterval)] = []
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else {
+            super.mouseDown(with: event)
+            return
+        }
+        // Interrupt any in-flight corner snap from the current on-screen position
+        window.setFrameOrigin(window.frame.origin)
+        let screenPoint = NSEvent.mouseLocation
+        dragStartPoint = screenPoint
+        grabOffset = NSPoint(
+            x: screenPoint.x - window.frame.origin.x,
+            y: screenPoint.y - window.frame.origin.y
+        )
+        hasDragged = false
+        velocitySamples = [(screenPoint, event.timestamp)]
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let window else {
+            super.mouseDragged(with: event)
+            return
+        }
+        let screenPoint = NSEvent.mouseLocation
+        if !hasDragged && hypot(screenPoint.x - dragStartPoint.x, screenPoint.y - dragStartPoint.y) >= 3 {
+            hasDragged = true
+        }
+        guard hasDragged else { return }
+
+        let visible = (window.screen ?? NSScreen.main)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let rawOrigin = CGPoint(x: screenPoint.x - grabOffset.x, y: screenPoint.y - grabOffset.y)
+
+        let minX = visible.minX + 6
+        let maxX = max(minX, visible.maxX - window.frame.width - 6)
+        let minY = visible.minY + 6
+        let maxY = max(minY, visible.maxY - window.frame.height - 6)
+
+        let dampedX: CGFloat
+        if rawOrigin.x < minX {
+            dampedX = minX + FluidPhysicsEngine.rubberband(overshoot: rawOrigin.x - minX, dimension: visible.width)
+        } else if rawOrigin.x > maxX {
+            dampedX = maxX + FluidPhysicsEngine.rubberband(overshoot: rawOrigin.x - maxX, dimension: visible.width)
+        } else {
+            dampedX = rawOrigin.x
+        }
+
+        let dampedY: CGFloat
+        if rawOrigin.y < minY {
+            dampedY = minY + FluidPhysicsEngine.rubberband(overshoot: rawOrigin.y - minY, dimension: visible.height)
+        } else if rawOrigin.y > maxY {
+            dampedY = maxY + FluidPhysicsEngine.rubberband(overshoot: rawOrigin.y - maxY, dimension: visible.height)
+        } else {
+            dampedY = rawOrigin.y
+        }
+
+        window.setFrameOrigin(NSPoint(x: dampedX, y: dampedY))
+        velocitySamples.append((screenPoint, event.timestamp))
+        if velocitySamples.count > 6 {
+            velocitySamples.removeFirst(velocitySamples.count - 6)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard hasDragged, let window else {
+            super.mouseUp(with: event)
+            return
+        }
+        hasDragged = false
+        let visible = (window.screen ?? NSScreen.main)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let releaseVel = computeReleaseVelocity()
+        let snapOrigin = FluidPhysicsEngine.nearestCornerSnap(
+            currentOrigin: window.frame.origin,
+            releaseVelocity: releaseVel,
+            itemSize: window.frame.size,
+            bounds: visible,
+            inset: 18,
+            decelerationRate: 0.995
+        )
+        let targetFrame = NSRect(origin: snapOrigin, size: window.frame.size)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = OmniMotion.isReducedMotionEnabled ? 0.12 : 0.36
+            ctx.timingFunction = OmniMotion.appleEaseOut
+            ctx.allowsImplicitAnimation = true
+            window.animator().setFrame(targetFrame, display: true)
+        }
+        OmniHaptics.alignment()
+        velocitySamples.removeAll()
+    }
+
+    private func computeReleaseVelocity() -> CGPoint {
+        guard let latest = velocitySamples.last else { return .zero }
+        let cutoffTime = latest.time - 0.12
+        let recent = velocitySamples.filter { $0.time >= cutoffTime }
+        guard let first = recent.first, recent.count >= 2 else { return .zero }
+        let dt = CGFloat(max(0.012, latest.time - first.time))
+        return CGPoint(
+            x: (latest.point.x - first.point.x) / dt,
+            y: (latest.point.y - first.point.y) / dt
+        )
+    }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         menuBuilder?()

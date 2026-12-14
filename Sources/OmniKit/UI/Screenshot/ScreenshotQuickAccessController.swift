@@ -108,22 +108,38 @@ final class ScreenshotQuickAccessController: NSObject {
             }
         )
         p.contentViewController = NSHostingController(rootView: view)
-        p.alphaValue = 0
-        p.orderFrontRegardless()
-        installEscMonitor()
-
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.18
-            p.animator().alphaValue = 1
+        let reducedMotion = OmniMotion.isReducedMotionEnabled
+        if reducedMotion {
+            p.setFrame(frame, display: true)
+            p.alphaValue = 0
+            p.orderFrontRegardless()
+            installEscMonitor()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.15
+                p.animator().alphaValue = 1
+            }
+        } else {
+            p.setFrame(frame.offsetBy(dx: 24, dy: 0), display: true)
+            p.alphaValue = 0
+            p.orderFrontRegardless()
+            installEscMonitor()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.24
+                ctx.timingFunction = OmniMotion.appleEaseOut
+                ctx.allowsImplicitAnimation = true
+                p.animator().setFrame(frame, display: true)
+                p.animator().alphaValue = 1
+            }
         }
         scheduleDismiss(generation: gen)
     }
 
-    func dismiss() {
+    func dismiss(animated: Bool = true) {
         dismissTask?.cancel()
         dismissTask = nil
         isHovering = false
         generation &+= 1
+        let dismissGen = generation
         if let localKeyMonitor {
             NSEvent.removeMonitor(localKeyMonitor)
             self.localKeyMonitor = nil
@@ -132,8 +148,32 @@ final class ScreenshotQuickAccessController: NSObject {
             NSEvent.removeMonitor(globalKeyMonitor)
             self.globalKeyMonitor = nil
         }
-        panel?.orderOut(nil)
         currentImage = nil
+
+        guard let panel, panel.isVisible else {
+            panel?.orderOut(nil)
+            return
+        }
+        if !animated {
+            panel.orderOut(nil)
+            return
+        }
+        let reducedMotion = OmniMotion.isReducedMotionEnabled
+        let targetFrame = reducedMotion ? panel.frame : panel.frame.offsetBy(dx: 24, dy: 0)
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = reducedMotion ? 0.14 : 0.18
+            ctx.timingFunction = OmniMotion.appleEaseOut
+            ctx.allowsImplicitAnimation = true
+            panel.animator().alphaValue = 0
+            if !reducedMotion {
+                panel.animator().setFrame(targetFrame, display: true)
+            }
+        }, completionHandler: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == dismissGen else { return }
+                self.panel?.orderOut(nil)
+            }
+        })
     }
 
     private func scheduleDismiss(generation gen: UInt64) {
@@ -243,13 +283,13 @@ private struct ScreenshotQuickAccessCardView: View {
                         return NSItemProvider()
                     }
 
-                Button(action: onClose) {
+                Button(action: { onClose() }) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 16))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(OmniInteractiveButtonStyle())
                 .padding(4)
             }
 
@@ -266,19 +306,12 @@ private struct ScreenshotQuickAccessCardView: View {
                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.accentColor))
                         .foregroundStyle(.white)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(OmniInteractiveButtonStyle())
             }
         }
         .padding(10)
         .frame(width: 248, height: 176)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.regularMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(OmniPalette.topSpecularBorder(colorScheme), lineWidth: 0.75)
-        )
+        .omniGlassSurface(RoundedRectangle(cornerRadius: 14, style: .continuous), material: .regularMaterial)
         .onHover { onHoverChanged($0) }
     }
 
@@ -291,7 +324,7 @@ private struct ScreenshotQuickAccessCardView: View {
                 .frame(width: 28, height: 26)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.08)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OmniInteractiveButtonStyle())
         .help(help)
     }
 }

@@ -286,7 +286,7 @@ final class OmniNotchController: NSObject {
         hoverDwellTask = nil
         autoCollapseTask?.cancel()
         autoCollapseTask = nil
-        withAnimation(OmniMotion.snappy) {
+        withAnimation(OmniMotion.animation(OmniMotion.snappy, reducedMotion: OmniMotion.isReducedMotionEnabled)) {
             state.isExpanded = expand
         }
         OmniHaptics.alignment()
@@ -299,8 +299,9 @@ final class OmniNotchController: NSObject {
         let frame = targetFrame(expanded: state.isExpanded, on: screen)
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.22
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                ctx.duration = OmniMotion.isReducedMotionEnabled ? 0.14 : 0.28
+                ctx.timingFunction = OmniMotion.appleEaseOut
+                ctx.allowsImplicitAnimation = true
                 panel.animator().setFrame(frame, display: true)
             }
         } else {
@@ -311,6 +312,9 @@ final class OmniNotchController: NSObject {
 
 private struct OmniNotchHubView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     let appState: AppState
     @Bindable var notchState: OmniNotchState
     let onExpandChanged: (Bool) -> Void
@@ -339,13 +343,21 @@ private struct OmniNotchHubView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
             surfaceShape
-                .fill(notchState.isPhysicalNotch ? AnyShapeStyle(Color.black.opacity(0.92)) : AnyShapeStyle(.ultraThinMaterial))
+                .fill(
+                    notchState.isPhysicalNotch
+                        ? AnyShapeStyle(Color.black.opacity(reduceTransparency ? 1.0 : 0.92))
+                        : (reduceTransparency ? AnyShapeStyle(OmniPalette.elevatedFill(colorScheme)) : AnyShapeStyle(.ultraThinMaterial))
+                )
         )
         .overlay(
             surfaceShape
                 .strokeBorder(
-                    notchState.isDropTargeted ? Color.accentColor : Color.white.opacity(notchState.isPhysicalNotch ? 0.14 : 0.22),
-                    lineWidth: notchState.isDropTargeted ? 1.5 : 0.75
+                    notchState.isDropTargeted
+                        ? Color.accentColor
+                        : (contrast == .increased
+                            ? OmniPalette.borderColor(notchState.isPhysicalNotch ? .dark : colorScheme, increasedContrast: true)
+                            : Color.white.opacity(notchState.isPhysicalNotch ? 0.14 : 0.22)),
+                    lineWidth: notchState.isDropTargeted ? 1.5 : (contrast == .increased ? 1.25 : 0.75)
                 )
         )
         .environment(\.colorScheme, notchState.isPhysicalNotch ? .dark : colorScheme)
@@ -615,7 +627,7 @@ private struct OmniNotchHubView: View {
             .padding(.vertical, 5)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tint.opacity(0.14)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OmniInteractiveButtonStyle())
     }
 
     private func quickChip(icon: String, title: String, action: @escaping () -> Void) -> some View {
@@ -632,7 +644,7 @@ private struct OmniNotchHubView: View {
             .padding(.vertical, 5)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.08)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OmniInteractiveButtonStyle())
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {

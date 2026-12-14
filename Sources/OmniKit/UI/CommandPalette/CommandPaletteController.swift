@@ -762,8 +762,23 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         paletteState.focusToken &+= 1
         updatePanelHeightIfNeeded(forceReposition: true)
 
+        let targetFrame = p.frame
+        let reducedMotion = OmniMotion.isReducedMotionEnabled
+        if !reducedMotion {
+            p.setFrame(targetFrame.offsetBy(dx: 0, dy: 8), display: false)
+        }
+        p.alphaValue = 0
         NSApp.activate(ignoringOtherApps: true)
         p.makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = reducedMotion ? 0.12 : 0.15
+            ctx.timingFunction = OmniMotion.appleEaseOut
+            ctx.allowsImplicitAnimation = true
+            p.animator().alphaValue = 1
+            if !reducedMotion {
+                p.animator().setFrame(targetFrame, display: true)
+            }
+        }
         installKeyMonitor()
 
         if !initialQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

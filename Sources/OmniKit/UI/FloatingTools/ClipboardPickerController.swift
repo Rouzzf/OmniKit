@@ -64,10 +64,25 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
             let vf = screen.visibleFrame
             let x = vf.midX - 300
             let y = vf.midY - 220
-            p.setFrame(NSRect(x: x, y: y, width: 600, height: 440), display: true)
+            let targetFrame = NSRect(x: x, y: y, width: 600, height: 440)
+            let reducedMotion = OmniMotion.isReducedMotionEnabled
+            p.setFrame(reducedMotion ? targetFrame : targetFrame.offsetBy(dx: 0, dy: -8), display: true)
+            p.alphaValue = 0
+            NSApp.activate(ignoringOtherApps: true)
+            p.makeKeyAndOrderFront(nil)
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = reducedMotion ? 0.12 : 0.15
+                ctx.timingFunction = OmniMotion.appleEaseOut
+                ctx.allowsImplicitAnimation = true
+                p.animator().alphaValue = 1
+                if !reducedMotion {
+                    p.animator().setFrame(targetFrame, display: true)
+                }
+            }
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            p.makeKeyAndOrderFront(nil)
         }
-        NSApp.activate(ignoringOtherApps: true)
-        p.makeKeyAndOrderFront(nil)
         installKeyMonitor()
     }
 

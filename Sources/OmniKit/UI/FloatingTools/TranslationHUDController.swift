@@ -102,12 +102,22 @@ final class TranslationHUDController: NSObject, NSWindowDelegate {
         ensureHUDWindow()
         positionWindow(hudWindow, near: anchorPoint, width: 416, height: hudHeight)
         if let hudWindow {
+            let finalFrame = hudWindow.frame
+            let reducedMotion = OmniMotion.isReducedMotionEnabled
+            if !reducedMotion {
+                hudWindow.setFrame(finalFrame.offsetBy(dx: 0, dy: -8), display: false)
+            }
             hudWindow.alphaValue = 0
             hudWindow.orderFrontRegardless()
             installGlobalEscMonitor()
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.12
+                ctx.duration = reducedMotion ? 0.12 : 0.16
+                ctx.timingFunction = OmniMotion.appleEaseOut
+                ctx.allowsImplicitAnimation = true
                 hudWindow.animator().alphaValue = 1
+                if !reducedMotion {
+                    hudWindow.animator().setFrame(finalFrame, display: true)
+                }
             }
         }
 

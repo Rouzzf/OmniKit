@@ -120,8 +120,38 @@ enum OmniHaptics {
 }
 
 enum OmniMotion {
-    static let snappy: Animation = .spring(response: 0.26, dampingFraction: 0.84)
-    static let gentle: Animation = .spring(response: 0.34, dampingFraction: 0.86)
+    /// Critically damped default UI spring (`damping = 1.0`, zero overshoot).
+    static let defaultSpring: Animation = .spring(response: 0.32, dampingFraction: 1.0)
+    /// Critically damped snappy UI spring for controls and segmented indicators.
+    static let snappy: Animation = .spring(response: 0.28, dampingFraction: 1.0)
+    /// Critically damped structural layout spring.
+    static let gentle: Animation = .spring(response: 0.36, dampingFraction: 1.0)
+    /// Under-damped spring (`damping ~ 0.80`) reserved for momentum-driven drag/flick gestures.
+    static let momentum: Animation = .spring(response: 0.34, dampingFraction: 0.80)
+    /// Apple PiP / repositioning spring (`damping = 1.0`, `response = 0.4`).
+    static let reposition: Animation = .spring(response: 0.40, dampingFraction: 1.0)
+    /// Gentle opacity cross-fade equivalent when Reduce Motion is active.
+    static let reduced: Animation = .easeOut(duration: 0.15)
+
+    static func animation(_ base: Animation, reducedMotion: Bool) -> Animation {
+        reducedMotion ? reduced : base
+    }
+
+    @MainActor static var isReducedMotionEnabled: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    @MainActor static var isReducedTransparencyEnabled: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    }
+
+    @MainActor static var isIncreasedContrastEnabled: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    }
+
+    static var appleEaseOut: CAMediaTimingFunction {
+        CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+    }
 }
 
 enum OmniPalette {
@@ -165,6 +195,13 @@ enum OmniPalette {
         scheme == .dark
             ? Color.white.opacity(0.085)
             : Color.black.opacity(0.075)
+    }
+
+    static func borderColor(_ scheme: ColorScheme, increasedContrast: Bool) -> Color {
+        guard increasedContrast else { return borderColor(scheme) }
+        return scheme == .dark
+            ? Color.white.opacity(0.28)
+            : Color.black.opacity(0.24)
     }
 
     static func specularBorder(_ scheme: ColorScheme) -> LinearGradient {
@@ -214,6 +251,11 @@ enum OmniFont {
     static let caption = Font.system(size: 11, weight: .medium)
     static let mono = Font.system(size: 12.5, design: .monospaced)
     static let monoSmall = Font.system(size: 11.5, design: .monospaced)
+
+    // Optical size-specific tracking tokens (negative on headings/hero metrics, slightly positive on tiny labels)
+    static let displayTracking: CGFloat = -0.35
+    static let headingTracking: CGFloat = -0.22
+    static let captionTracking: CGFloat = 0.15
 }
 
 struct VisualEffectView: NSViewRepresentable {
@@ -223,16 +265,58 @@ struct VisualEffectView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = blendingMode
-        view.state = state
+        applyConfiguration(to: view)
         return view
     }
 
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.blendingMode = blendingMode
-        nsView.state = state
+        applyConfiguration(to: nsView)
+    }
+
+    private func applyConfiguration(to view: NSVisualEffectView) {
+        view.material = material
+        view.blendingMode = blendingMode
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            view.state = .inactive
+            view.wantsLayer = true
+            view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        } else {
+            view.state = state
+            view.layer?.backgroundColor = nil
+        }
+    }
+}
+
+private struct OmniGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    let shape: S
+    var material: Material = .ultraThinMaterial
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if reduceTransparency {
+                    shape.fill(OmniPalette.elevatedFill(colorScheme))
+                } else {
+                    shape.fill(material)
+                }
+            }
+            .overlay {
+                if contrast == .increased {
+                    shape.strokeBorder(OmniPalette.borderColor(colorScheme, increasedContrast: true), lineWidth: 1.25)
+                } else {
+                    shape.strokeBorder(OmniPalette.topSpecularBorder(colorScheme), lineWidth: 0.75)
+                }
+            }
+    }
+}
+
+extension View {
+    func omniGlassSurface<S: InsettableShape>(_ shape: S, material: Material = .ultraThinMaterial) -> some View {
+        modifier(OmniGlassSurfaceModifier(shape: shape, material: material))
     }
 }
 
@@ -262,6 +346,8 @@ extension Color {
 
 struct OmniCard<Content: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var padding: CGFloat = 14
     var cornerRadius: CGFloat = 11
     var highlightBorder: Color? = nil
@@ -274,13 +360,16 @@ struct OmniCard<Content: View>: View {
             .padding(padding)
             .background(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(OmniPalette.cardFill(colorScheme))
+                    .fill(reduceTransparency ? OmniPalette.elevatedFill(colorScheme) : OmniPalette.cardFill(colorScheme))
             )
             .overlay(
                 Group {
                     if let highlightBorder {
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .strokeBorder(highlightBorder, lineWidth: 1.1)
+                            .strokeBorder(highlightBorder, lineWidth: contrast == .increased ? 1.4 : 1.1)
+                    } else if contrast == .increased {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(OmniPalette.borderColor(colorScheme, increasedContrast: true), lineWidth: 1.15)
                     } else {
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                             .strokeBorder(OmniPalette.specularBorder(colorScheme), lineWidth: 0.75)
@@ -291,11 +380,24 @@ struct OmniCard<Content: View>: View {
     }
 }
 
+private struct OmniInteractivePressWrapper<BodyView: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isPressed: Bool
+    @ViewBuilder let content: () -> BodyView
+
+    var body: some View {
+        content()
+            .scaleEffect(isPressed && !reduceMotion ? 0.97 : 1.0)
+            .opacity(isPressed ? 0.88 : 1.0)
+            .animation(.easeOut(duration: 0.10), value: isPressed)
+    }
+}
+
 struct OmniInteractiveButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
-            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+        OmniInteractivePressWrapper(isPressed: configuration.isPressed) {
+            configuration.label
+        }
     }
 }
 
@@ -369,13 +471,17 @@ struct OmniActionButton: View {
 
 struct OmniPillToggle: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     @Binding var isOn: Bool
     var systemImage: String? = nil
 
     var body: some View {
         Button {
-            isOn.toggle()
+            withAnimation(OmniMotion.animation(OmniMotion.snappy, reducedMotion: reduceMotion)) {
+                isOn.toggle()
+            }
+            OmniHaptics.alignment()
         } label: {
             HStack(spacing: 5) {
                 if let systemImage {
@@ -402,12 +508,13 @@ struct OmniPillToggle: View {
                     .strokeBorder(isOn ? Color.accentColor.opacity(0.4) : OmniPalette.borderColor(colorScheme), lineWidth: 0.75)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OmniInteractiveButtonStyle())
     }
 }
 
 struct OmniSegmentedControl<Option: Hashable>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var segNS
     let options: [(value: Option, label: String)]
     @Binding var selection: Option
@@ -417,7 +524,7 @@ struct OmniSegmentedControl<Option: Hashable>: View {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                 let isSelected = selection == option.value
                 Button {
-                    withAnimation(OmniMotion.snappy) {
+                    withAnimation(OmniMotion.animation(OmniMotion.snappy, reducedMotion: reduceMotion)) {
                         selection = option.value
                     }
                     OmniHaptics.alignment()
@@ -465,6 +572,7 @@ struct ShortcutBadge: View {
     var body: some View {
         Text(text)
             .font(.system(size: 11, weight: .semibold))
+            .tracking(OmniFont.captionTracking)
             .foregroundStyle(Color.primary.opacity(0.88))
             .padding(.horizontal, 6.5)
             .padding(.vertical, 2)
@@ -495,6 +603,7 @@ struct OmniBadge: View {
             }
             Text(text)
                 .font(.system(size: 11, weight: .semibold))
+                .tracking(OmniFont.captionTracking)
                 .monospacedDigit()
                 .lineLimit(1)
         }
@@ -526,6 +635,7 @@ struct OmniToolHeaderBar<Content: View>: View {
 
 struct CopyActionButton: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let valueToCopy: String
     var toastMessage: String = OmniL10n.loc("已复制到剪贴板")
@@ -538,11 +648,16 @@ struct CopyActionButton: View {
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(valueToCopy, forType: .string)
-            copied = true
+            withAnimation(OmniMotion.animation(OmniMotion.snappy, reducedMotion: reduceMotion)) {
+                copied = true
+            }
+            OmniHaptics.alignment()
             ToastHUDController.shared.show(message: toastMessage, symbol: "checkmark.circle.fill", accent: .green)
             Task {
                 try? await Task.sleep(for: .seconds(1.2))
-                copied = false
+                withAnimation(OmniMotion.animation(OmniMotion.reduced, reducedMotion: reduceMotion)) {
+                    copied = false
+                }
             }
         } label: {
             HStack(spacing: 4) {
@@ -563,7 +678,7 @@ struct CopyActionButton: View {
                     .strokeBorder(copied ? Color.green.opacity(0.35) : OmniPalette.borderColor(colorScheme), lineWidth: 0.75)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OmniInteractiveButtonStyle())
     }
 }
 
@@ -575,6 +690,7 @@ struct SectionTitleHeader: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.system(size: 18, weight: .bold))
+                .tracking(OmniFont.headingTracking)
             if let subtitle {
                 Text(subtitle)
                     .font(OmniFont.secondary)
@@ -650,6 +766,7 @@ struct OmniTextField: View {
 }
 
 struct OmniRingGauge: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let progress: Double
     let valueText: String
     let label: String
@@ -678,10 +795,11 @@ struct OmniRingGauge: View {
                         style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
-                    .animation(.easeInOut(duration: 0.35), value: clamped)
+                    .animation(OmniMotion.animation(OmniMotion.defaultSpring, reducedMotion: reduceMotion), value: clamped)
 
                 Text(valueText)
                     .font(.system(size: size * 0.22, weight: .bold))
+                    .tracking(OmniFont.displayTracking)
                     .monospacedDigit()
                     .contentTransition(.numericText())
             }

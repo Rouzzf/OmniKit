@@ -15,6 +15,11 @@ struct CommandPaletteView: View {
     let onSelectionChanged: () -> Void
 
     @FocusState private var searchFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Namespace private var scopeNS
 
     var body: some View {
         let results = state.filteredActions
@@ -84,17 +89,29 @@ struct CommandPaletteView: View {
                     ForEach(CommandPaletteState.SearchScope.allCases) { item in
                         let active = state.scope == item
                         Button {
-                            state.scope = item
+                            withAnimation(OmniMotion.animation(OmniMotion.snappy, reducedMotion: reduceMotion)) {
+                                state.scope = item
+                            }
+                            OmniHaptics.alignment()
                             onQueryOrScopeChanged()
                         } label: {
                             Text(item.localizedTitle(for: state.appLanguage))
                                 .font(.system(size: 11, weight: active ? .semibold : .medium))
                                 .padding(.horizontal, 10)
                                 .frame(height: 22)
-                                .background(Capsule().fill(active ? Color.accentColor : Color.primary.opacity(0.065)))
+                                .background {
+                                    if active {
+                                        Capsule()
+                                            .fill(Color.accentColor)
+                                            .matchedGeometryEffect(id: "paletteScopePill", in: scopeNS)
+                                    } else {
+                                        Capsule()
+                                            .fill(Color.primary.opacity(0.065))
+                                    }
+                                }
                                 .foregroundStyle(active ? .white : .secondary)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(OmniInteractiveButtonStyle())
                     }
 
                     Spacer()
@@ -206,11 +223,22 @@ struct CommandPaletteView: View {
         }
         .frame(width: 700)
         .frame(maxHeight: .infinity)
-        .background(VisualEffectView(material: .hudWindow, blendingMode: .behindWindow))
+        .background {
+            if reduceTransparency {
+                OmniPalette.windowBackground(colorScheme)
+            } else {
+                VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.9)
+                .strokeBorder(
+                    contrast == .increased
+                        ? OmniPalette.borderColor(colorScheme, increasedContrast: true)
+                        : Color.primary.opacity(0.14),
+                    lineWidth: contrast == .increased ? 1.25 : 0.9
+                )
         )
         .preferredColorScheme(state.appearanceMode.colorScheme)
         .environment(\.omniLanguage, state.appLanguage)
@@ -247,8 +275,12 @@ struct CommandPaletteView: View {
             }
             .onChange(of: state.selectedIndex) { _, newIndex in
                 if newIndex < results.count {
-                    withAnimation(.easeOut(duration: 0.08)) {
+                    if reduceMotion {
                         proxy.scrollTo(results[newIndex].id, anchor: .center)
+                    } else {
+                        withAnimation(.easeOut(duration: 0.08)) {
+                            proxy.scrollTo(results[newIndex].id, anchor: .center)
+                        }
                     }
                 }
             }
