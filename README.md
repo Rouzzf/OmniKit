@@ -20,13 +20,12 @@
 
 ---
 
-**OmniKit v2.5.0** brings **57+ native macOS tools** into one interconnected Apple-crafted productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
+**OmniKit v2.5.1** brings **57+ native macOS tools** into one interconnected Apple-crafted productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
 
-## What's New in v2.5.0
+## What's New in v2.5.1
 
-- **Dev Environment Hub & Action Chains (`WorkflowPipelineEngine`)**: Added a 4th Local Services tab for one-click `nvm`/`pyenv`/`rbenv`/`rustup` switching, `JAVA_HOME` copy, `PATH` diagnostics, Git multi-identity profiles, and SSH host quick-connect; plus composable Action Chains (`Capture → OCR → Translate → Copy`, etc.) runnable directly from `⌥Space` (`wf:`).
-- **Smart Command Palette, File Quick Actions & Focus Mode**: Added zero-latency ZH/EN natural-language intent matching (`CommandIntentRouter`), contextual top-3 recommendations (`场景推荐`), Finder Quick Actions (`⌘R` Reveal, `⌘Y` QuickLook, `⌘D` Drop Shelf), and one-click **Focus Mode** (desktop icon hiding + Menu Bar collapse + Translation DND with auto-restore).
-- **Archive Peek, `.omnikitext` Sharing, Document Translate & Redacted Diagnostics**: Inspect `.zip`/`.tar.gz`/`.omnikitext` without unpacking (2-pane split preview, Info-ZIP/tar wildcard & Zip-Bomb hardened), export/import community extensions safely, translate `.pdf`/`.md`/`.txt` preserving CommonMark code fences & Personal Glossary, review & export sanitized diagnostic bundles, and ship **3,213** verified 6-locale keys with **185** passing unit tests.
+- **Apple Fluid Interfaces, Materials & Accessibility Polish (`FluidPhysicsEngine` & `OmniTheme`)**: Added 1:1 rubber-band dragging + momentum corner snapping (`CameraOverlayController`), critically damped `OmniMotion` springs, `OmniFont` optical tracking, `matchedGeometryEffect` gliding pills (`paletteScopePill` / `popoverDrawerPill`), symmetric HUD transitions, full **Reduce Motion / Reduce Transparency / Increase Contrast** support, and expanded the suite to **189** passing unit tests.
+- **v2.5.0 Core Capabilities Included**: **Dev Environment Hub** (`nvm`/`pyenv`/`rbenv`/`rustup`, `JAVA_HOME`, `PATH` doctor, Git identities, SSH hosts), **Action Chains** (`wf:` composable pipelines in `⌥Space`), **Smart Command Palette** (`CommandIntentRouter` + contextual top-3 + Finder Quick Actions), one-click **Focus Mode**, **Archive Peek** & `.omnikitext` safe sharing, **Full Document Translation** (`.pdf`/`.md`/`.txt`), sanitized diagnostics, and **3,213** verified 6-locale keys.
 
 ## Screenshots
 
@@ -163,7 +162,7 @@ On first launch (or anytime in **Settings → Module Toggles**), choose a preset
 
 ### Option 1: Universal DMG or Homebrew Tap (macOS 14.0+ Sonoma / Sequoia, $0 Open-Source Builds)
 
-Download `OmniKit-v2.5.0-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
+Download `OmniKit-v2.5.1-universal.dmg` (built on `macos-15` for Apple Silicon & Intel) from [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases), open it, and drag **OmniKit.app** into **Applications**.
 
 Or install via Homebrew by tapping this repository directly:
 
@@ -287,6 +286,8 @@ OmniKit/
   - [x] **Dev Environment Hub & Composable Action Chains**: One-click `nvm`/`pyenv`/`rbenv`/`rustup` switching, `JAVA_HOME` copy, `PATH` doctor, `GitIdentityStore` multi-profile switcher, SSH Config quick-connect, plus multi-step `WorkflowPipelineEngine` chains runnable via `wf:` in `⌥Space`
   - [x] **Smart Command Palette, File Quick Actions & Focus Mode**: ZH/EN natural-language intent boosting, contextual top-3 recommendations, `⌘R`/`⌘Y`/`⌘D` file actions, and one-click **Focus Mode** with clean desktop & menu bar restore
   - [x] **Archive Peek, `.omnikitext` Sharing, Full Doc Translate & Diagnostics**: Non-extracting `.zip`/`.tar.gz`/`.omnikitext` 2-pane inspection (Zip-Slip/symlink/Zip-Bomb hardened, login-shell PATH capture, source-keyed Focus DND & crash recovery), `.pdf`/`.md`/`.txt` document translation preserving CommonMark code fences & Glossary, reviewable diagnostic export, **3,213** 6-locale keys, and **185** unit tests
+- [x] **v2.5.1**:
+  - [x] **Apple Fluid Interfaces, Materials & Accessibility**: Added `FluidPhysicsEngine` (1:1 rubber-band + momentum corner-snap Camera PiP), critically damped `OmniMotion` springs, `OmniFont` optical tracking, `matchedGeometryEffect` gliding pills, symmetric HUD enter/exit animations, system Reduce Motion / Reduce Transparency / Increase Contrast support, and **189** passing unit tests
 
 ---
 

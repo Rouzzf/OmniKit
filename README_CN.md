@@ -20,13 +20,12 @@
 
 ---
 
-**OmniKit v2.5.0** 将 **57 项+ 原生 macOS 高频能力**融合成一套对标苹果生态质感的生产力套件：以纯原生低耗 Swift 单二进制为底座，提供 **OmniNotch 灵动岛中枢**、**App 内就地增强**、**ToolHandoffBus 跨工具总线**、**6 种主流语言实时热切换（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语）** 与 **全局统一 AI 智能引擎（Ollama 本地零密钥 / BYOK 云端密钥）**。支持 **4 大场景角色预设**，无需重启即可生效。
+**OmniKit v2.5.1** 将 **57 项+ 原生 macOS 高频能力**融合成一套对标苹果生态质感的生产力套件：以纯原生低耗 Swift 单二进制为底座，提供 **OmniNotch 灵动岛中枢**、**App 内就地增强**、**ToolHandoffBus 跨工具总线**、**6 种主流语言实时热切换（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语）** 与 **全局统一 AI 智能引擎（Ollama 本地零密钥 / BYOK 云端密钥）**。支持 **4 大场景角色预设**，无需重启即可生效。
 
-## v2.5.0 核心升级亮点
+## v2.5.1 核心升级亮点
 
-- **开发环境管理中心 & 动作串联流水线 (`WorkflowPipelineEngine`)**：本地服务新增 **Dev Environment** 第 4 页签，支持 `nvm`/`pyenv`/`rbenv`/`rustup` 一键切默认版本、`JAVA_HOME` 复制、`PATH` 体检、`Git` 多身份秒切与 SSH 别名直连；支持自定义并串联「截图→识字→翻译→复制」等多步动作，直接在 `⌥Space`（`wf:`）一键触发。
-- **智能命令面板、文件直达动作 & 专注模式**：命令面板支持中英自然语言意图匹配（`CommandIntentRouter`）、基于前台应用与剪贴板的 **场景推荐** 置顶、以及搜到文件后的 `⌘R` 访达显示 / `⌘Y` 快速预览 / `⌘D` 送入中转站；新增 **专注模式** 一键隐藏桌面图标、收起菜单栏与开启翻译防打扰，退出自动还原。
-- **压缩包速览、`.omnikitext` 扩展分享、整篇文档翻译 & 脱敏诊断**：支持免解压分栏预览与单文件提取 `.zip`/`.tar.gz`/`.omnikitext`（防 Zip-Slip / 符号链接 / Zip 炸弹，修复通配符与登录 Shell `PATH` 探测、专注模式崩溃恢复与多源翻译免打扰），保留 CommonMark 代码块与个人术语库的 `.pdf`/`.md`/`.txt` 双语翻译，以及支持预览审查的一键脱敏诊断导出；达成 **3,213** 条 6 语种词条与 **185** 项单元测试全绿。
+- **苹果流体交互、玻璃材质、光学排版与系统无障碍适配（`FluidPhysicsEngine` & `OmniTheme`）**：新增 `FluidPhysicsEngine`（`CameraOverlayController` 升级为 1:1 指针拖拽、边缘橡皮筋回弹、松手速度采样与动量四角吸附）、`OmniMotion` 临界阻尼弹簧与 `OmniFont` 光学字距、命令面板与快览弹窗 `matchedGeometryEffect` 滑动胶囊（`paletteScopePill` / `popoverDrawerPill`）、对称悬浮窗动效，全面适配 **减弱动态效果 / 降低透明度 / 增强对比度**，单元测试增至 **189** 项全绿。
+- **完整包含 v2.5.0 核心能力**：**开发环境管理中心**（`nvm`/`pyenv`/`rbenv`/`rustup`、`JAVA_HOME`、`PATH` 体检、Git 多身份、SSH 别名）、**动作串联流水线**（`wf:`）、**智能命令面板 & 文件快操**（`CommandIntentRouter` + 场景推荐 + `⌘R`/`⌘Y`/`⌘D`）、一键 **专注模式**、**压缩包速览 & `.omnikitext` 安全分享**、**整篇文档翻译**（`.pdf`/`.md`/`.txt`）、可审查脱敏诊断导出与 **3,213** 条 6 语种词条。
 
 ## 实机预览
 
@@ -154,7 +153,7 @@
 
 ### 方式一：下载 Universal DMG 或通过 Homebrew Tap 安装（零付费开发者账号 · macOS 14.0+）
 
-从 [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases) 下载 `OmniKit-v2.5.0-universal.dmg`（由 `macos-15` 构建，原生支持 Apple Silicon 与 Intel 双架构），双击打开并将 **OmniKit.app** 拖入 **Applications（应用程序）** 文件夹。
+从 [GitHub Releases](https://github.com/Rouzzf/OmniKit/releases) 下载 `OmniKit-v2.5.1-universal.dmg`（由 `macos-15` 构建，原生支持 Apple Silicon 与 Intel 双架构），双击打开并将 **OmniKit.app** 拖入 **Applications（应用程序）** 文件夹。
 
 或直接添加本仓库作为 Homebrew Tap 安装：
 
@@ -282,6 +281,8 @@ OmniKit/
   - [x] **开发环境管理中心 & 动作串联流水线**：`nvm`/`pyenv`/`rbenv`/`rustup` 一键切默认版本、`JAVA_HOME` 复制、`PATH` 体检、`GitIdentityStore` 多身份切换与 SSH 别名直连；自定义多步动作流水线并通过 `⌥Space`（`wf:`）一键运行
   - [x] **智能命令面板、文件直达动作 & 专注模式**：中英自然语言意图匹配、场景智能置顶推荐、`⌘R`/`⌘Y`/`⌘D` 文件快操，以及自动还原桌面图标/菜单栏的 **专注模式**
   - [x] **压缩包速览、`.omnikitext` 扩展分享、文档翻译 & 诊断导出**：免解压分栏预览与单文件提取、防 Zip-Slip/符号链接/Zip 炸弹的扩展分享与登录 Shell 环境体检、保留 CommonMark 代码块与个人术语库的 `.pdf`/`.md`/`.txt` 双语翻译、可审查脱敏诊断报告导出、**3,213** 条 6 语种词条与 **185** 项单元测试全绿
+- [x] **v2.5.1**：
+  - [x] **苹果流体交互、玻璃材质与系统无障碍适配**：新增 `FluidPhysicsEngine`（摄像头气泡 1:1 拖拽、边缘橡皮筋回弹与动量四角吸附）、`OmniMotion` 临界阻尼弹簧、`OmniFont` 光学字距、`matchedGeometryEffect` 滑动胶囊、对称悬浮窗动效，全面适配减弱动态/降低透明度/增强对比度，**189** 项单元测试全绿
 
 ---
 

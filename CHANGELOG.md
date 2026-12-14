@@ -5,6 +5,19 @@ All notable changes to **OmniKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.1] - 2026-12-14
+
+### Added
+- **Fluid Physics Engine (`FluidPhysicsEngine` & `FluidPhysicsTests`)**: Added pure velocity-projection deceleration (`project`), rubber-band edge resistance (`rubberband`), gesture-to-spring velocity handoff (`relativeSpringVelocity`), and momentum corner-snap projection (`nearestCornerSnap`), verified by 4 new unit tests.
+
+### Changed & Polished
+- **Apple Fluid Interfaces, Materials & Optical Typography (`OmniTheme`, Floating Surfaces & Popover)**:
+  - Upgraded `CameraOverlayController` (`CameraBubbleContainerView`) from passive dragging to 1:1 pointer tracking with edge rubber-banding, release velocity sampling, interruptible momentum corner snapping, and tactile settle haptics.
+  - Standardized `OmniMotion` critically damped springs (`defaultSpring`, `snappy`, `gentle`, `reposition`), under-damped `momentum`, `appleEaseOut` curve, `OmniFont` optical tracking tokens (`displayTracking`, `headingTracking`, `captionTracking`), and immediate pointer-down press feedback (`OmniInteractiveButtonStyle`).
+  - Added `matchedGeometryEffect` gliding capsule indicators to Command Palette scope tabs (`paletteScopePill`) and Menu Bar Popover drawer pills (`popoverDrawerPill`), plus symmetric enter/exit paths and `.omniGlassSurface` materials across `ToastHUDController`, `ScreenshotQuickAccessController`, `OmniNotchController`, `CommandPaletteController`, `TranslationHUDController`, and `ClipboardPickerController`.
+  - Wired system **Reduce Motion**, **Reduce Transparency**, and **Increase Contrast** accessibility preferences across `VisualEffectView`, `OmniCard`, `.omniGlassSurface`, `OmniPalette.borderColor`, floating panels, and animations.
+  - Verified **3,213** 6-locale keys (`check_i18n.py --strict`, 0 unwrapped UI strings) and **189** passing unit tests.
+
 ## [2.5.0] - 2026-12-14
 
 ### Added

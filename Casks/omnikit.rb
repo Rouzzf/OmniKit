@@ -1,5 +1,5 @@
 cask "omnikit" do
-  version "2.5.0"
+  version "2.5.1"
   sha256 :no_check
 
   url "https://github.com/Rouzzf/OmniKit/releases/download/v#{version}/OmniKit-v#{version}-universal.dmg",
