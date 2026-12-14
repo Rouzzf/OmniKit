@@ -28,7 +28,7 @@ final class FocusTimerService {
         didSet {
             UserDefaults.standard.set(pauseTranslatorOverlays, forKey: Keys.pauseTranslatorOverlays)
             if isRunning {
-                translationService?.isFocusDNDActive = pauseTranslatorOverlays
+                translationService?.setFocusDND(pauseTranslatorOverlays, source: .focusTimer)
             }
         }
     }
@@ -121,7 +121,7 @@ final class FocusTimerService {
             keepAwakeService.activate(preset: .indefinite)
         }
         if pauseTranslatorOverlays {
-            translationService?.isFocusDNDActive = true
+            translationService?.setFocusDND(true, source: .focusTimer)
         }
 
         timer?.invalidate()
@@ -140,7 +140,7 @@ final class FocusTimerService {
         timer = nil
         isRunning = false
         isPaused = true
-        translationService?.isFocusDNDActive = false
+        translationService?.setFocusDND(false, source: .focusTimer)
     }
 
     func stop() {
@@ -148,7 +148,7 @@ final class FocusTimerService {
         timer = nil
         isRunning = false
         isPaused = false
-        translationService?.isFocusDNDActive = false
+        translationService?.setFocusDND(false, source: .focusTimer)
         elapsedSeconds = 0
         laps.removeAll()
         if preset == .stopwatch {

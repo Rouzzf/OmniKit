@@ -124,14 +124,24 @@ final class CommandPaletteState {
         filteredActions = computed
         if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (scope == .all || scope == .tools)
-            && extensionListTitle == nil {
+            && extensionListTitle == nil
+            && clipboardMatches.isEmpty {
             let latestClip = clipboardHistoryItems.first
             let recIDs = CommandIntentRouter.contextualRecommendations(
                 frontmostBundleID: lastFrontmostBundleID,
                 latestClipboardKind: latestClip?.kind,
-                latestClipboardText: latestClip?.text
+                latestClipboardText: latestClip?.text,
+                includeFallback: false
             )
-            recommendedActions = recIDs.compactMap { rid in actions.first(where: { $0.id == rid }) }
+            let topVisibleIDs = Set(computed.prefix(2).map(\.id))
+            var picks: [CommandAction] = []
+            for rid in recIDs where !topVisibleIDs.contains(rid) {
+                if let act = actions.first(where: { $0.id == rid }) {
+                    picks.append(act)
+                    if picks.count == 3 { break }
+                }
+            }
+            recommendedActions = picks
         } else {
             recommendedActions = []
         }
@@ -286,7 +296,7 @@ final class CommandPaletteState {
                     intentBoostedActions.append(CommandAction(
                         id: hit.id,
                         title: hit.title,
-                        subtitle: "\(match.reason) · \(hit.subtitle)",
+                        subtitle: hit.subtitle,
                         category: match.reason,
                         sfSymbol: hit.sfSymbol,
                         shortcutLabel: hit.shortcutLabel,
@@ -838,17 +848,21 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         let list = paletteState.filteredActions
         let selected = paletteState.selectedAction
         let hasPreview = selected?.previewContent != nil || selected?.previewLanguage == "ai_inline"
+        let showClipStrip = paletteState.query.isEmpty
+            && (paletteState.scope == .all || paletteState.scope == .tools)
+            && paletteState.clipboardPreviewText != nil
+            && !paletteState.clipboardMatches.isEmpty
+        let showRecStrip = !paletteState.recommendedActions.isEmpty
+        let extraStrips: CGFloat = (showClipStrip ? 34 : 0) + (showRecStrip ? 34 : 0)
         if hasPreview {
-            return 468
+            return 468 + extraStrips
         }
-        let headerAndFooter: CGFloat = 134
-            + (paletteState.clipboardPreviewText != nil && paletteState.query.isEmpty ? 34 : 0)
-            + (!paletteState.recommendedActions.isEmpty ? 34 : 0)
+        let headerAndFooter: CGFloat = 134 + extraStrips
         if list.isEmpty {
             return headerAndFooter + 165
         }
         let rowsHeight = CGFloat(min(list.count, 7)) * 46
-        return min(468, max(265, headerAndFooter + rowsHeight))
+        return min(504, max(265, headerAndFooter + rowsHeight))
     }
 
     private func updatePanelHeightIfNeeded(forceReposition: Bool = false) {
@@ -1163,8 +1177,11 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
                     } else if chosen.filePath != nil {
                         self.hide()
                         self.appState.clipboardService.copyPlainText(copyVal, toastMessage: OmniL10n.loc("已复制完整路径"))
+                    } else if chosen.payload.hasPrefix("clip:") {
+                        self.hide()
+                        self.appState.clipboardService.copyPlainText(copyVal, toastMessage: OmniL10n.loc("已复制文本"))
                     } else {
-                        let targetApp = self.appState.windowManager.lastExternalApplication
+                        let targetApp = self.previousExternalApp ?? self.appState.windowManager.lastExternalApplication
                         self.hide()
                         self.appState.clipboardService.copyAndAutoPastePlainText(copyVal, targetApp: targetApp)
                     }

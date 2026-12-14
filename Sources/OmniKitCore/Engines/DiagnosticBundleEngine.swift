@@ -47,24 +47,39 @@ public enum DiagnosticBundleEngine {
         homePath: String = FileManager.default.homeDirectoryForCurrentUser.path
     ) -> String {
         var output = text
-        if !homePath.isEmpty {
-            output = output.replacingOccurrences(of: homePath, with: "~")
+        let cleanHome = homePath.count > 1 && homePath.hasSuffix("/") ? String(homePath.dropLast()) : homePath
+        if !cleanHome.isEmpty {
+            output = output.replacingOccurrences(of: cleanHome, with: "~")
         }
-        // Redact any /Users/<username>/ path segments
-        if let userPathRegex = try? NSRegularExpression(pattern: #"/Users/[^/\s]+"#) {
+        // Redact any /Users/<username>/ path segments (case-insensitive, bounded by whitespace/quotes/brackets)
+        if let userPathRegex = try? NSRegularExpression(pattern: #"/Users/[^/\s"'<>()]+"#, options: [.caseInsensitive]) {
             let range = NSRange(output.startIndex..<output.endIndex, in: output)
             output = userPathRegex.stringByReplacingMatches(in: output, range: range, withTemplate: "~")
         }
-        let secretPatterns = [
-            #"sk-[A-Za-z0-9_-]{8,}"#,
-            #"AIza[0-9A-Za-z_-]{8,}"#,
-            #"gh[pousr]_[A-Za-z0-9_]{8,}"#,
-            #"xox[baprs]-[0-9A-Za-z-]{8,}"#,
-            #"AKIA[0-9A-Z]{12,}"#,
-            #"Bearer\s+[A-Za-z0-9._-]{8,}"#
+        if let urlUserinfoRegex = try? NSRegularExpression(
+            pattern: #"\b(https?|socks5h?|postgres(?:ql)?|mysql|redis)://[^:\s/@]+:[^@\s/]+@"#,
+            options: [.caseInsensitive]
+        ) {
+            let range = NSRange(output.startIndex..<output.endIndex, in: output)
+            output = urlUserinfoRegex.stringByReplacingMatches(in: output, range: range, withTemplate: "$1://[REDACTED]@")
+        }
+        let secretPatterns: [(String, NSRegularExpression.Options)] = [
+            (#"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"#, []),
+            (#"sk-[A-Za-z0-9_-]{8,}"#, []),
+            (#"AIza[0-9A-Za-z_-]{8,}"#, []),
+            (#"gh[pousr]_[A-Za-z0-9_]{8,}"#, []),
+            (#"github_pat_[A-Za-z0-9_]{20,}"#, []),
+            (#"xox[baprs]-[0-9A-Za-z-]{8,}"#, []),
+            (#"(?:AKIA|ASIA)[0-9A-Z]{12,}"#, []),
+            (#"(?:gsk_|hf_|pplx-|npm_|rk_live_)[A-Za-z0-9_-]{8,}"#, []),
+            (#"DeepL-Auth-Key\s+\S+"#, [.caseInsensitive]),
+            (#"Bearer\s+[A-Za-z0-9._~+/=-]{8,}"#, [.caseInsensitive]),
+            (#"Basic\s+[A-Za-z0-9+/=]{8,}"#, [.caseInsensitive]),
+            (#"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"#, []),
+            (#"(?:api[_-]?key|x-api-key|password|passwd|secret|access[_-]?token)\s*[:=]\s*["']?[^\s"',;]+"#, [.caseInsensitive])
         ]
-        for pattern in secretPatterns {
-            if let regex = try? NSRegularExpression(pattern: pattern) {
+        for (pattern, options) in secretPatterns {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: options) {
                 let range = NSRange(output.startIndex..<output.endIndex, in: output)
                 output = regex.stringByReplacingMatches(in: output, range: range, withTemplate: "[REDACTED]")
             }

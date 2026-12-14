@@ -38,7 +38,8 @@ public enum DocumentTranslationEngine {
         var blocks: [DocumentTranslationBlock] = []
         var proseBuffer: [String] = []
         var codeBuffer: [String] = []
-        var inCodeFence = false
+        var activeFenceChar: Character? = nil
+        var activeFenceLength = 0
 
         func flushProse() {
             let raw = proseBuffer.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -50,34 +51,71 @@ public enum DocumentTranslationEngine {
         }
 
         for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") {
-                if inCodeFence {
-                    codeBuffer.append(line)
-                    blocks.append(DocumentTranslationBlock(kind: .codeFence, originalText: codeBuffer.joined(separator: "\n")))
-                    codeBuffer.removeAll()
-                    inCodeFence = false
-                } else {
+            if let fence = parseFenceMarker(line) {
+                if let openChar = activeFenceChar {
+                    if fence.char == openChar && fence.length >= activeFenceLength && fence.info.isEmpty {
+                        codeBuffer.append(line)
+                        blocks.append(DocumentTranslationBlock(kind: .codeFence, originalText: codeBuffer.joined(separator: "\n")))
+                        codeBuffer.removeAll()
+                        activeFenceChar = nil
+                        activeFenceLength = 0
+                    } else {
+                        codeBuffer.append(line)
+                    }
+                } else if fence.char == "~" || !fence.info.contains("`") {
                     flushProse()
-                    inCodeFence = true
+                    activeFenceChar = fence.char
+                    activeFenceLength = fence.length
                     codeBuffer.append(line)
+                } else {
+                    proseBuffer.append(line)
                 }
-            } else if inCodeFence {
+            } else if activeFenceChar != nil {
                 codeBuffer.append(line)
             } else {
                 proseBuffer.append(line)
             }
         }
 
-        if inCodeFence && !codeBuffer.isEmpty {
+        if activeFenceChar != nil && !codeBuffer.isEmpty {
             blocks.append(DocumentTranslationBlock(kind: .codeFence, originalText: codeBuffer.joined(separator: "\n")))
         }
         flushProse()
         return blocks
     }
 
+    private static func parseFenceMarker(_ line: String) -> (char: Character, length: Int, info: String)? {
+        var idx = line.startIndex
+        var leadingSpaces = 0
+        while idx < line.endIndex && line[idx] == " " {
+            leadingSpaces += 1
+            if leadingSpaces > 3 { return nil }
+            idx = line.index(after: idx)
+        }
+        guard idx < line.endIndex else { return nil }
+        let ch = line[idx]
+        guard ch == "`" || ch == "~" else { return nil }
+        var count = 0
+        while idx < line.endIndex && line[idx] == ch {
+            count += 1
+            idx = line.index(after: idx)
+        }
+        guard count >= 3 else { return nil }
+        let info = String(line[idx...]).trimmingCharacters(in: .whitespaces)
+        return (ch, count, info)
+    }
+
     private static func splitProseParagraphs(_ text: String, maxChunkChars: Int) -> [String] {
-        let paragraphs = text.components(separatedBy: "\n\n")
+        // Split across blank lines that may also contain spaces or tabs
+        let sentinel = "\u{0000}"
+        let splitMarked: String
+        if let blankLineRegex = try? NSRegularExpression(pattern: #"\n(?:[ \t]*\n)+"#) {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            splitMarked = blankLineRegex.stringByReplacingMatches(in: text, range: range, withTemplate: sentinel)
+        } else {
+            splitMarked = text.replacingOccurrences(of: "\n\n", with: sentinel)
+        }
+        let paragraphs = splitMarked.components(separatedBy: sentinel)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         var chunks: [String] = []
@@ -92,8 +130,18 @@ public enum DocumentTranslationEngine {
                 var remaining = para
                 while remaining.count > maxChunkChars {
                     let cutoff = remaining.index(remaining.startIndex, offsetBy: maxChunkChars)
-                    let ws = remaining[..<cutoff].lastIndex(where: { $0 == "\n" || $0 == " " })
-                    let splitAt = (ws != nil && ws! > remaining.startIndex) ? ws! : cutoff
+                    let prefix = remaining[..<cutoff]
+                    let splitAt: String.Index
+                    if let nl = prefix.lastIndex(of: "\n"), nl > remaining.startIndex {
+                        splitAt = nl
+                    } else if let cjkEnd = prefix.lastIndex(where: { $0 == "。" || $0 == "！" || $0 == "？" }) {
+                        let after = remaining.index(after: cjkEnd)
+                        splitAt = after <= cutoff ? after : cutoff
+                    } else if let sp = prefix.lastIndex(of: " "), sp > remaining.startIndex {
+                        splitAt = sp
+                    } else {
+                        splitAt = cutoff
+                    }
                     let head = String(remaining[..<splitAt]).trimmingCharacters(in: .whitespacesAndNewlines)
                     if !head.isEmpty { chunks.append(head) }
                     let next = String(remaining[splitAt...]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -129,7 +177,10 @@ public enum DocumentTranslationEngine {
             case .codeFence:
                 sections.append(block.originalText)
             case .prose:
-                let translated = (block.translatedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let translated = (block.translatedText ?? "")
+                    .replacingOccurrences(of: "\r\n", with: "\n")
+                    .replacingOccurrences(of: "\r", with: "\n")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
                 if bilingual {
                     if !translated.isEmpty {
                         let quotedTranslation = translated

@@ -16,8 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Full Document Translation & Sanitized Diagnostic Bundle (`DocumentTranslationEngine`, `DiagnosticBundleEngine`)**: Added `.pdf` / `.md` / `.txt` block translation in Translator preserving fenced code blocks and Personal Glossary terms with bilingual Markdown export, plus one-click path/API-key/token-redacted diagnostic report export in Settings.
 
 ### Changed & Polished
-- Hardened Zip-Slip & symlink archive guards across `ArchivePeekEngine`, `ExtensionManifestEngine`, and Drop Shelf Archive Peek UI, fixed `DocumentTranslationEngine` unspaced paragraph termination & multiline blockquote quoting, synchronized `ScreenshotService` pipeline cancellation and `FocusModeService` main-actor safety, added generation guards across async UI loaders, and wrapped Menu Bar / OmniNotch live activity strips in horizontal scroll views.
-- Expanded 6-locale `.lproj` catalogs to **3,149** verified keys across `zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es` (`check_i18n.py --strict`, 0 unwrapped UI strings) and expanded the unit test suite to **185** passing tests (`V250Batch1Tests`, `V250Batch2Tests`).
+- Hardened Zip-Slip, symlink, Zip-Bomb (500-entry / 50 MB), Info-ZIP wildcard escaping, Python/Go `?rw-------` listing, tar UTF-8 & `" -> "` filename parsing across `ArchivePeekEngine`, `ExtensionManifestEngine`, and 2-pane Archive Peek UI; upgraded `DevEnvironmentManagerEngine` with login-shell `PATH` capture, `nvm`/`pyenv`/`rustup` edge-case fixes, and `osascript` `on run argv` SSH Terminal launch.
+- Hardened `FocusModeService` (`UserDefaults` crash recovery + source-keyed translation DND + Menu Bar collapse non-mutation), `ScreenshotOverlayWindow` `.pipelineRegion` capture isolation, `WorkflowPipelineStore` lossy reload & mid-chain trigger rejection, CommonMark/CJK `DocumentTranslationEngine`, comprehensive `DiagnosticBundleEngine` credential redaction + review sheet, 2-row `TranslatorView` toolbar, and `CommandIntentRouter` exact-match/height fixes.
+- Expanded 6-locale `.lproj` catalogs to **3,213** verified keys across `zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es` (`check_i18n.py --strict`, 0 unwrapped UI strings) and expanded the unit test suite to **185** passing tests (`V250Batch1Tests`, `V250Batch2Tests`).
 
 ## [2.4.0] - 2026-12-13
 

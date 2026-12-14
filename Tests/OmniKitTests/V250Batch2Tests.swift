@@ -26,10 +26,26 @@ final class V250Batch2Tests: XCTestCase {
 
         let tarOut = """
         -rw-r--r--  0 user   staff     256 Dec 13 18:05 ./notes.md
+        -rw-r--r--  0 user   staff     120 Dec 13 18:06 ./foo -> bar.txt
+        lrwxr-xr-x  0 user   staff       0 Dec 13 18:07 ./sym -> /etc/passwd
         """
         let tarEntries = ArchivePeekEngine.parseTarVerboseOutput(tarOut)
         XCTAssertEqual(tarEntries.first?.path, "notes.md")
         XCTAssertEqual(tarEntries.first?.sizeBytes, 256)
+        let arrowRegular = try XCTUnwrap(tarEntries.first(where: { $0.path == "foo -> bar.txt" }))
+        XCTAssertFalse(arrowRegular.isSymbolicLink)
+        let tarSymlink = try XCTUnwrap(tarEntries.first(where: { $0.path == "sym" }))
+        XCTAssertTrue(tarSymlink.isSymbolicLink)
+
+        // Python zipfile (`?rw-------` perms without S_IFREG) + wildcard archive filename `backup[1].zip`
+        let pyZipOut = """
+        Archive:  py.zip
+        ?rw-------  2.0 unx       42 b-       30 defN 20261214.090000 pkg/mod.py
+        1 file, 42 bytes uncompressed, 30 bytes compressed: 28.6%
+        """
+        let pyZipEntries = ArchivePeekEngine.parseZipInfoOutput(pyZipOut)
+        XCTAssertEqual(pyZipEntries.count, 1)
+        XCTAssertEqual(pyZipEntries.first?.path, "pkg/mod.py")
 
         // End-to-end real .zip via ditto
         let fm = FileManager.default
@@ -56,6 +72,25 @@ final class V250Batch2Tests: XCTestCase {
         let extractedURL = tempDir.appendingPathComponent("extracted.md")
         _ = try ArchivePeekEngine.extractSingleEntry(archiveURL: zipURL, entryPath: entry.path, to: extractedURL).get()
         XCTAssertEqual(try String(contentsOf: extractedURL, encoding: .utf8), "# Hello ArchivePeek\nLine 2")
+
+        // Place decoy `backup1.zip` next to `backup[1].zip` to verify Info-ZIP char-class escaping never globs
+        let decoyZipURL = tempDir.appendingPathComponent("backup1.zip")
+        let decoySrc = tempDir.appendingPathComponent("decoy_src", isDirectory: true)
+        try fm.createDirectory(at: decoySrc, withIntermediateDirectories: true)
+        try "WRONG DECOY".write(to: decoySrc.appendingPathComponent("decoy.txt"), atomically: true, encoding: .utf8)
+        let decoyProc = Process()
+        decoyProc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        decoyProc.arguments = ["-c", "-k", "--norsrc", "--keepParent", decoySrc.path, decoyZipURL.path]
+        try decoyProc.run()
+        decoyProc.waitUntilExit()
+
+        let bracketZipURL = tempDir.appendingPathComponent("backup[1].zip")
+        try fm.copyItem(at: zipURL, to: bracketZipURL)
+        let bracketListed = try ArchivePeekEngine.listEntries(archiveURL: bracketZipURL).get()
+        XCTAssertFalse(bracketListed.contains(where: { $0.fileName == "decoy.txt" }))
+        let bracketEntry = try XCTUnwrap(bracketListed.first(where: { $0.fileName == "hello.md" }))
+        let bracketData = try ArchivePeekEngine.readEntryData(archiveURL: bracketZipURL, entryPath: bracketEntry.path).get()
+        XCTAssertEqual(String(data: bracketData, encoding: .utf8), "# Hello ArchivePeek\nLine 2")
     }
 
     func testExtensionPackageExportImportAndZipSlipProtection() throws {
@@ -103,17 +138,35 @@ final class V250Batch2Tests: XCTestCase {
         try pySym.run()
         pySym.waitUntilExit()
         XCTAssertThrowsError(try ExtensionManifestEngine.inspectExtensionArchive(at: symZip))
+
+        // Zip Bomb entry-count cap (> 500 entries rejected prior to ditto extraction)
+        let bombZip = tempDir.appendingPathComponent("bomb.omnikitext")
+        let pyBomb = Process()
+        pyBomb.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        pyBomb.arguments = [
+            "-c",
+            "import zipfile, sys; z = zipfile.ZipFile(sys.argv[1], 'w'); [z.writestr(f'f{i}.txt', 'x') for i in range(505)]; z.close()",
+            bombZip.path
+        ]
+        try pyBomb.run()
+        pyBomb.waitUntilExit()
+        XCTAssertThrowsError(try ExtensionManifestEngine.inspectExtensionArchive(at: bombZip))
     }
 
     func testDiagnosticBundleRedactionAndDocumentTranslationEngine() throws {
         let redacted = DiagnosticBundleEngine.redactSensitiveText(
-            "Home=/Users/alice/Secrets key=sk-abc1234567890 token=ghp_1234567890abcdef Bearer topsecret_token_999",
-            homePath: "/Users/alice"
+            "Home=/Users/alice/Secrets Alt=/users/Bob/work key=sk-abc1234567890 gh=github_pat_1234567890abcdefghij aws=ASIA1234567890ABCDEF proxy=http://alice:supersecret@127.0.0.1:7890 jwt=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3OCJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c Bearer topsecret+token/99== -----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----",
+            homePath: "/Users/alice/"
         )
         XCTAssertFalse(redacted.contains("/Users/alice"))
+        XCTAssertFalse(redacted.contains("/users/Bob"))
         XCTAssertFalse(redacted.contains("sk-abc1234567890"))
-        XCTAssertFalse(redacted.contains("ghp_1234567890abcdef"))
-        XCTAssertFalse(redacted.contains("topsecret_token_999"))
+        XCTAssertFalse(redacted.contains("github_pat_1234567890abcdefghij"))
+        XCTAssertFalse(redacted.contains("ASIA1234567890ABCDEF"))
+        XCTAssertFalse(redacted.contains("supersecret"))
+        XCTAssertFalse(redacted.contains("SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"))
+        XCTAssertFalse(redacted.contains("topsecret+token/99=="))
+        XCTAssertFalse(redacted.contains("MIIEvQIBADANBg"))
         XCTAssertTrue(redacted.contains("[REDACTED]"))
 
         let report = DiagnosticBundleEngine.generateSanitizedReport(DiagnosticReportContext(
@@ -160,8 +213,31 @@ final class V250Batch2Tests: XCTestCase {
         XCTAssertFalse(translatedOnly.contains("First paragraph"))
         XCTAssertTrue(translatedOnly.contains("let apiKey = \"keep-code-untouched\""))
 
-        // Regression: multiline bilingual quote prefixing and unspaced huge paragraph termination
+        // Regression: multiline bilingual quote prefixing, CRLF normalization, 4-backtick & ~~~ fences, whitespace blank lines, and CJK splitting
         XCTAssertTrue(bilingual.contains("> # 标题\n> \n> 第一段文档。"))
+        let complexMd = """
+        第一句中文内容很长需要按句号切分。这里还有第二句。\n   \n第二段。\n
+        ````markdown
+        ```swift
+        let nested = true
+        ```
+        ````
+
+        ~~~python
+        print("tilde fence")
+        ~~~
+
+        After tilde paragraph.
+        """
+        var complexBlocks = DocumentTranslationEngine.splitIntoBlocks(complexMd, maxChunkChars: 1200)
+        XCTAssertEqual(complexBlocks.filter { $0.kind == .codeFence }.count, 2)
+        XCTAssertEqual(complexBlocks.last?.kind, .prose)
+        XCTAssertEqual(complexBlocks.last?.originalText, "After tilde paragraph.")
+        complexBlocks[0].translatedText = "Line 1\r\nLine 2"
+        let crlfOut = DocumentTranslationEngine.renderOutput(blocks: complexBlocks, bilingual: true)
+        XCTAssertFalse(crlfOut.contains("\r"))
+        XCTAssertTrue(crlfOut.contains("> Line 1\n> Line 2"))
+
         let unspaced = String(repeating: "A", count: 2500)
         let splitBig = DocumentTranslationEngine.splitIntoBlocks(unspaced, maxChunkChars: 1000)
         XCTAssertGreaterThanOrEqual(splitBig.count, 3)

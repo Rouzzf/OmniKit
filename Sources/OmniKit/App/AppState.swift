@@ -561,6 +561,7 @@ final class AppState {
         if !smokeTestMode {
             NSApp?.appearance = appearanceMode.nsAppearance
             packetCaptureService.cleanupOrphanedSystemProxyIfNeeded()
+            focusModeService.cleanupOrphanedStateIfNeeded()
             translationService.unifiedAIConfigProvider = { [weak self] in
                 guard let self, self.isAIReady else { return nil }
                 return self.aiService.config

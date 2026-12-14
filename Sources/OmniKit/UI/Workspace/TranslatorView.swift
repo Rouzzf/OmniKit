@@ -28,6 +28,8 @@ struct TranslatorView: View {
     @State private var docIsTranslating = false
     @State private var docProgressDone = 0
     @State private var docProgressTotal = 0
+    @State private var docFailedCount = 0
+    @State private var docWasTruncated = false
     @State private var docBilingual = true
     @State private var docTranslateTask: Task<Void, Never>?
     @State private var docTranslateGen = 0
@@ -109,50 +111,64 @@ struct TranslatorView: View {
                     .disabled(isTranslating || inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
 
-                // Passive Feature Toggles Strip
+                // Passive Feature Toggles & Actions (2 balanced rows to avoid narrow-window truncation)
                 OmniCard(padding: 10) {
-                    HStack(spacing: 8) {
-                        OmniPillToggle(
-                            title: OmniL10n.loc("划词「译」气泡"),
-                            isOn: Bindable(service).enableSelectionBadge,
-                            systemImage: "cursorarrow.click"
-                        )
+                    VStack(alignment: .leading, spacing: 8) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                OmniPillToggle(
+                                    title: OmniL10n.loc("划词「译」气泡"),
+                                    isOn: Bindable(service).enableSelectionBadge,
+                                    systemImage: "cursorarrow.click"
+                                )
+                                .fixedSize(horizontal: true, vertical: false)
 
-                        OmniPillToggle(
-                            title: OmniL10n.loc("悬停取词"),
-                            isOn: Bindable(service).enableHoverTranslate,
-                            systemImage: "option"
-                        )
+                                OmniPillToggle(
+                                    title: OmniL10n.loc("悬停取词"),
+                                    isOn: Bindable(service).enableHoverTranslate,
+                                    systemImage: "option"
+                                )
+                                .fixedSize(horizontal: true, vertical: false)
 
-                        OmniPillToggle(
-                            title: OmniL10n.loc("不可选 App OCR 兜底"),
-                            isOn: Bindable(service).enableVisualOCRHover,
-                            systemImage: "eye"
-                        )
-
-                        Spacer(minLength: 4)
-
-                        OmniActionButton(title: appState.t("截图直译", "OCR Translate"), systemImage: "text.viewfinder", role: .secondary, height: 26) {
-                            appState.triggerScreenshot(mode: .ocrTranslate)
-                        }
-                        .help({
-                            let a = appState.hotkeyManager.activeDisplayLabel(for: .translateSelection)
-                            let b = appState.hotkeyManager.activeDisplayLabel(for: .screenshotTranslate)
-                            if let a, let b {
-                                return OmniL10n.locf("%@ 划词 · %@ 截图直译", "\(a)", "\(b)")
+                                OmniPillToggle(
+                                    title: OmniL10n.loc("不可选 App OCR 兜底"),
+                                    isOn: Bindable(service).enableVisualOCRHover,
+                                    systemImage: "eye"
+                                )
+                                .fixedSize(horizontal: true, vertical: false)
                             }
-                            return OmniL10n.loc("框选屏幕上无法复制的图片/字幕/外文区域，直接 OCR 并弹出译文")
-                        }())
-
-                        OmniActionButton(title: appState.t("区域持续翻译", "Watch Region"), systemImage: "captions.bubble", role: .secondary, height: 26) {
-                            appState.triggerRegionWatchTranslate()
                         }
-                        .help(OmniL10n.loc("框选视频字幕等区域，内容变化时自动 OCR 并翻译，译文显示在区域下方"))
+                        .fixedSize(horizontal: false, vertical: true)
 
-                        OmniActionButton(title: OmniL10n.loc("文档翻译"), systemImage: "doc.text.magnifyingglass", role: .secondary, height: 26) {
-                            showDocTranslateSheet = true
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                OmniActionButton(title: appState.t("截图直译", "OCR Translate"), systemImage: "text.viewfinder", role: .secondary, height: 26) {
+                                    appState.triggerScreenshot(mode: .ocrTranslate)
+                                }
+                                .fixedSize(horizontal: true, vertical: false)
+                                .help({
+                                    let a = appState.hotkeyManager.activeDisplayLabel(for: .translateSelection)
+                                    let b = appState.hotkeyManager.activeDisplayLabel(for: .screenshotTranslate)
+                                    if let a, let b {
+                                        return OmniL10n.locf("%@ 划词 · %@ 截图直译", "\(a)", "\(b)")
+                                    }
+                                    return OmniL10n.loc("框选屏幕上无法复制的图片/字幕/外文区域，直接 OCR 并弹出译文")
+                                }())
+
+                                OmniActionButton(title: appState.t("区域持续翻译", "Watch Region"), systemImage: "captions.bubble", role: .secondary, height: 26) {
+                                    appState.triggerRegionWatchTranslate()
+                                }
+                                .fixedSize(horizontal: true, vertical: false)
+                                .help(OmniL10n.loc("框选视频字幕等区域，内容变化时自动 OCR 并翻译，译文显示在区域下方"))
+
+                                OmniActionButton(title: OmniL10n.loc("文档翻译"), systemImage: "doc.text.magnifyingglass", role: .secondary, height: 26) {
+                                    showDocTranslateSheet = true
+                                }
+                                .fixedSize(horizontal: true, vertical: false)
+                                .help(OmniL10n.loc("导入 PDF / Markdown / TXT 整篇保留代码块分页翻译并导出双语对照"))
+                            }
                         }
-                        .help(OmniL10n.loc("导入 PDF / Markdown / TXT 整篇保留代码块分页翻译并导出双语对照"))
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
@@ -651,6 +667,10 @@ struct TranslatorView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
+                OmniBadge(
+                    text: "\(service.sourceLanguage.title) → \(service.targetLanguage.title)",
+                    color: .indigo
+                )
                 Spacer()
                 Toggle(OmniL10n.loc("双语对照导出"), isOn: $docBilingual)
                     .toggleStyle(.switch)
@@ -687,6 +707,26 @@ struct TranslatorView: View {
                 Spacer()
             }
 
+            if docWasTruncated || docFailedCount > 0 {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    if docWasTruncated {
+                        Text(OmniL10n.loc("PDF 超长已截取前 40,000 字符"))
+                            .font(.system(size: 11.5))
+                    }
+                    if docFailedCount > 0 {
+                        Text(OmniL10n.locf("有 %@ 个段落翻译失败，已保留原文", "\(docFailedCount)"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.orange)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.12)))
+            }
+
             if docBlocks.isEmpty {
                 OmniEmptyState(
                     icon: "doc.text",
@@ -712,10 +752,14 @@ struct TranslatorView: View {
         panel.allowedContentTypes = [.pdf, .plainText, UTType(filenameExtension: "md") ?? .plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        docFileName = url.lastPathComponent
         docTranslateGen &+= 1
         let gen = docTranslateGen
         docTranslateTask?.cancel()
+        docBlocks = []
+        docProgressDone = 0
+        docProgressTotal = 0
+        docFailedCount = 0
+        docWasTruncated = false
         docIsTranslating = true
 
         docTranslateTask = Task {
@@ -724,7 +768,12 @@ struct TranslatorView: View {
                 if ext == "pdf" {
                     return try? PDFToolsEngine.extractText(from: url, maxCharacters: 40_000)
                 }
-                return try? String(contentsOf: url, encoding: .utf8)
+                guard let rawData = try? Data(contentsOf: url) else { return nil }
+                if let utf8 = String(data: rawData, encoding: .utf8) { return utf8 }
+                if let utf16 = String(data: rawData, encoding: .utf16) { return utf16 }
+                let gbEnc = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))
+                if let gb = String(data: rawData, encoding: String.Encoding(rawValue: gbEnc)) { return gb }
+                return String(data: rawData, encoding: .isoLatin1)
             }.value
 
             guard !Task.isCancelled, self.docTranslateGen == gen else { return }
@@ -734,6 +783,8 @@ struct TranslatorView: View {
                 return
             }
 
+            docFileName = url.lastPathComponent
+            docWasTruncated = (ext == "pdf" && rawText.count >= 39_900)
             var blocks = DocumentTranslationEngine.splitIntoBlocks(rawText)
             docBlocks = blocks
             let proseIndices = blocks.indices.filter { blocks[$0].kind == .prose }
@@ -745,14 +796,24 @@ struct TranslatorView: View {
                 let chunk = blocks[idx].originalText
                 let res = await service.translate(chunk, recordHistory: false)
                 if Task.isCancelled || self.docTranslateGen != gen { return }
-                if !res.translatedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let cleanTranslated = res.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if res.errorMessage == nil && !cleanTranslated.isEmpty {
                     blocks[idx].translatedText = res.translatedText
                     docBlocks = blocks
+                } else {
+                    docFailedCount += 1
                 }
                 docProgressDone += 1
             }
             guard !Task.isCancelled, self.docTranslateGen == gen else { return }
             docIsTranslating = false
+            if docFailedCount > 0 {
+                ToastHUDController.shared.show(
+                    message: OmniL10n.locf("文档翻译完成，其中 %@ 段失败已保留原文", "\(docFailedCount)"),
+                    symbol: "exclamationmark.triangle",
+                    accent: .orange
+                )
+            }
         }
     }
 

@@ -42,6 +42,12 @@ struct LocalServicesView: View {
 
     @State private var activeSection: HubSection = .services
 
+    init(appState: AppState) {
+        self.appState = appState
+        let initial = appState.requestedLocalServicesSection.flatMap(HubSection.init(rawValue:)) ?? .services
+        self._activeSection = State(initialValue: initial)
+    }
+
     // Section 0: Services (brew services + docker ps)
     @State private var services: [LocalManagedService] = []
     @State private var dockerStats: [String: LocalServicesEngine.DockerContainerStat] = [:]
@@ -80,6 +86,8 @@ struct LocalServicesView: View {
     @State private var devEnvReloadGen = 0
     @State private var switchingToolchainID: String? = nil
     @State private var isApplyingGitProfile = false
+    @State private var showAllPathIssues = false
+    @State private var pendingDeleteGitProfile: GitIdentityProfile? = nil
     @State private var newGitProfileName = ""
     @State private var newGitUserName = ""
     @State private var newGitEmail = ""
@@ -125,8 +133,10 @@ struct LocalServicesView: View {
 
                 Spacer()
 
-                OmniBadge(text: hasBrew ? appState.t("Brew 就绪", "Brew Ready") : appState.t("未装 Brew", "No Brew"), color: hasBrew ? .green : .secondary)
-                OmniBadge(text: hasDocker ? appState.t("Docker 就绪", "Docker Ready") : appState.t("未装 Docker", "No Docker"), color: hasDocker ? .cyan : .secondary)
+                if activeSection != .devEnv || hasBrew || hasDocker {
+                    OmniBadge(text: hasBrew ? appState.t("Brew 就绪", "Brew Ready") : appState.t("未装 Brew", "No Brew"), color: hasBrew ? .green : .secondary)
+                    OmniBadge(text: hasDocker ? appState.t("Docker 就绪", "Docker Ready") : appState.t("未装 Docker", "No Docker"), color: hasDocker ? .cyan : .secondary)
+                }
 
                 OmniActionButton(
                     title: activeIsLoading ? appState.t("扫描中…", "Scanning…") : appState.t("刷新状态", "Refresh"),
@@ -232,6 +242,23 @@ struct LocalServicesView: View {
             Button(OmniL10n.loc("取消"), role: .cancel) { dockerDeleteTarget = nil }
         } message: {
             Text(dockerDeleteTarget?.label ?? "")
+        }
+        .alert(
+            OmniL10n.loc("确认删除此 Git 身份预设？"),
+            isPresented: Binding(
+                get: { pendingDeleteGitProfile != nil },
+                set: { if !$0 { pendingDeleteGitProfile = nil } }
+            )
+        ) {
+            Button(OmniL10n.loc("取消"), role: .cancel) { pendingDeleteGitProfile = nil }
+            Button(OmniL10n.loc("删除"), role: .destructive) {
+                if let target = pendingDeleteGitProfile {
+                    appState.removeGitIdentityProfile(id: target.id)
+                    pendingDeleteGitProfile = nil
+                }
+            }
+        } message: {
+            Text(pendingDeleteGitProfile.map { "\($0.name) · \($0.userName) <\($0.userEmail)>" } ?? "")
         }
     }
 
@@ -616,7 +643,8 @@ struct LocalServicesView: View {
                                                     OmniBadge(text: active, color: .green)
                                                 }
                                             }
-                                            Text(OmniL10n.locf("已装 %@ 个版本: %@", "\(tc.installedVersions.count)", tc.installedVersions.prefix(4).joined(separator: ", ")))
+                                            let versionSummary = tc.installedVersions.prefix(4).joined(separator: ", ") + (tc.installedVersions.count > 4 ? "…" : "")
+                                            Text(OmniL10n.locf("已装 %@ 个版本: %@", "\(tc.installedVersions.count)", versionSummary))
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(.secondary)
                                                 .lineLimit(1)
@@ -627,6 +655,7 @@ struct LocalServicesView: View {
                                             Menu {
                                                 ForEach(tc.installedVersions, id: \.self) { ver in
                                                     Button {
+                                                        guard ver != tc.activeVersion else { return }
                                                         switchToolchainVersion(tc, version: ver)
                                                     } label: {
                                                         if ver == tc.activeVersion {
@@ -646,9 +675,11 @@ struct LocalServicesView: View {
                                                 .padding(.vertical, 5)
                                                 .background(RoundedRectangle(cornerRadius: 7).fill(Color.accentColor.opacity(0.14)))
                                             }
+                                            .menuStyle(.borderlessButton)
+                                            .fixedSize()
                                             .disabled(switchingToolchainID != nil)
-                                        } else if tc.ecosystem == .java, let javaHome = tc.switchHint {
-                                            CopyActionButton(title: "JAVA_HOME", valueToCopy: javaHome)
+                                        } else if let hint = tc.switchHint, !hint.isEmpty {
+                                            CopyActionButton(title: tc.ecosystem == .java ? "JAVA_HOME" : OmniL10n.loc("复制路径/提示"), valueToCopy: hint)
                                         }
                                     }
                                     .padding(.vertical, 4)
@@ -664,6 +695,9 @@ struct LocalServicesView: View {
                                 Label(OmniL10n.loc("PATH 环境变量体检"), systemImage: "stethoscope")
                                     .font(.system(size: 13.5, weight: .semibold))
                                 Spacer()
+                                if !snap.pathEntries.isEmpty {
+                                    CopyActionButton(title: OmniL10n.loc("复制 PATH"), valueToCopy: snap.pathEntries.joined(separator: ":"))
+                                }
                                 OmniBadge(
                                     text: snap.pathIssues.isEmpty
                                         ? OmniL10n.loc("健康无冲突")
@@ -677,7 +711,8 @@ struct LocalServicesView: View {
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(.secondary)
                             } else {
-                                ForEach(snap.pathIssues.prefix(8)) { issue in
+                                let visibleIssues = showAllPathIssues ? snap.pathIssues : Array(snap.pathIssues.prefix(8))
+                                ForEach(visibleIssues) { issue in
                                     HStack(spacing: 8) {
                                         OmniBadge(text: issue.kind.title, color: issue.kind == .shadowed ? .orange : .yellow)
                                         Text(issue.entry)
@@ -688,8 +723,21 @@ struct LocalServicesView: View {
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
                                             .truncationMode(.middle)
+                                            .help(issue.detail)
                                         Spacer()
                                     }
+                                }
+                                if snap.pathIssues.count > 8 {
+                                    Button {
+                                        showAllPathIssues.toggle()
+                                    } label: {
+                                        Text(showAllPathIssues
+                                            ? OmniL10n.loc("收起部分异常")
+                                            : OmniL10n.locf("展开其余 %@ 项异常", "\(snap.pathIssues.count - 8)"))
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -704,6 +752,18 @@ struct LocalServicesView: View {
                                 Spacer()
                                 if !snap.activeGitName.isEmpty || !snap.activeGitEmail.isEmpty {
                                     OmniBadge(text: "\(snap.activeGitName) <\(snap.activeGitEmail)>", color: .blue)
+                                    if !snap.activeGitName.isEmpty && !snap.activeGitEmail.isEmpty
+                                        && !appState.gitProfiles.contains(where: { $0.userName == snap.activeGitName && $0.userEmail == snap.activeGitEmail }) {
+                                        OmniActionButton(title: OmniL10n.loc("保存当前身份"), systemImage: "bookmark.fill", role: .secondary, height: 22) {
+                                            if appState.saveGitIdentityProfile(name: snap.activeGitName, userName: snap.activeGitName, userEmail: snap.activeGitEmail) {
+                                                ToastHUDController.shared.show(
+                                                    message: OmniL10n.locf("已保存 Git 身份：%@", snap.activeGitName),
+                                                    symbol: "checkmark.circle.fill",
+                                                    accent: .green
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -712,10 +772,16 @@ struct LocalServicesView: View {
                                 OmniTextField(placeholder: "user.name", text: $newGitUserName)
                                 OmniTextField(placeholder: "user.email", text: $newGitEmail)
                                 OmniActionButton(title: OmniL10n.loc("保存"), systemImage: "plus", role: .primary, height: 28) {
+                                    let savedName = newGitProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
                                     if appState.saveGitIdentityProfile(name: newGitProfileName, userName: newGitUserName, userEmail: newGitEmail) {
                                         newGitProfileName = ""
                                         newGitUserName = ""
                                         newGitEmail = ""
+                                        ToastHUDController.shared.show(
+                                            message: OmniL10n.locf("已保存 Git 身份：%@", savedName),
+                                            symbol: "checkmark.circle.fill",
+                                            accent: .green
+                                        )
                                     }
                                 }
                                 .disabled(newGitProfileName.trimmingCharacters(in: .whitespaces).isEmpty
@@ -735,13 +801,13 @@ struct LocalServicesView: View {
                                     if isActive {
                                         OmniBadge(text: OmniL10n.loc("当前使用"), color: .green, showDot: true)
                                     } else {
-                                        OmniActionButton(title: OmniL10n.loc("切换"), role: .secondary, height: 24) {
+                                        OmniActionButton(title: isApplyingGitProfile ? OmniL10n.loc("切换中…") : OmniL10n.loc("切换"), role: .secondary, height: 24) {
                                             applyGitProfile(prof)
                                         }
                                         .disabled(isApplyingGitProfile)
                                     }
                                     Button {
-                                        appState.removeGitIdentityProfile(id: prof.id)
+                                        pendingDeleteGitProfile = prof
                                     } label: {
                                         Image(systemName: "trash")
                                             .font(.system(size: 11))
@@ -780,6 +846,12 @@ struct LocalServicesView: View {
                                             OmniActionButton(title: OmniL10n.loc("连接"), systemImage: "terminal", role: .secondary, height: 22) {
                                                 if let cmd = DevEnvironmentManagerEngine.sshTerminalCommand(forAlias: alias) {
                                                     openTerminalCommand(cmd)
+                                                } else {
+                                                    ToastHUDController.shared.show(
+                                                        message: OmniL10n.loc("不支持直接启动包含特殊字符或通配符的 SSH 别名"),
+                                                        symbol: "exclamationmark.triangle",
+                                                        accent: .orange
+                                                    )
                                                 }
                                             }
                                         }
@@ -853,14 +925,26 @@ struct LocalServicesView: View {
     }
 
     private func openTerminalCommand(_ cmd: String) {
-        let escaped = cmd.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        let script = "tell application \"Terminal\"\nactivate\ndo script \"\(escaped)\"\nend tell"
+        let script = "on run argv\nset cmd to item 1 of argv\ntell application \"Terminal\"\nactivate\ndo script cmd\nend tell\nend run"
         DispatchQueue.global(qos: .userInitiated).async {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            proc.arguments = ["-e", script]
+            proc.arguments = ["-e", script, "--", cmd]
+            proc.standardInput = FileHandle.nullDevice
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
+            var ok = false
             if (try? proc.run()) != nil {
                 proc.waitUntilExit()
+                ok = (proc.terminationStatus == 0)
+            }
+            if !ok {
+                Task { @MainActor in
+                    self.appState.clipboardService.copyPlainText(
+                        cmd,
+                        toastMessage: OmniL10n.loc("打开终端失败（请检查「系统设置 → 隐私与安全性 → 自动化」权限），已复制命令到剪贴板")
+                    )
+                }
             }
         }
     }
@@ -895,8 +979,12 @@ struct LocalServicesView: View {
         isLoadingDevEnv = true
         DispatchQueue.global(qos: .userInitiated).async {
             let snap = DevEnvironmentManagerEngine.captureSnapshot()
+            let brewAvail = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].contains { FileManager.default.isExecutableFile(atPath: $0) }
+            let dockerAvail = ["/opt/homebrew/bin/docker", "/usr/local/bin/docker", "/Applications/Docker.app"].contains { FileManager.default.fileExists(atPath: $0) }
             Task { @MainActor in
                 guard self.devEnvReloadGen == gen else { return }
+                self.hasBrew = brewAvail
+                self.hasDocker = dockerAvail
                 self.devEnvSnapshot = snap
                 self.isLoadingDevEnv = false
             }
@@ -910,8 +998,11 @@ struct LocalServicesView: View {
             let res = DevEnvironmentManagerEngine.switchDefaultVersion(managerName: tc.managerName, version: version)
             Task { @MainActor in
                 self.switchingToolchainID = nil
+                let msg = (res.ok && tc.managerName.lowercased() != "rustup")
+                    ? "\(res.message) · \(OmniL10n.loc("新终端窗口生效"))"
+                    : res.message
                 ToastHUDController.shared.show(
-                    message: res.message,
+                    message: msg,
                     symbol: res.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
                     accent: res.ok ? .green : .red
                 )

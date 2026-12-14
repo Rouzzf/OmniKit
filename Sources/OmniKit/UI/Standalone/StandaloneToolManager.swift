@@ -322,7 +322,9 @@ enum StandaloneToolID: Hashable, Sendable {
             return NSSize(width: 1020, height: 680)
         case .aiAssistant:
             return NSSize(width: 980, height: 660)
-        case .systemCleaner, .hostsManager, .portManager, .clipboard, .snippets, .imageOptimizer, .colorPicker, .translator, .rightClickHelper, .appUpdater, .pdfTools, .batchRename, .archivePeek, .lanShare, .localServices, .screenRecorder, .inputPeripherals, .usbInspector, .diskLens, .privacyGuard, .miniCalendar, .settings:
+        case .translator:
+            return NSSize(width: 940, height: 620)
+        case .systemCleaner, .hostsManager, .portManager, .clipboard, .snippets, .imageOptimizer, .colorPicker, .rightClickHelper, .appUpdater, .pdfTools, .batchRename, .archivePeek, .lanShare, .localServices, .screenRecorder, .inputPeripherals, .usbInspector, .diskLens, .privacyGuard, .miniCalendar, .settings:
             return NSSize(width: 880, height: 600)
         }
     }
@@ -747,7 +749,7 @@ enum StandaloneToolBodyFactory {
         case .batchRename:
             BatchRenameView(appState: appState)
         case .archivePeek:
-            DropShelfWorkspaceView(appState: appState)
+            DropShelfWorkspaceView(appState: appState, initialTab: 1)
         case .lanShare:
             LANShareView(appState: appState)
         case .localServices:

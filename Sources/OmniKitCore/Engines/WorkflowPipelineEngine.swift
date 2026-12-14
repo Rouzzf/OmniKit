@@ -150,7 +150,10 @@ public enum WorkflowPipelineEngine {
         }
         var currentData = steps[0].outputKind
         for step in steps.dropFirst() {
-            if step.inputKind != .none && step.inputKind != currentData {
+            guard step.inputKind != .none else {
+                return OmniL10n.locf("触发步骤「%@」只能位于动作链第一步", step.title)
+            }
+            if step.inputKind != currentData {
                 return OmniL10n.locf("步骤「%@」需要前一步输出兼容数据类型", step.title)
             }
             currentData = step.outputKind
@@ -201,15 +204,37 @@ public final class WorkflowPipelineStore {
     }
 
     private func load() {
-        if let fileURL,
-           let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode([WorkflowPipeline].self, from: data),
-           !decoded.isEmpty {
+        guard let fileURL else {
+            pipelines = WorkflowPipelineEngine.defaultPipelines
+            return
+        }
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: fileURL.path) {
+            pipelines = WorkflowPipelineEngine.defaultPipelines
+            save()
+            return
+        }
+        guard let data = try? Data(contentsOf: fileURL) else {
+            pipelines = []
+            return
+        }
+        if let decoded = try? JSONDecoder().decode([WorkflowPipeline].self, from: data) {
             pipelines = decoded
             return
         }
+        // Lossy per-element fallback so one corrupt/unknown entry does not wipe user workflows
+        if let rawArray = try? JSONSerialization.jsonObject(with: data) as? [Any] {
+            let decoder = JSONDecoder()
+            pipelines = rawArray.compactMap { elem in
+                guard let elemData = try? JSONSerialization.data(withJSONObject: elem),
+                      let item = try? decoder.decode(WorkflowPipeline.self, from: elemData) else {
+                    return nil
+                }
+                return item
+            }
+            return
+        }
         pipelines = WorkflowPipelineEngine.defaultPipelines
-        save()
     }
 
     private func save() {

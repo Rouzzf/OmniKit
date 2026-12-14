@@ -465,7 +465,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                 NSBezierPath(ovalIn: handleRect).stroke()
             }
 
-            drawSizeBadge(for: sel, hintSuffix: activeTool == .none ? OmniL10n.loc(" · 双击复制") : nil)
+            drawSizeBadge(for: sel, hintSuffix: (activeTool == .none && mode != .pipelineRegion) ? OmniL10n.loc(" · 双击复制") : nil)
         } else if let winRect = hoveredWindowRect {
             let fullPath = NSBezierPath(rect: bounds)
             let holePath = NSBezierPath(rect: winRect)
@@ -541,6 +541,8 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             text = OmniL10n.loc("拖拽框选区域识别文字并发送给 AI · 按 ESC 取消")
         case .visionToAI:
             text = OmniL10n.loc("拖拽框选区域直接发图给多模态 AI 分析 · 按 ESC 取消")
+        case .pipelineRegion:
+            text = OmniL10n.loc("拖拽框选区域或单击窗口以继续动作链 · 按 ESC 取消")
         case .interactive:
             text = OmniL10n.loc("拖拽框选区域或单击高亮窗口 · 按 C 取色 · ESC 取消")
         }
@@ -830,7 +832,18 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                     selectionRect = nil
                 }
             }
-            if (mode == .ocrOnly || mode == .ocrToAI || mode == .visionToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
+            if mode == .pipelineRegion {
+                if let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
+                    dragMode = .none
+                    commitCopy()
+                } else {
+                    selectionRect = nil
+                    dragMode = .none
+                    toolbarHost?.isHidden = true
+                    needsDisplay = true
+                }
+                return
+            } else if (mode == .ocrOnly || mode == .ocrToAI || mode == .visionToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
                 dragMode = .none
                 commitOCR()
                 return
@@ -840,7 +853,18 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                 return
             }
         case .movingSelection, .resizing:
-            if (mode == .ocrOnly || mode == .ocrToAI || mode == .visionToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
+            if mode == .pipelineRegion {
+                if let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
+                    dragMode = .none
+                    commitCopy()
+                } else {
+                    selectionRect = nil
+                    dragMode = .none
+                    toolbarHost?.isHidden = true
+                    needsDisplay = true
+                }
+                return
+            } else if (mode == .ocrOnly || mode == .ocrToAI || mode == .visionToAI), let sel = normalizedSelection, sel.width >= 10, sel.height >= 10 {
                 dragMode = .none
                 commitOCR()
                 return
@@ -868,7 +892,7 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             undoAnnotation()
             return true
         }
-        if cmd && chars == "s" {
+        if cmd && chars == "s" && mode != .pipelineRegion {
             commitSave()
             return true
         }
@@ -900,9 +924,9 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         let ctrl = event.modifierFlags.contains(.control)
         let plainKey = !cmd && !opt && !ctrl
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if cmd && chars == "z" {
+        if cmd && chars == "z" && mode != .pipelineRegion {
             undoAnnotation()
-        } else if cmd && chars == "s" {
+        } else if cmd && chars == "s" && mode != .pipelineRegion {
             commitSave()
         } else if cmd && chars == "c" && normalizedSelection != nil {
             commitCopy()
@@ -915,6 +939,8 @@ private final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             selectionRect = nil
             toolbarHost?.isHidden = true
             needsDisplay = true
+        } else if mode == .pipelineRegion {
+            return
         } else if plainKey && chars == "p" {
             commitPin()
         } else if plainKey && chars == "o" {

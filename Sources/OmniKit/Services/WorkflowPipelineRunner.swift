@@ -25,6 +25,14 @@ final class WorkflowPipelineRunner {
             ToastHUDController.shared.show(message: invalid, symbol: "exclamationmark.triangle", accent: .orange)
             return
         }
+        if pipeline.steps.contains(where: { $0 == .aiSummarize || $0 == .aiPolish }), !appState.isAIReady {
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("请先在设置中配置 AI 服务"),
+                symbol: "sparkles",
+                accent: .orange
+            )
+            return
+        }
 
         isRunning = true
         currentPipelineName = pipeline.name
@@ -69,7 +77,10 @@ final class WorkflowPipelineRunner {
                     currentText = clip
 
                 case .ocrImage:
-                    guard let img = currentImage else { return }
+                    guard let img = currentImage else {
+                        ToastHUDController.shared.show(message: OmniL10n.loc("未获取到截图图像"), symbol: "photo", accent: .orange)
+                        return
+                    }
                     ToastHUDController.shared.show(message: OmniL10n.loc("正在识别文字…"), symbol: "text.viewfinder", accent: .blue)
                     guard let recognized = await ScreenshotService.recognizeText(from: img),
                           !recognized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -80,7 +91,10 @@ final class WorkflowPipelineRunner {
 
                 case .translateText:
                     let trimmed = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else { return }
+                    guard !trimmed.isEmpty else {
+                        ToastHUDController.shared.show(message: OmniL10n.loc("上一步未产生可翻译文本"), symbol: "exclamationmark.triangle", accent: .orange)
+                        return
+                    }
                     ToastHUDController.shared.show(message: OmniL10n.loc("正在翻译…"), symbol: "character.book.closed.fill", accent: .indigo)
                     let targetLang = pipeline.targetLanguage ?? TranslationEngine.resolveTargetLanguage(
                         source: .auto,
@@ -109,7 +123,10 @@ final class WorkflowPipelineRunner {
                         return
                     }
                     let trimmed = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else { return }
+                    guard !trimmed.isEmpty else {
+                        ToastHUDController.shared.show(message: OmniL10n.loc("上一步未产生可处理文本"), symbol: "exclamationmark.triangle", accent: .orange)
+                        return
+                    }
                     let kind: AIQuickActionKind = (step == .aiSummarize) ? .summarize : .polish
                     ToastHUDController.shared.show(message: step.title, symbol: "sparkles", accent: .purple)
                     do {
@@ -129,9 +146,14 @@ final class WorkflowPipelineRunner {
                     }
 
                 case .formatJSON:
-                    do {
-                        currentText = try DevToolsEngine.formatJSON(currentText)
-                    } catch {
+                    let rawJSON = currentText
+                    let formattedResult: Result<String, Error> = await Task.detached(priority: .userInitiated) {
+                        Result { try DevToolsEngine.formatJSON(rawJSON) }
+                    }.value
+                    switch formattedResult {
+                    case .success(let formatted):
+                        currentText = formatted
+                    case .failure:
                         ToastHUDController.shared.show(
                             message: OmniL10n.loc("文本不是有效的 JSON"),
                             symbol: "curlybraces",
@@ -141,11 +163,18 @@ final class WorkflowPipelineRunner {
                     }
 
                 case .base64Encode:
-                    currentText = Data(currentText.utf8).base64EncodedString()
+                    let rawText = currentText
+                    currentText = await Task.detached(priority: .userInitiated) {
+                        Data(rawText.utf8).base64EncodedString()
+                    }.value
 
                 case .base64Decode:
-                    guard let decodedData = Data(base64Encoded: currentText.trimmingCharacters(in: .whitespacesAndNewlines)),
-                          let decodedStr = String(data: decodedData, encoding: .utf8) else {
+                    let rawBase64 = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let decodedStr: String? = await Task.detached(priority: .userInitiated) {
+                        guard let decodedData = Data(base64Encoded: rawBase64) else { return nil }
+                        return String(data: decodedData, encoding: .utf8)
+                    }.value
+                    guard let decodedStr else {
                         ToastHUDController.shared.show(
                             message: OmniL10n.loc("文本不是有效的 Base64"),
                             symbol: "lock.open.doc",
@@ -157,7 +186,10 @@ final class WorkflowPipelineRunner {
 
                 case .copyToClipboard:
                     let clean = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !clean.isEmpty else { return }
+                    guard !clean.isEmpty else {
+                        ToastHUDController.shared.show(message: OmniL10n.loc("上一步结果为空，未写入剪贴板"), symbol: "exclamationmark.triangle", accent: .orange)
+                        return
+                    }
                     appState.clipboardService.copyPlainText(
                         clean,
                         toastMessage: OmniL10n.locf("工作流完成：%@", pipeline.name)
@@ -201,6 +233,11 @@ final class WorkflowPipelineRunner {
             let msg = AIAssistantEngine.extractErrorMessage(from: data, statusCode: status)
             throw NSError(domain: "OmniKit.PipelineAI", code: status, userInfo: [NSLocalizedDescriptionKey: msg])
         }
-        return try AIAssistantEngine.parseChatCompletionResponse(from: data)
+        let parsed = try AIAssistantEngine.parseChatCompletionResponse(from: data)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !parsed.isEmpty else {
+            throw NSError(domain: "OmniKit.PipelineAI", code: -1, userInfo: [NSLocalizedDescriptionKey: OmniL10n.loc("AI 返回内容为空")])
+        }
+        return parsed
     }
 }

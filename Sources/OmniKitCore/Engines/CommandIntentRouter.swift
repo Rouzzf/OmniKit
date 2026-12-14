@@ -102,21 +102,20 @@ public enum CommandIntentRouter {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard q.count >= 2 else { return [] }
 
+        let qHasCJKOrSpace = q.contains(" ") || q.unicodeScalars.contains(where: { $0.value >= 0x2E80 })
         var matches: [IntentRouteMatch] = []
-        var seen: Set<String> = []
         for rule in rules {
+            var bestScore = 0
             for phrase in rule.phrases {
                 if q == phrase {
-                    if seen.insert(rule.actionID).inserted {
-                        matches.append(IntentRouteMatch(actionID: rule.actionID, score: 260, reason: rule.reason))
-                    }
+                    bestScore = 260
                     break
-                } else if q.contains(phrase) || (q.count >= 3 && phrase.contains(q)) {
-                    if seen.insert(rule.actionID).inserted {
-                        matches.append(IntentRouteMatch(actionID: rule.actionID, score: 220, reason: rule.reason))
-                    }
-                    break
+                } else if q.contains(phrase) || (q.count >= 4 && qHasCJKOrSpace && phrase.contains(q)) {
+                    bestScore = max(bestScore, 220)
                 }
+            }
+            if bestScore > 0 {
+                matches.append(IntentRouteMatch(actionID: rule.actionID, score: bestScore, reason: rule.reason))
             }
         }
         return matches.sorted { $0.score > $1.score }
@@ -125,7 +124,8 @@ public enum CommandIntentRouter {
     public static func contextualRecommendations(
         frontmostBundleID: String?,
         latestClipboardKind: ClipboardKind?,
-        latestClipboardText: String?
+        latestClipboardText: String?,
+        includeFallback: Bool = true
     ) -> [String] {
         var recs: [String] = []
         func push(_ id: String) {
@@ -176,11 +176,12 @@ public enum CommandIntentRouter {
             push("cmd.clipboardPicker")
         }
 
-        // Baseline fallback if still < 3
-        push("cmd.screenshot")
-        push("cmd.clipboardPicker")
-        push("cmd.focusMode")
+        if includeFallback {
+            push("cmd.screenshot")
+            push("cmd.clipboardPicker")
+            push("cmd.focusMode")
+        }
 
-        return Array(recs.prefix(3))
+        return recs
     }
 }

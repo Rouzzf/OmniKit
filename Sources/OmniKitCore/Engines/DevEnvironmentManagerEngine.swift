@@ -194,16 +194,17 @@ public enum DevEnvironmentManagerEngine {
         var results: [DevToolchainInfo] = []
 
         // 1. Node.js (nvm / fnm)
-        let nvmDir = homeDirectory.appendingPathComponent(".nvm", isDirectory: true)
+        let nvmPathRaw = env["NVM_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+        let nvmDir = nvmPathRaw.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+            ?? homeDirectory.appendingPathComponent(".nvm", isDirectory: true)
         let nvmVersionsDir = nvmDir.appendingPathComponent("versions/node", isDirectory: true)
         let nvmInstalled = childDirectoryNames(at: nvmVersionsDir)
         if !nvmInstalled.isEmpty {
-            let aliasRaw = (try? String(contentsOf: nvmDir.appendingPathComponent("alias/default"), encoding: .utf8))?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let aliasResolved = resolveNVMAlias("default", nvmDir: nvmDir)
             let active = nvmInstalled.first { v in
-                guard let aliasRaw, !aliasRaw.isEmpty else { return false }
-                return v == aliasRaw || v == "v\(aliasRaw)" || v.hasPrefix(aliasRaw)
-            } ?? aliasRaw
+                guard let target = aliasResolved, !target.isEmpty else { return false }
+                return v == target || v == "v\(target)" || v.hasPrefix("v\(target).") || v.hasPrefix("\(target).")
+            } ?? aliasResolved
             let bin = active.map { nvmVersionsDir.appendingPathComponent("\($0)/bin/node").path }
             results.append(DevToolchainInfo(
                 id: "node:nvm",
@@ -217,8 +218,14 @@ public enum DevEnvironmentManagerEngine {
             ))
         }
 
-        let fnmVersionsDir = homeDirectory.appendingPathComponent(".fnm/node-versions", isDirectory: true)
-        let fnmInstalled = childDirectoryNames(at: fnmVersionsDir)
+        let fnmPathRaw = env["FNM_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+        let fnmVersionsCandidates: [URL] = [
+            fnmPathRaw.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true).appendingPathComponent("node-versions", isDirectory: true) },
+            homeDirectory.appendingPathComponent("Library/Application Support/fnm/node-versions", isDirectory: true),
+            homeDirectory.appendingPathComponent(".fnm/node-versions", isDirectory: true)
+        ].compactMap { $0 }
+        let fnmDirUsed = fnmVersionsCandidates.first { fm.fileExists(atPath: $0.path) }
+        let fnmInstalled = fnmDirUsed.map { childDirectoryNames(at: $0) } ?? []
         if !fnmInstalled.isEmpty {
             results.append(DevToolchainInfo(
                 id: "node:fnm",
@@ -233,11 +240,12 @@ public enum DevEnvironmentManagerEngine {
         }
 
         // 2. Python (pyenv)
-        let pyenvDir = homeDirectory.appendingPathComponent(".pyenv", isDirectory: true)
+        let pyenvPathRaw = env["PYENV_ROOT"].flatMap { $0.isEmpty ? nil : $0 }
+        let pyenvDir = pyenvPathRaw.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+            ?? homeDirectory.appendingPathComponent(".pyenv", isDirectory: true)
         let pyenvInstalled = childDirectoryNames(at: pyenvDir.appendingPathComponent("versions", isDirectory: true))
         if !pyenvInstalled.isEmpty {
-            let active = (try? String(contentsOf: pyenvDir.appendingPathComponent("version"), encoding: .utf8))?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let active = firstNonEmptyLine(at: pyenvDir.appendingPathComponent("version"))
             let bin = active.map { pyenvDir.appendingPathComponent("versions/\($0)/bin/python").path }
             results.append(DevToolchainInfo(
                 id: "python:pyenv",
@@ -252,7 +260,9 @@ public enum DevEnvironmentManagerEngine {
         }
 
         // 3. Rust (rustup)
-        let rustupDir = homeDirectory.appendingPathComponent(".rustup", isDirectory: true)
+        let rustupPathRaw = env["RUSTUP_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+        let rustupDir = rustupPathRaw.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+            ?? homeDirectory.appendingPathComponent(".rustup", isDirectory: true)
         let rustInstalled = childDirectoryNames(at: rustupDir.appendingPathComponent("toolchains", isDirectory: true))
         if !rustInstalled.isEmpty {
             let active = parseRustupDefaultToolchain(settingsURL: rustupDir.appendingPathComponent("settings.toml"))
@@ -270,11 +280,12 @@ public enum DevEnvironmentManagerEngine {
         }
 
         // 4. Ruby (rbenv)
-        let rbenvDir = homeDirectory.appendingPathComponent(".rbenv", isDirectory: true)
+        let rbenvPathRaw = env["RBENV_ROOT"].flatMap { $0.isEmpty ? nil : $0 }
+        let rbenvDir = rbenvPathRaw.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+            ?? homeDirectory.appendingPathComponent(".rbenv", isDirectory: true)
         let rbInstalled = childDirectoryNames(at: rbenvDir.appendingPathComponent("versions", isDirectory: true))
         if !rbInstalled.isEmpty {
-            let active = (try? String(contentsOf: rbenvDir.appendingPathComponent("version"), encoding: .utf8))?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let active = firstNonEmptyLine(at: rbenvDir.appendingPathComponent("version"))
             let rubyBin = active.map { rbenvDir.appendingPathComponent("versions/\($0)/bin/ruby").path }
             results.append(DevToolchainInfo(
                 id: "ruby:rbenv",
@@ -319,7 +330,7 @@ public enum DevEnvironmentManagerEngine {
         // 6. Go
         var goVersions: [String] = []
         var goBinary: String?
-        for candidate in ["/opt/homebrew/opt/go/bin/go", "/usr/local/go/bin/go"] where fm.isExecutableFile(atPath: candidate) {
+        for candidate in ["/opt/homebrew/bin/go", "/opt/homebrew/opt/go/bin/go", "/usr/local/go/bin/go"] where fm.isExecutableFile(atPath: candidate) {
             goBinary = candidate
             goVersions.append("system")
             break
@@ -409,13 +420,18 @@ public enum DevEnvironmentManagerEngine {
             }
             let candidates = [
                 homeDirectory.appendingPathComponent(".cargo/bin/rustup").path,
+                "/opt/homebrew/opt/rustup/bin/rustup",
                 "/opt/homebrew/bin/rustup",
+                "/usr/local/opt/rustup/bin/rustup",
                 "/usr/local/bin/rustup"
             ]
             guard let rustupPath = candidates.first(where: { fm.isExecutableFile(atPath: $0) }) else {
                 return (false, OmniL10n.loc("未找到 rustup 可执行文件"))
             }
-            let res = runCommand(executable: rustupPath, arguments: ["default", "--", trimmed])
+            var rustEnv = ProcessInfo.processInfo.environment
+            rustEnv["RUSTUP_HOME"] = homeDirectory.appendingPathComponent(".rustup").path
+            rustEnv["CARGO_HOME"] = homeDirectory.appendingPathComponent(".cargo").path
+            let res = runCommand(executable: rustupPath, arguments: ["default", "--", trimmed], environment: rustEnv)
             if res.exitCode == 0 {
                 return (true, OmniL10n.locf("已将 %@ 默认版本切换为 %@", "rustup", trimmed))
             }
@@ -437,7 +453,8 @@ public enum DevEnvironmentManagerEngine {
             return fm.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
         }
         let checkExec: (String) -> Bool = executableExists ?? { path in
-            fm.isExecutableFile(atPath: path)
+            var isDir: ObjCBool = false
+            return fm.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue && fm.isExecutableFile(atPath: path)
         }
 
         let rawEntries = rawPath
@@ -449,22 +466,25 @@ public enum DevEnvironmentManagerEngine {
         var seenDirs: Set<String> = []
         var uniqueEntries: [String] = []
 
-        for entry in rawEntries {
-            if seenDirs.contains(entry) {
+        for rawEntry in rawEntries {
+            let normalizedEntry = (rawEntry.count > 1 && rawEntry.hasSuffix("/"))
+                ? String(rawEntry.dropLast())
+                : rawEntry
+            if seenDirs.contains(normalizedEntry) {
                 issues.append(PathAuditIssue(
-                    id: "dup:\(entry):\(issues.count)",
+                    id: "dup:\(normalizedEntry):\(issues.count)",
                     kind: .duplicate,
-                    entry: entry,
+                    entry: rawEntry,
                     detail: OmniL10n.loc("PATH 中存在重复条目，建议精简")
                 ))
             } else {
-                seenDirs.insert(entry)
-                uniqueEntries.append(entry)
-                if !checkDir(entry) {
+                seenDirs.insert(normalizedEntry)
+                uniqueEntries.append(normalizedEntry)
+                if !checkDir(normalizedEntry) {
                     issues.append(PathAuditIssue(
-                        id: "missing:\(entry)",
+                        id: "missing:\(normalizedEntry)",
                         kind: .missing,
-                        entry: entry,
+                        entry: rawEntry,
                         detail: OmniL10n.loc("目录已不存在，属于无效残留路径")
                     ))
                 }
@@ -526,9 +546,19 @@ public enum DevEnvironmentManagerEngine {
             return (false, err.isEmpty ? OmniL10n.loc("切换 Git 身份失败") : err)
         }
 
-        if let key = signingKey?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !key.isEmpty, !key.contains("\n"), !key.contains("\0") {
-            _ = runCommand(executable: gitPath, arguments: ["config", "--global", "--", "user.signingkey", key])
+        if let rawKey = signingKey?.trimmingCharacters(in: .whitespacesAndNewlines), !rawKey.isEmpty {
+            guard !rawKey.contains("\n"), !rawKey.contains("\r"), !rawKey.contains("\0") else {
+                return (false, OmniL10n.loc("无效的 Git 签名密钥"))
+            }
+            let rKey = runCommand(executable: gitPath, arguments: ["config", "--global", "--", "user.signingkey", rawKey])
+            if rKey.exitCode != 0 {
+                return (false, rKey.stderr.isEmpty ? OmniL10n.loc("更新 Git 签名密钥失败") : rKey.stderr)
+            }
+        } else {
+            let rUnset = runCommand(executable: gitPath, arguments: ["config", "--global", "--unset-all", "user.signingkey"])
+            if rUnset.exitCode != 0 && rUnset.exitCode != 5 {
+                return (false, rUnset.stderr.isEmpty ? OmniL10n.loc("清理 Git 签名密钥失败") : rUnset.stderr)
+            }
         }
         return (true, OmniL10n.locf("已切换全局 Git 身份：%@ <%@>", cleanName, cleanEmail))
     }
@@ -548,12 +578,34 @@ public enum DevEnvironmentManagerEngine {
         return "ssh -- '\(trimmed)'"
     }
 
+    /// Captures login-shell environment variables (`PATH`, `JAVA_HOME`, toolchain roots) so GUI `.app` launches see real developer paths.
+    public static func resolveLoginShellEnvironment(timeoutSeconds: TimeInterval = 3.0) -> [String: String] {
+        var merged = ProcessInfo.processInfo.environment
+        let script = #"printf '%s\0%s\0%s\0%s\0%s\0%s\0%s' "$PATH" "$JAVA_HOME" "$NVM_DIR" "$PYENV_ROOT" "$RBENV_ROOT" "$RUSTUP_HOME" "$FNM_DIR""#
+        let res = runCommandRaw(executable: "/bin/zsh", arguments: ["-lc", script], environment: merged, timeoutSeconds: timeoutSeconds)
+        guard res.exitCode == 0, !res.stdoutData.isEmpty else {
+            return merged
+        }
+        let keys = ["PATH", "JAVA_HOME", "NVM_DIR", "PYENV_ROOT", "RBENV_ROOT", "RUSTUP_HOME", "FNM_DIR"]
+        let parts = res.stdoutData.split(separator: 0, omittingEmptySubsequences: false).map {
+            String(data: Data($0), encoding: .utf8) ?? ""
+        }
+        for (idx, key) in keys.enumerated() where idx < parts.count {
+            let val = parts[idx].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !val.isEmpty {
+                merged[key] = val
+            }
+        }
+        return merged
+    }
+
     public static func captureSnapshot(
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
-        env: [String: String] = ProcessInfo.processInfo.environment
+        env: [String: String]? = nil
     ) -> DevEnvironmentSnapshot {
-        let toolchains = scanToolchains(homeDirectory: homeDirectory, env: env)
-        let pathAudit = auditPATH(env["PATH"] ?? "")
+        let resolvedEnv = env ?? resolveLoginShellEnvironment()
+        let toolchains = scanToolchains(homeDirectory: homeDirectory, env: resolvedEnv)
+        let pathAudit = auditPATH(resolvedEnv["PATH"] ?? "")
         let gitID = readGlobalGitIdentity()
         let sshHosts = TunnelEngine.defaultSSHConfigHosts(homeDirectory: homeDirectory)
         return DevEnvironmentSnapshot(
@@ -564,6 +616,30 @@ public enum DevEnvironmentManagerEngine {
             activeGitEmail: gitID.email,
             sshHosts: sshHosts
         )
+    }
+
+    private static func firstNonEmptyLine(at url: URL) -> String? {
+        guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        return raw.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty })
+    }
+
+    private static func resolveNVMAlias(_ aliasName: String, nvmDir: URL, depth: Int = 0) -> String? {
+        guard depth < 4 else { return nil }
+        let clean = aliasName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return nil }
+        let aliasURL = nvmDir.appendingPathComponent("alias/\(clean)")
+        if let next = firstNonEmptyLine(at: aliasURL) {
+            if next == "node" || next.hasPrefix("lts/") {
+                return resolveNVMAlias(next, nvmDir: nvmDir, depth: depth + 1) ?? next
+            }
+            if next.range(of: #"^[vV]?\d+"#, options: .regularExpression) != nil {
+                return next
+            }
+            return resolveNVMAlias(next, nvmDir: nvmDir, depth: depth + 1) ?? next
+        }
+        return depth > 0 ? clean : nil
     }
 
     private static func childDirectoryNames(at root: URL) -> [String] {
@@ -587,7 +663,11 @@ public enum DevEnvironmentManagerEngine {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.hasPrefix("default_toolchain"),
                let eq = trimmed.firstIndex(of: "=") {
-                let raw = trimmed[trimmed.index(after: eq)...]
+                var rhs = String(trimmed[trimmed.index(after: eq)...])
+                if let hashIdx = rhs.firstIndex(of: "#") {
+                    rhs = String(rhs[..<hashIdx])
+                }
+                let raw = rhs
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                     .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
                 return raw.isEmpty ? nil : raw
@@ -596,17 +676,54 @@ public enum DevEnvironmentManagerEngine {
         return nil
     }
 
-    private static func runCommand(executable: String, arguments: [String]) -> (exitCode: Int32, stdout: String, stderr: String) {
+    private static func runCommand(
+        executable: String,
+        arguments: [String],
+        environment: [String: String]? = nil,
+        timeoutSeconds: TimeInterval = 10
+    ) -> (exitCode: Int32, stdout: String, stderr: String) {
+        let raw = runCommandRaw(executable: executable, arguments: arguments, environment: environment, timeoutSeconds: timeoutSeconds)
+        return (
+            raw.exitCode,
+            String(data: raw.stdoutData, encoding: .utf8) ?? "",
+            raw.stderr
+        )
+    }
+
+    private static func runCommandRaw(
+        executable: String,
+        arguments: [String],
+        environment: [String: String]? = nil,
+        timeoutSeconds: TimeInterval = 10
+    ) -> (exitCode: Int32, stdoutData: Data, stderr: String) {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: executable)
         proc.arguments = arguments
+        if let environment {
+            proc.environment = environment
+        }
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
+        proc.standardInput = FileHandle.nullDevice
         proc.standardOutput = stdoutPipe
         proc.standardError = stderrPipe
         guard (try? proc.run()) != nil else {
-            return (-1, "", OmniL10n.loc("进程启动失败"))
+            return (-1, Data(), OmniL10n.loc("进程启动失败"))
         }
+        let lock = NSLock()
+        var finished = false
+        var timedOut = false
+        let timeoutWork = DispatchWorkItem {
+            lock.lock()
+            let done = finished
+            if !done { timedOut = true }
+            lock.unlock()
+            if !done && proc.isRunning {
+                proc.terminate()
+            }
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds, execute: timeoutWork)
+
         var stderrData = Data()
         let group = DispatchGroup()
         group.enter()
@@ -617,9 +734,17 @@ public enum DevEnvironmentManagerEngine {
         let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
         group.wait()
         proc.waitUntilExit()
+        lock.lock()
+        finished = true
+        let didTimeout = timedOut
+        lock.unlock()
+        timeoutWork.cancel()
+        if didTimeout {
+            return (-1, Data(), OmniL10n.loc("命令执行超时"))
+        }
         return (
             proc.terminationStatus,
-            String(data: stdoutData, encoding: .utf8) ?? "",
+            stdoutData,
             String(data: stderrData, encoding: .utf8) ?? ""
         )
     }

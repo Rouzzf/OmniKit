@@ -16,11 +16,31 @@ final class V250Batch1Tests: XCTestCase {
         try fm.createDirectory(at: tempHome.appendingPathComponent(".nvm/alias", isDirectory: true), withIntermediateDirectories: true)
         try fm.createDirectory(at: py312, withIntermediateDirectories: true)
         try "v20.11.0\n".write(to: tempHome.appendingPathComponent(".nvm/alias/default"), atomically: true, encoding: .utf8)
+        try "3.12.2\n3.11.9\n".write(to: tempHome.appendingPathComponent(".pyenv/version"), atomically: true, encoding: .utf8)
+        let rustupDir = tempHome.appendingPathComponent(".rustup/toolchains/stable-aarch64-apple-darwin", isDirectory: true)
+        try fm.createDirectory(at: rustupDir, withIntermediateDirectories: true)
+        try "default_toolchain = \"stable-aarch64-apple-darwin\" # comment\n".write(
+            to: tempHome.appendingPathComponent(".rustup/settings.toml"),
+            atomically: true,
+            encoding: .utf8
+        )
 
         let toolchains = DevEnvironmentManagerEngine.scanToolchains(homeDirectory: tempHome, env: [:])
         let nvm = try XCTUnwrap(toolchains.first(where: { $0.managerName == "nvm" }))
         XCTAssertEqual(nvm.activeVersion, "v20.11.0")
         XCTAssertTrue(nvm.installedVersions.contains("v22.2.0"))
+
+        // Major-version nvm alias ("20") resolves v20.11.0 and NOT v2.0.0
+        try fm.createDirectory(at: tempHome.appendingPathComponent(".nvm/versions/node/v2.0.0/bin", isDirectory: true), withIntermediateDirectories: true)
+        try "20\n".write(to: tempHome.appendingPathComponent(".nvm/alias/default"), atomically: true, encoding: .utf8)
+        let majorResolved = DevEnvironmentManagerEngine.scanToolchains(homeDirectory: tempHome, env: [:]).first(where: { $0.managerName == "nvm" })
+        XCTAssertEqual(majorResolved?.activeVersion, "v20.11.0")
+
+        // Multiline pyenv version selects first active entry; rustup strips # comments
+        let pyenvInfo = try XCTUnwrap(toolchains.first(where: { $0.managerName == "pyenv" }))
+        XCTAssertEqual(pyenvInfo.activeVersion, "3.12.2")
+        let rustupInfo = try XCTUnwrap(toolchains.first(where: { $0.managerName == "rustup" }))
+        XCTAssertEqual(rustupInfo.activeVersion, "stable-aarch64-apple-darwin")
 
         // Safe switch succeeds; traversal/flag/missing fail
         XCTAssertTrue(DevEnvironmentManagerEngine.switchDefaultVersion(managerName: "nvm", version: "v22.2.0", homeDirectory: tempHome).ok)
@@ -33,15 +53,25 @@ final class V250Batch1Tests: XCTestCase {
         XCTAssertFalse(DevEnvironmentManagerEngine.switchDefaultVersion(managerName: "nvm", version: "-rf", homeDirectory: tempHome).ok)
         XCTAssertFalse(DevEnvironmentManagerEngine.switchDefaultVersion(managerName: "nvm", version: "v99.0.0", homeDirectory: tempHome).ok)
 
-        // PATH Audit
+        // PATH Audit (duplicate trailing-slash normalization + directory named binary exclusion)
+        let fakeBinParent = tempHome.appendingPathComponent("pathdir", isDirectory: true)
+        let fakeGitDir = fakeBinParent.appendingPathComponent("git", isDirectory: true)
+        try fm.createDirectory(at: fakeGitDir, withIntermediateDirectories: true)
         let audit = DevEnvironmentManagerEngine.auditPATH(
-            "/opt/homebrew/bin:/usr/local/bin:/opt/homebrew/bin:/missing/dir",
+            "/opt/homebrew/bin:/usr/local/bin:/opt/homebrew/bin/:/missing/dir:\(fakeBinParent.path)",
             directoryExists: { $0 != "/missing/dir" },
-            executableExists: { $0 == "/opt/homebrew/bin/node" || $0 == "/usr/local/bin/node" }
+            executableExists: { path in
+                if path == fakeGitDir.path {
+                    var isDir: ObjCBool = false
+                    return fm.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue && fm.isExecutableFile(atPath: path)
+                }
+                return path == "/opt/homebrew/bin/node" || path == "/usr/local/bin/node"
+            }
         )
-        XCTAssertTrue(audit.issues.contains(where: { $0.kind == .duplicate && $0.entry == "/opt/homebrew/bin" }))
+        XCTAssertTrue(audit.issues.contains(where: { $0.kind == .duplicate && $0.entry == "/opt/homebrew/bin/" }))
         XCTAssertTrue(audit.issues.contains(where: { $0.kind == .missing && $0.entry == "/missing/dir" }))
         XCTAssertTrue(audit.issues.contains(where: { $0.kind == .shadowed && $0.entry == "node" }))
+        XCTAssertFalse(audit.issues.contains(where: { $0.kind == .shadowed && $0.entry == "git" }))
 
         // SSH alias command quoting & safety
         XCTAssertEqual(DevEnvironmentManagerEngine.sshTerminalCommand(forAlias: "prod-web_01"), "ssh -- 'prod-web_01'")
@@ -65,10 +95,11 @@ final class V250Batch1Tests: XCTestCase {
         // Valid chain: Capture -> OCR -> Format JSON -> Copy
         XCTAssertNil(WorkflowPipelineEngine.validate(steps: [.captureScreenshot, .ocrImage, .formatJSON, .copyToClipboard]))
 
-        // Invalid: must start with input trigger; cannot pass image directly into translateText
+        // Invalid: must start with input trigger; cannot pass image directly into translateText; cannot place trigger mid-chain
         XCTAssertNotNil(WorkflowPipelineEngine.validate(steps: []))
         XCTAssertNotNil(WorkflowPipelineEngine.validate(steps: [.translateText, .copyToClipboard]))
         XCTAssertNotNil(WorkflowPipelineEngine.validate(steps: [.captureScreenshot, .translateText]))
+        XCTAssertNotNil(WorkflowPipelineEngine.validate(steps: [.readClipboard, .captureScreenshot, .copyToClipboard]))
 
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("omnikit-wf-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -84,8 +115,23 @@ final class V250Batch1Tests: XCTestCase {
         XCTAssertTrue(store.addOrUpdate(custom))
         let reloaded = WorkflowPipelineStore(storageDirectory: dir)
         XCTAssertEqual(reloaded.pipelines.count, 5)
-        reloaded.remove(id: custom.id)
-        XCTAssertEqual(reloaded.pipelines.count, 4)
+
+        // Lossy decode: inject an unknown future step item into pipelines.json and verify valid items survive
+        let jsonURL = dir.appendingPathComponent("pipelines.json")
+        var rawArray = try JSONSerialization.jsonObject(with: Data(contentsOf: jsonURL)) as! [[String: Any]]
+        rawArray.append([
+            "id": UUID().uuidString,
+            "name": "Future Workflow",
+            "sfSymbol": "wand.and.stars",
+            "steps": ["readClipboard", "futureUnknownStep"],
+            "isBuiltIn": false
+        ])
+        let mutatedData = try JSONSerialization.data(withJSONObject: rawArray)
+        try mutatedData.write(to: jsonURL, options: .atomic)
+        let lossyReloaded = WorkflowPipelineStore(storageDirectory: dir)
+        XCTAssertEqual(lossyReloaded.pipelines.count, 5)
+        lossyReloaded.remove(id: custom.id)
+        XCTAssertEqual(lossyReloaded.pipelines.count, 4)
     }
 
     func testCommandIntentRouterNaturalLanguageAndContextualRecommendations() throws {
@@ -126,5 +172,16 @@ final class V250Batch1Tests: XCTestCase {
             latestClipboardText: nil
         )
         XCTAssertTrue(xcodeRecs.contains("tool.json"))
+
+        // Short generic English queries should NOT hijack exact app/tool matching
+        XCTAssertTrue(CommandIntentRouter.matchNaturalLanguage(query: "git").isEmpty)
+        XCTAssertTrue(CommandIntentRouter.matchNaturalLanguage(query: "text").isEmpty)
+        XCTAssertTrue(CommandIntentRouter.matchNaturalLanguage(query: "mode").isEmpty)
+        XCTAssertTrue(CommandIntentRouter.matchNaturalLanguage(query: "screen").isEmpty)
+
+        // Exact phrase match achieves max score 260 even if an earlier phrase was substring-only
+        let exactDark = CommandIntentRouter.matchNaturalLanguage(query: "dark mode")
+        XCTAssertEqual(exactDark.first?.actionID, "cmd.sys.dark")
+        XCTAssertEqual(exactDark.first?.score, 260)
     }
 }

@@ -112,9 +112,22 @@ final class TranslationService {
         }
     }
 
+    enum FocusDNDSource: Hashable {
+        case focusMode
+        case focusTimer
+    }
+
     private(set) var isModuleEnabled: Bool = true
-    var isFocusDNDActive: Bool = false {
-        didSet { syncPassiveMonitors() }
+    private var activeFocusDNDSources: Set<FocusDNDSource> = []
+    var isFocusDNDActive: Bool { !activeFocusDNDSources.isEmpty }
+
+    func setFocusDND(_ active: Bool, source: FocusDNDSource) {
+        if active {
+            activeFocusDNDSources.insert(source)
+        } else {
+            activeFocusDNDSources.remove(source)
+        }
+        syncPassiveMonitors()
     }
     private(set) var isTranslating: Bool = false
     private(set) var latestResult: TranslationResult?

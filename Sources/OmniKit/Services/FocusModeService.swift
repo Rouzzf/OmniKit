@@ -14,6 +14,7 @@ final class FocusModeService {
         static let collapseMenuBar = "omnikit.focusMode.collapseMenuBar"
         static let pauseTranslation = "omnikit.focusMode.pauseTranslation"
         static let startFocusTimer = "omnikit.focusMode.startFocusTimer"
+        static let pendingDesktopRestore = "omnikit.focusMode.pendingDesktopRestore"
     }
 
     private(set) var isActive: Bool = false
@@ -33,12 +34,11 @@ final class FocusModeService {
 
     @ObservationIgnored private let desktopQueue = DispatchQueue(label: "com.omnikit.focusMode.desktop", qos: .userInitiated)
     @ObservationIgnored private var sessionGeneration: Int = 0
+    @ObservationIgnored private var desiredDesktopHidden = false
     @ObservationIgnored private var didHideDesktopIcons = false
-    @ObservationIgnored private var priorEnableMenuBarCollapse = false
     @ObservationIgnored private var priorMenuBarCollapsed = false
     @ObservationIgnored private var didModifyMenuBar = false
     @ObservationIgnored private var didPauseTranslation = false
-    @ObservationIgnored private var priorTranslatorFocusDND = false
     @ObservationIgnored private var didStartTimer = false
 
     init() {
@@ -47,6 +47,17 @@ final class FocusModeService {
         self.collapseMenuBar = d.object(forKey: Keys.collapseMenuBar) as? Bool ?? true
         self.pauseTranslationOverlays = d.object(forKey: Keys.pauseTranslation) as? Bool ?? true
         self.startFocusTimer = d.object(forKey: Keys.startFocusTimer) as? Bool ?? false
+    }
+
+    /// Restores desktop icons if a previous Focus Mode session terminated uncleanly (crash / force-quit).
+    func cleanupOrphanedStateIfNeeded() {
+        guard UserDefaults.standard.bool(forKey: Keys.pendingDesktopRestore) else { return }
+        desktopQueue.async {
+            if !Self.readCreateDesktopSetting() {
+                Self.performCreateDesktopUpdate(visible: true)
+            }
+            UserDefaults.standard.removeObject(forKey: Keys.pendingDesktopRestore)
+        }
     }
 
     func toggle(appState: AppState) {
@@ -62,28 +73,30 @@ final class FocusModeService {
         isActive = true
         sessionGeneration &+= 1
         let gen = sessionGeneration
+        desiredDesktopHidden = hideDesktopIcons
         didHideDesktopIcons = false
 
         if hideDesktopIcons {
+            let ownedPending = UserDefaults.standard.bool(forKey: Keys.pendingDesktopRestore)
             desktopQueue.async { [weak self] in
-                guard Self.readCreateDesktopSetting() else { return }
+                guard ownedPending || Self.readCreateDesktopSetting() else { return }
+                UserDefaults.standard.set(true, forKey: Keys.pendingDesktopRestore)
                 Self.performCreateDesktopUpdate(visible: false)
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    if self.sessionGeneration == gen && self.isActive {
+                    if self.desiredDesktopHidden && self.isActive && self.sessionGeneration == gen {
                         self.didHideDesktopIcons = true
-                    } else {
-                        // User already exited while hiding was in flight — restore immediately
+                    } else if !self.desiredDesktopHidden {
                         self.desktopQueue.async {
                             Self.performCreateDesktopUpdate(visible: true)
+                            UserDefaults.standard.removeObject(forKey: Keys.pendingDesktopRestore)
                         }
                     }
                 }
             }
         }
 
-        if collapseMenuBar {
-            priorEnableMenuBarCollapse = appState.enableMenuBarCollapse
+        if collapseMenuBar && appState.enableMenuBarCollapse {
             priorMenuBarCollapsed = appState.isMenuBarCollapsedProvider?() ?? false
             didModifyMenuBar = true
             appState.onSetMenuBarCollapsed?(true)
@@ -93,13 +106,15 @@ final class FocusModeService {
 
         if pauseTranslationOverlays {
             didPauseTranslation = true
-            priorTranslatorFocusDND = appState.translationService.isFocusDNDActive
-            appState.translationService.isFocusDNDActive = true
+            appState.translationService.setFocusDND(true, source: .focusMode)
         } else {
             didPauseTranslation = false
         }
 
-        if startFocusTimer && !appState.focusTimerService.isRunning {
+        if startFocusTimer
+            && appState.isEnabled(.focusTimer)
+            && !appState.focusTimerService.isRunning
+            && !appState.focusTimerService.isPaused {
             appState.focusTimerService.startCountdown(minutes: 25)
             didStartTimer = true
         } else {
@@ -118,25 +133,26 @@ final class FocusModeService {
         guard isActive else { return }
         isActive = false
         sessionGeneration &+= 1
+        desiredDesktopHidden = false
 
-        if didHideDesktopIcons {
+        if didHideDesktopIcons || UserDefaults.standard.bool(forKey: Keys.pendingDesktopRestore) {
             didHideDesktopIcons = false
             desktopQueue.async {
                 Self.performCreateDesktopUpdate(visible: true)
+                UserDefaults.standard.removeObject(forKey: Keys.pendingDesktopRestore)
             }
         }
 
         if didModifyMenuBar {
             didModifyMenuBar = false
-            appState.onSetMenuBarCollapsed?(priorMenuBarCollapsed)
-            if !priorEnableMenuBarCollapse {
-                appState.enableMenuBarCollapse = false
+            if appState.enableMenuBarCollapse {
+                appState.onSetMenuBarCollapsed?(priorMenuBarCollapsed)
             }
         }
 
         if didPauseTranslation {
             didPauseTranslation = false
-            appState.translationService.isFocusDNDActive = priorTranslatorFocusDND
+            appState.translationService.setFocusDND(false, source: .focusMode)
         }
 
         if didStartTimer {
@@ -157,14 +173,17 @@ final class FocusModeService {
     }
 
     func shutdown(appState: AppState) {
-        guard isActive else { return }
+        desiredDesktopHidden = false
         sessionGeneration &+= 1
-        if didHideDesktopIcons {
+        let needsDesktopRestore = didHideDesktopIcons || UserDefaults.standard.bool(forKey: Keys.pendingDesktopRestore)
+        if needsDesktopRestore {
             didHideDesktopIcons = false
             desktopQueue.sync {
                 Self.performCreateDesktopUpdate(visible: true)
+                UserDefaults.standard.removeObject(forKey: Keys.pendingDesktopRestore)
             }
         }
+        guard isActive else { return }
         exit(appState: appState, showToast: false)
     }
 

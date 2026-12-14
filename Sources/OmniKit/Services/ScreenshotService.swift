@@ -12,6 +12,7 @@ enum ScreenshotCaptureMode {
     case ocrTranslate
     case ocrToAI
     case visionToAI
+    case pipelineRegion
 }
 
 @MainActor
@@ -29,6 +30,8 @@ final class ScreenshotService {
         let finish = pendingPipelineFinish
         pendingPipelineFinish = nil
         finish?()
+        overlayWindow?.closeOverlay()
+        overlayWindow = nil
     }
     private var isCapturing = false
     private lazy var scrollingCaptureService: ScrollingCaptureService = {
@@ -126,6 +129,7 @@ final class ScreenshotService {
             guard !finished else { return }
             finished = true
             self.pendingPipelineFinish = nil
+            self.overlayWindow?.closeOverlay()
             self.overlayWindow = nil
             completion(result)
         }
@@ -141,7 +145,7 @@ final class ScreenshotService {
                 let overlay = ScreenshotOverlayWindow(
                     capturedImage: image,
                     screen: screen,
-                    mode: .ocrOnly,
+                    mode: .pipelineRegion,
                     windowRects: windowRects,
                     isAIReady: false,
                     onCopy: { img in finishOnce(img) },

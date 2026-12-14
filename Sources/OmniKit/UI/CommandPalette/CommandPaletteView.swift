@@ -168,6 +168,7 @@ struct CommandPaletteView: View {
                             }
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 5)
@@ -481,6 +482,10 @@ struct CommandPaletteView: View {
                     Label(OmniL10n.loc("↩ 结束进程"), systemImage: "xmark.circle")
                         .foregroundStyle(.red)
                     Label(OmniL10n.loc("⌥↩ 复制 URL"), systemImage: "doc.on.doc")
+                } else if selected.payload.hasPrefix("clip:") {
+                    Label(OmniL10n.loc("↩ 粘贴到当前应用"), systemImage: "return")
+                        .foregroundStyle(Color.accentColor)
+                    Label(OmniL10n.loc("⌥↩ 仅复制文本"), systemImage: "doc.on.doc")
                 } else {
                     Label(OmniL10n.loc("↩ 复制结果"), systemImage: "return")
                         .foregroundStyle(Color.accentColor)

@@ -251,7 +251,22 @@ public enum ExtensionManifestEngine {
             throw ExtensionManifestError.unsafeEntryScript(cleanEntry)
         }
 
-        return decoded
+        return OmniExtensionManifest(
+            id: cleanID,
+            name: cleanName,
+            version: decoded.version,
+            author: decoded.author,
+            description: decoded.description,
+            entryScript: cleanEntry,
+            interpreter: decoded.interpreter,
+            trigger: decoded.trigger,
+            keywords: decoded.keywords,
+            sfSymbol: decoded.sfSymbol,
+            outputMode: decoded.outputMode,
+            argument: decoded.argument,
+            homepage: decoded.homepage,
+            permissions: decoded.permissions
+        )
     }
 
     public static func isSafeRelativeEntryScript(_ entryScript: String) -> Bool {
@@ -369,6 +384,17 @@ public enum ExtensionManifestEngine {
         let destDir = stdRoot.appendingPathComponent(cleanID, isDirectory: true).standardizedFileURL
         guard destDir.deletingLastPathComponent() == stdRoot else {
             throw ExtensionManifestError.invalidManifest(OmniL10n.loc("id 不能为空且不能包含路径分隔符"))
+        }
+        if let enumerator = fm.enumerator(
+            at: sourceDirectory,
+            includingPropertiesForKeys: [.isSymbolicLinkKey],
+            options: []
+        ) {
+            for case let url as URL in enumerator {
+                if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+                    throw ExtensionManifestError.unsafeEntryScript(url.lastPathComponent)
+                }
+            }
         }
         if fm.fileExists(atPath: destDir.path) {
             try fm.removeItem(at: destDir)
@@ -824,14 +850,32 @@ public enum ExtensionManifestEngine {
     public static func exportExtensionArchive(extensionDirectory: URL, to destinationURL: URL) throws {
         _ = try inspectExtensionFolder(at: extensionDirectory)
         let fm = FileManager.default
-        if fm.fileExists(atPath: destinationURL.path) {
-            try fm.removeItem(at: destinationURL)
+        let resolvedSrcRoot = extensionDirectory.standardizedFileURL.resolvingSymlinksInPath().path
+        let resolvedDest = destinationURL.standardizedFileURL.resolvingSymlinksInPath().path
+        guard resolvedDest != resolvedSrcRoot, !resolvedDest.hasPrefix(resolvedSrcRoot + "/") else {
+            throw ExtensionManifestError.invalidManifest(OmniL10n.loc("导出路径不能位于扩展目录内部"))
         }
+        if let enumerator = fm.enumerator(
+            at: extensionDirectory,
+            includingPropertiesForKeys: [.isSymbolicLinkKey],
+            options: []
+        ) {
+            for case let url as URL in enumerator {
+                if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+                    throw ExtensionManifestError.unsafeEntryScript(url.lastPathComponent)
+                }
+            }
+        }
+
+        let tempZip = fm.temporaryDirectory.appendingPathComponent("omnikit-ext-export-\(UUID().uuidString).zip")
+        defer { try? fm.removeItem(at: tempZip) }
+
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        proc.arguments = ["-c", "-k", "--norsrc", "--keepParent", extensionDirectory.path, destinationURL.path]
+        proc.arguments = ["-c", "-k", "--norsrc", "--keepParent", extensionDirectory.path, tempZip.path]
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
+        proc.standardInput = FileHandle.nullDevice
         proc.standardOutput = stdoutPipe
         proc.standardError = stderrPipe
         guard (try? proc.run()) != nil else {
@@ -851,18 +895,40 @@ public enum ExtensionManifestEngine {
             let msg = String(data: stderrData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             throw ExtensionManifestError.invalidManifest(msg.isEmpty ? OmniL10n.loc("导出扩展归档失败") : msg)
         }
+        if fm.fileExists(atPath: destinationURL.path) {
+            _ = try fm.replaceItemAt(destinationURL, withItemAt: tempZip)
+        } else {
+            try fm.moveItem(at: tempZip, to: destinationURL)
+        }
     }
 
-    /// Inspects a `.omnikitext` / `.zip` extension package safely (rejecting Zip-Slip paths) in a temporary folder.
+    /// Inspects a `.omnikitext` / `.zip` extension package safely (rejecting Zip-Slip, symlinks, and Zip Bombs) in a temporary folder.
     /// Caller is responsible for deleting `tempRoot` once installation completes or is cancelled.
     public static func inspectExtensionArchive(
         at archiveURL: URL
     ) throws -> (extensionInfo: InstalledOmniExtension, extractedFolder: URL, tempRoot: URL) {
-        let listed = try ArchivePeekEngine.listEntries(archiveURL: archiveURL).get()
+        guard ArchiveFormat.detectFormat(for: archiveURL) == .zip else {
+            throw ArchivePeekError.unsupportedFormat(archiveURL.lastPathComponent)
+        }
+        let listed = try ArchivePeekEngine.listEntriesStrict(archiveURL: archiveURL).get()
+        guard !listed.isEmpty else {
+            throw ExtensionManifestError.invalidManifest(OmniL10n.loc("扩展归档为空"))
+        }
+        let maxEntries = 500
+        let maxTotalUncompressedBytes: UInt64 = 50 * 1024 * 1024
+        guard listed.count <= maxEntries else {
+            throw ArchivePeekError.entryTooLarge(UInt64(listed.count))
+        }
+        var totalUncompressed: UInt64 = 0
         for entry in listed {
             guard ArchivePeekEngine.isSafeEntryPath(entry.path), !entry.isSymbolicLink else {
                 throw ArchivePeekError.unsafeEntryPath(entry.path)
             }
+            let (added, overflow) = totalUncompressed.addingReportingOverflow(entry.sizeBytes)
+            if overflow || added > maxTotalUncompressedBytes {
+                throw ArchivePeekError.entryTooLarge(maxTotalUncompressedBytes)
+            }
+            totalUncompressed = added
         }
 
         let fm = FileManager.default
@@ -872,9 +938,10 @@ public enum ExtensionManifestEngine {
         do {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-            proc.arguments = ["-x", "-k", archiveURL.path, tempRoot.path]
+            proc.arguments = ["-x", "-k", "--norsrc", archiveURL.path, tempRoot.path]
             let stdoutPipe = Pipe()
             let stderrPipe = Pipe()
+            proc.standardInput = FileHandle.nullDevice
             proc.standardOutput = stdoutPipe
             proc.standardError = stderrPipe
             guard (try? proc.run()) != nil else {
@@ -895,6 +962,19 @@ public enum ExtensionManifestEngine {
                 throw ExtensionManifestError.invalidManifest(msg.isEmpty ? OmniL10n.loc("解压扩展归档失败") : msg)
             }
 
+            // Verify zero symbolic links exist anywhere inside tempRoot before inspecting/installing
+            if let enumerator = fm.enumerator(
+                at: tempRoot,
+                includingPropertiesForKeys: [.isSymbolicLinkKey],
+                options: []
+            ) {
+                for case let url as URL in enumerator {
+                    if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+                        throw ExtensionManifestError.unsafeEntryScript(url.lastPathComponent)
+                    }
+                }
+            }
+
             let rootManifest = tempRoot.appendingPathComponent(manifestFileName)
             let candidateFolder: URL
             if fm.fileExists(atPath: rootManifest.path) {
@@ -912,19 +992,6 @@ public enum ExtensionManifestEngine {
                     candidateFolder = dir
                 } else {
                     throw ExtensionManifestError.invalidManifest(OmniL10n.locf("归档内缺少 %@", "\(manifestFileName)"))
-                }
-            }
-
-            // Verify zero symbolic links exist inside extracted tree before inspecting/installing
-            if let enumerator = fm.enumerator(
-                at: candidateFolder,
-                includingPropertiesForKeys: [.isSymbolicLinkKey],
-                options: []
-            ) {
-                for case let url as URL in enumerator {
-                    if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
-                        throw ExtensionManifestError.unsafeEntryScript(url.lastPathComponent)
-                    }
                 }
             }
 

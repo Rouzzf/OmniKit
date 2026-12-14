@@ -66,18 +66,18 @@ final class MenuBarController: NSObject {
             return
         }
 
+        if collapseToggleItem == nil {
+            let toggle = NSStatusBar.system.statusItem(withLength: 24)
+            toggle.button?.target = self
+            toggle.button?.action = #selector(handleCollapseToggle)
+            collapseToggleItem = toggle
+        }
         if collapseSpacerItem == nil {
             let spacer = NSStatusBar.system.statusItem(withLength: 14)
             spacer.button?.title = "|"
             spacer.button?.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
             spacer.button?.alphaValue = 0.55
             collapseSpacerItem = spacer
-        }
-        if collapseToggleItem == nil {
-            let toggle = NSStatusBar.system.statusItem(withLength: 24)
-            toggle.button?.target = self
-            toggle.button?.action = #selector(handleCollapseToggle)
-            collapseToggleItem = toggle
         }
         if appState.enableMenuBarHoverExpand, let btn = collapseToggleItem?.button {
             if collapseHoverTracker == nil {
@@ -103,10 +103,7 @@ final class MenuBarController: NSObject {
     var isCollapsedForFocus: Bool { isMenuBarCollapsed }
 
     func setMenuBarCollapsed(_ collapsed: Bool) {
-        if collapsed && !appState.enableMenuBarCollapse {
-            appState.enableMenuBarCollapse = true
-        }
-        guard appState.enableMenuBarCollapse || !collapsed else { return }
+        guard appState.enableMenuBarCollapse else { return }
         isMenuBarCollapsed = collapsed
         UserDefaults.standard.set(collapsed, forKey: collapsedDefaultsKey)
         applyCollapseState()

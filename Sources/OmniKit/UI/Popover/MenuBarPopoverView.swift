@@ -165,6 +165,7 @@ struct MenuBarPopoverView: View {
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var headerBar: some View {
@@ -245,6 +246,21 @@ struct MenuBarPopoverView: View {
                 .buttonStyle(.plain)
                 .help(OmniL10n.loc("点击开启/关闭防休眠"))
             }
+
+            Button {
+                appState.toggleFocusMode()
+            } label: {
+                Image(systemName: appState.focusModeService.isActive ? "moon.stars.fill" : "moon.stars")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(appState.focusModeService.isActive ? Color.indigo : Color.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(appState.focusModeService.isActive ? Color.indigo.opacity(0.18) : Color.primary.opacity(0.06))
+                    )
+            }
+            .buttonStyle(.plain)
+            .help(appState.focusModeService.isActive ? OmniL10n.loc("退出专注模式") : OmniL10n.loc("进入专注模式"))
 
             Button {
                 appState.openSettings(tab: 0)

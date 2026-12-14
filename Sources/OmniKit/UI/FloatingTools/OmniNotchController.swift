@@ -364,6 +364,10 @@ private struct OmniNotchHubView: View {
                     .font(.system(size: 11.5, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.red)
+            } else if appState.focusModeService.isActive {
+                Image(systemName: "moon.stars.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.indigo)
             } else if appState.focusTimerService.isRunning {
                 Image(systemName: "timer")
                     .font(.system(size: 11, weight: .semibold))
@@ -450,7 +454,7 @@ private struct OmniNotchHubView: View {
                     }
                     if appState.focusTimerService.isRunning {
                         activityButton(
-                            title: OmniL10n.locf("专注 %@", appState.focusTimerService.menuBarLabel),
+                            title: OmniL10n.locf("番茄 %@", appState.focusTimerService.menuBarLabel),
                             icon: "pause.circle.fill",
                             tint: .pink
                         ) {
@@ -458,7 +462,7 @@ private struct OmniNotchHubView: View {
                         }
                     }
                     activityButton(
-                        title: appState.focusModeService.isActive ? OmniL10n.loc("退出专注") : OmniL10n.loc("专注模式"),
+                        title: appState.focusModeService.isActive ? OmniL10n.loc("退出专注模式") : OmniL10n.loc("专注模式"),
                         icon: appState.focusModeService.isActive ? "moon.stars.fill" : "moon.stars",
                         tint: appState.focusModeService.isActive ? .indigo : .secondary
                     ) {
@@ -481,6 +485,7 @@ private struct OmniNotchHubView: View {
                     }
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             // Drop Shelf Zone inside Notch
             VStack(alignment: .leading, spacing: 6) {
@@ -542,6 +547,7 @@ private struct OmniNotchHubView: View {
                     }
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
             .padding(10)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -572,6 +578,8 @@ private struct OmniNotchHubView: View {
                 }
                 Spacer(minLength: 0)
             }
+
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
         .padding(.top, notchState.isPhysicalNotch ? max(12, notchState.topSafeHeight + 8) : 12)

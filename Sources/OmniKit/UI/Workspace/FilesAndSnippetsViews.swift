@@ -8,6 +8,11 @@ struct DropShelfWorkspaceView: View {
     @State private var activeTab = 0 // 0: Drop Shelf, 1: Archive Peek
     @State private var isDropTargeted = false
 
+    init(appState: AppState, initialTab: Int = 0) {
+        self.appState = appState
+        self._activeTab = State(initialValue: initialTab)
+    }
+
     // Archive Peek state
     @State private var archiveURL: URL? = nil
     @State private var archiveEntries: [ArchiveEntry] = []
@@ -18,6 +23,7 @@ struct DropShelfWorkspaceView: View {
     @State private var entryPreviewText = ""
     @State private var isLoadingEntryPreview = false
     @State private var isArchiveDropTargeted = false
+    @State private var extractingEntryID: String? = nil
     @State private var archiveLoadGen = 0
     @State private var previewLoadGen = 0
 
@@ -104,17 +110,9 @@ struct DropShelfWorkspaceView: View {
                         .padding(.vertical, 10)
                     }
                     .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-                        var accepted = false
-                        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                            accepted = true
-                            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                                guard let url else { return }
-                                Task { @MainActor in
-                                    appState.addDropShelfURLs([url])
-                                }
-                            }
+                        handleDroppedFileProviders(providers) { urls in
+                            appState.addDropShelfURLs(urls)
                         }
-                        return accepted
                     }
                 } else {
                     archivePeekBody
@@ -160,18 +158,6 @@ struct DropShelfWorkspaceView: View {
                     }
                 }
             }
-            .onDrop(of: [.fileURL], isTargeted: $isArchiveDropTargeted) { providers in
-                for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                    _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                        guard let url else { return }
-                        Task { @MainActor in
-                            inspectArchive(at: url)
-                        }
-                    }
-                    return true
-                }
-                return false
-            }
 
             if isLoadingArchive {
                 ProgressView(OmniL10n.loc("正在读取压缩包索引…"))
@@ -183,65 +169,152 @@ struct DropShelfWorkspaceView: View {
                     title: OmniL10n.loc("读取压缩包失败"),
                     subtitle: archiveError
                 )
-            } else if let _ = archiveURL {
+            } else if archiveURL == nil {
+                OmniEmptyState(
+                    icon: "doc.zipper",
+                    title: OmniL10n.loc("拖入压缩包或点击右上角选择"),
+                    subtitle: OmniL10n.loc("无需全量解压，即可快速检索文件内容与单独提取任意文件")
+                )
+            } else {
                 HStack(spacing: 10) {
                     OmniSearchField(placeholder: OmniL10n.loc("筛选归档内文件路径…"), text: $archiveQuery)
                         .frame(maxWidth: 320)
                     Spacer()
-                    OmniBadge(text: OmniL10n.locf("共 %@ 项", "\(archiveEntries.count)"), color: .indigo)
+                    OmniBadge(
+                        text: archiveQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? OmniL10n.locf("共 %@ 项", "\(archiveEntries.count)")
+                            : "\(filteredArchiveEntries.count) / \(archiveEntries.count)",
+                        color: .indigo
+                    )
                 }
 
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(filteredArchiveEntries) { entry in
-                        OmniCard(padding: 9, cornerRadius: 9, highlightBorder: selectedPreviewEntry?.id == entry.id ? Color.indigo : nil) {
-                            HStack(spacing: 10) {
-                                Image(systemName: entry.isDirectory ? "folder.fill" : (entry.isSymbolicLink ? "link" : "doc.text"))
-                                    .foregroundStyle(entry.isDirectory ? .blue : (entry.isSymbolicLink ? .orange : .secondary))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.path)
-                                        .font(.system(size: 12, design: .monospaced))
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                    Text("\(SystemMetricsFormatter.formatBytes(entry.sizeBytes)) · \(entry.modifiedText)")
-                                        .font(.system(size: 10.5))
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if entry.isSymbolicLink {
-                                    OmniBadge(text: "Symlink", color: .orange)
-                                } else if !entry.isDirectory {
-                                    OmniActionButton(title: OmniL10n.loc("预览"), systemImage: "eye", role: .secondary, height: 24) {
-                                        previewArchiveEntry(entry)
-                                    }
-                                    OmniActionButton(title: OmniL10n.loc("提取…"), systemImage: "square.and.arrow.down", role: .primary, height: 24) {
-                                        extractArchiveEntry(entry)
+                if archiveEntries.isEmpty {
+                    OmniEmptyState(
+                        icon: "tray",
+                        title: OmniL10n.loc("压缩包内暂无条目"),
+                        subtitle: OmniL10n.loc("该归档文件为空")
+                    )
+                } else if filteredArchiveEntries.isEmpty {
+                    OmniEmptyState(
+                        icon: "magnifyingglass",
+                        title: OmniL10n.loc("无匹配归档条目"),
+                        subtitle: OmniL10n.loc("尝试调整筛选关键词或清空搜索栏")
+                    )
+                } else {
+                    HStack(alignment: .top, spacing: 12) {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 8) {
+                                ForEach(filteredArchiveEntries) { entry in
+                                    OmniCard(padding: 9, cornerRadius: 9, highlightBorder: selectedPreviewEntry?.id == entry.id ? Color.indigo : nil) {
+                                        HStack(spacing: 10) {
+                                            Image(systemName: entry.isDirectory ? "folder.fill" : (entry.isSymbolicLink ? "link" : "doc.text"))
+                                                .foregroundStyle(entry.isDirectory ? .blue : (entry.isSymbolicLink ? .orange : .secondary))
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(entry.path)
+                                                    .font(.system(size: 12, design: .monospaced))
+                                                    .lineLimit(1)
+                                                    .truncationMode(.middle)
+                                                Text("\(SystemMetricsFormatter.formatBytes(entry.sizeBytes)) · \(entry.modifiedText)")
+                                                    .font(.system(size: 10.5))
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            Spacer()
+                                            if entry.isSymbolicLink {
+                                                OmniBadge(text: "Symlink", color: .orange)
+                                            } else if !entry.isDirectory {
+                                                OmniActionButton(title: OmniL10n.loc("预览"), systemImage: "eye", role: .secondary, height: 24) {
+                                                    previewArchiveEntry(entry)
+                                                }
+                                                OmniActionButton(
+                                                    title: extractingEntryID == entry.id ? OmniL10n.loc("提取中…") : OmniL10n.loc("提取…"),
+                                                    systemImage: "square.and.arrow.down",
+                                                    role: .primary,
+                                                    height: 24
+                                                ) {
+                                                    extractArchiveEntry(entry)
+                                                }
+                                                .disabled(extractingEntryID == entry.id)
+                                            }
+                                        }
+                                        .contentShape(Rectangle())
+                                        .onTapGesture {
+                                            if !entry.isDirectory && !entry.isSymbolicLink {
+                                                previewArchiveEntry(entry)
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                }
+                        .frame(minHeight: 340, maxHeight: 440)
 
-                if let selectedPreviewEntry {
-                    OmniCard(padding: 12) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(selectedPreviewEntry.path)
-                                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
-                                Spacer()
-                                CopyActionButton(title: OmniL10n.loc("复制内容"), valueToCopy: entryPreviewText)
+                        if let selectedPreviewEntry {
+                            OmniCard(padding: 12) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Text(selectedPreviewEntry.path)
+                                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Spacer()
+                                        Button {
+                                            previewLoadGen &+= 1
+                                            self.selectedPreviewEntry = nil
+                                            entryPreviewText = ""
+                                            isLoadingEntryPreview = false
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    if isLoadingEntryPreview {
+                                        ProgressView()
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    } else {
+                                        OmniCodeViewer(title: selectedPreviewEntry.fileName, text: entryPreviewText, language: .plain)
+                                            .frame(minHeight: 290, maxHeight: 390)
+                                    }
+                                }
                             }
-                            if isLoadingEntryPreview {
-                                ProgressView()
-                            } else {
-                                OmniCodeViewer(title: selectedPreviewEntry.fileName, text: entryPreviewText, language: .plain)
-                                    .frame(height: 220)
-                            }
+                            .frame(minWidth: 320, maxWidth: 420)
                         }
                     }
                 }
             }
         }
+        .onDrop(of: [.fileURL], isTargeted: $isArchiveDropTargeted) { providers in
+            handleDroppedFileProviders(providers) { urls in
+                if let first = urls.first {
+                    inspectArchive(at: first)
+                }
+            }
+        }
+    }
+
+    private func handleDroppedFileProviders(_ providers: [NSItemProvider], onResolved: @escaping @MainActor ([URL]) -> Void) -> Bool {
+        var accepted = false
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            accepted = true
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                var resolved: URL?
+                if let data = item as? Data,
+                   let str = String(data: data, encoding: .utf8),
+                   let rawURL = URL(string: str) {
+                    resolved = (rawURL as NSURL).filePathURL ?? rawURL
+                } else if let url = item as? URL {
+                    resolved = (url as NSURL).filePathURL ?? url
+                } else if let str = item as? String,
+                          let rawURL = URL(string: str) {
+                    resolved = (rawURL as NSURL).filePathURL ?? rawURL
+                }
+                guard let finalURL = resolved else { return }
+                Task { @MainActor in
+                    onResolved([finalURL])
+                }
+            }
+        }
+        return accepted
     }
 
     private func inspectArchive(at url: URL) {
@@ -249,6 +322,7 @@ struct DropShelfWorkspaceView: View {
         previewLoadGen &+= 1
         let gen = archiveLoadGen
         archiveURL = url
+        archiveQuery = ""
         archiveError = nil
         selectedPreviewEntry = nil
         entryPreviewText = ""
@@ -302,9 +376,13 @@ struct DropShelfWorkspaceView: View {
         panel.nameFieldStringValue = entry.fileName
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let destURL = panel.url else { return }
+        extractingEntryID = entry.id
         DispatchQueue.global(qos: .userInitiated).async {
             let res = ArchivePeekEngine.extractSingleEntry(archiveURL: archiveURL, entryPath: entry.path, to: destURL)
             Task { @MainActor in
+                if self.extractingEntryID == entry.id {
+                    self.extractingEntryID = nil
+                }
                 switch res {
                 case .success(let outURL):
                     ToastHUDController.shared.show(
