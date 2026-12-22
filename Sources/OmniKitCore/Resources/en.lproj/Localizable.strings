@@ -3451,3 +3451,35 @@
 "运镜导出失败：%@" = "Studio export failed: %@";
 "运镜美化" = "Studio";
 "鼠标穿透 (叠图对比)" = "Click-Through (Overlay)";
+
+/* v3.0.0 Ecosystem Catalog, Zombie Git Detection & Project Context Commands */
+"%@ 个精选" = "%@ curated";
+"%@ 条" = "%@";
+"%@ 条命令" = "%@ commands";
+"%@ 项权限" = "%@ perms";
+"Git %@ 天未提交" = "Git idle %@d";
+"Git 今日提交" = "Git active today";
+"Git 当日提交统计" = "Git Daily Commits";
+"一次性生成 5 个小写 UUIDv4 并以列表一键复制" = "Generate 5 lowercase UUIDv4s ready to copy from a list";
+"列出当前活跃网卡与 IPv4 地址，回车复制" = "List active network interfaces and IPv4 addresses";
+"勾选僵尸项目 (Git ≥30天)" = "Select Zombies (Git ≥30d)";
+"安装前均会经过与本地扩展相同的权限声明与完整源码审查。" = "Every extension goes through the same permission & source-code review before installing.";
+"审阅并安装" = "Review & Install";
+"尚未添加项目目录。" = "No project folders added yet.";
+"已在终端运行：%@" = "Running in Terminal: %@";
+"常用时间戳清单" = "Timestamp Presets";
+"开发" = "Developer";
+"快速复制当前秒/毫秒时间戳及今日零点、ISO8601" = "Copy current Unix sec/ms, midnight, and ISO 8601 timestamps";
+"扩展清单校验未通过" = "Extension manifest validation failed";
+"批量 UUID 生成器" = "Batch UUID Generator";
+"效率" = "Productivity";
+"无法启动终端执行命令" = "Unable to launch Terminal for command";
+"本机网络接口速览" = "Network Interface Overview";
+"添加项目目录" = "Add Project Folder";
+"磁盘与电池快照" = "Disk & Battery Snapshot";
+"社区扩展目录 (内置精选)" = "Community Extension Catalog";
+"自动识别 package.json / Makefile / Docker Compose / Package.swift / Cargo.toml，并在 ⌥Space 直接在终端运行。" = "Auto-detects package.json, Makefile, Docker Compose, Package.swift, and Cargo.toml scripts for ⌥Space.";
+"输入仓库路径查看最近 24 小时提交记录" = "Pass a repo path to view commits from the last 24 hours";
+"输出根分区可用空间与电池供电状态摘要" = "Print root disk free space and battery status summary";
+"项目上下文快捷命令" = "Project Context Commands";
+"项目命令" = "Project";

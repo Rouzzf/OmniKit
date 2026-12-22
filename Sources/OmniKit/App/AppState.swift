@@ -106,6 +106,12 @@ final class AppState {
     var windowWorkspaces: [WindowWorkspacePreset] = []
     var workflowPipelines: [WorkflowPipeline] = []
     var gitProfiles: [GitIdentityProfile] = []
+    var pinnedProjectPaths: [String] = [] {
+        didSet {
+            UserDefaults.standard.set(pinnedProjectPaths, forKey: Keys.pinnedProjectPaths)
+        }
+    }
+    var discoveredProjectCommands: [ProjectQuickCommand] = []
     var isPowerPaused: Bool = false
     @ObservationIgnored var sleepObservers: [NSObjectProtocol] = []
     @ObservationIgnored var aiQuickHUDController: AIQuickHUDController?
@@ -385,6 +391,7 @@ final class AppState {
         static let disabledExtensions = "omnikit.disabledExtensions"
         static let didSeedExampleExtensions = "omnikit.extensions.didSeedExamples"
         static let dragSnapEnabled = "omnikit.windowManager.dragSnap"
+        static let pinnedProjectPaths = "omnikit.projects.pinnedPaths"
     }
 
     init(smokeTestMode: Bool = false) {
@@ -551,6 +558,7 @@ final class AppState {
         self.showNextMeetingInMenuBar = defaults.object(forKey: Keys.showNextMeetingInMenuBar) as? Bool ?? true
         self.syncDirectoryPath = defaults.string(forKey: Keys.syncDirectoryPath) ?? ""
         self.disabledExtensionIDs = Set(defaults.stringArray(forKey: Keys.disabledExtensions) ?? [])
+        self.pinnedProjectPaths = defaults.stringArray(forKey: Keys.pinnedProjectPaths) ?? []
 
         if let savedTiles = defaults.stringArray(forKey: Keys.popoverTiles) {
             let decoded = savedTiles.compactMap(PopoverTileID.init(rawValue:))
@@ -597,6 +605,7 @@ final class AppState {
             }
             reloadCustomScripts()
             reloadExtensions()
+            refreshProjectCommands()
             installSleepWakeObservers()
             inputPeripheralsService.snippetsProvider = { [weak self] in
                 self?.snippets ?? []

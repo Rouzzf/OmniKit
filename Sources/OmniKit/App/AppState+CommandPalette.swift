@@ -581,6 +581,19 @@ extension AppState {
             ))
         }
 
+        for projCmd in discoveredProjectCommands {
+            actions.append(CommandAction(
+                id: "proj.\(projCmd.id)",
+                title: "\(projCmd.projectName): \(projCmd.title)",
+                subtitle: projCmd.projectPath,
+                category: OmniL10n.loc("项目命令"),
+                sfSymbol: projCmd.sfSymbol,
+                shortcutLabel: "RUN",
+                keywords: ["proj", "project", "run", projCmd.projectName, projCmd.title],
+                payload: "proj:\(projCmd.id)"
+            ))
+        }
+
         actions.append(CommandAction(
             id: "cmd.hub",
             title: OmniL10n.loc("全部工具中心"),
@@ -758,6 +771,11 @@ extension AppState {
             if let uuid = UUID(uuidString: raw),
                let scene = automationService.scenes.first(where: { $0.id == uuid }) {
                 activateWorkspaceScene(scene)
+            }
+        } else if payload.hasPrefix("proj:") {
+            let raw = String(payload.dropFirst("proj:".count))
+            if let cmd = discoveredProjectCommands.first(where: { $0.id == raw }) {
+                runProjectCommandInTerminal(cmd)
             }
         } else if payload == "action:hub" {
             openWorkspace(destination: .dashboard)

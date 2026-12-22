@@ -620,6 +620,11 @@ struct SystemCleanerView: View {
                     .font(OmniFont.secondaryMedium)
                     .foregroundStyle(.secondary)
                 Spacer()
+                OmniActionButton(title: OmniL10n.loc("勾选僵尸项目 (Git ≥30天)"), systemImage: "exclamationmark.triangle", role: .secondary, height: 24) {
+                    for i in projectJunk.indices {
+                        projectJunk[i].isSelected = projectJunk[i].isZombieProject
+                    }
+                }
                 OmniActionButton(title: OmniL10n.loc("勾选 >30 天未改"), role: .secondary, height: 24) {
                     for i in projectJunk.indices {
                         projectJunk[i].isSelected = projectJunk[i].daysSinceModified >= 30
@@ -646,6 +651,12 @@ struct SystemCleanerView: View {
                                         text: item.daysSinceModified == 0 ? OmniL10n.loc("今天修改") : OmniL10n.locf("%@ 天前", "\(item.daysSinceModified)"),
                                         color: item.daysSinceModified >= 30 ? .orange : .secondary
                                     )
+                                    if let gitDays = item.gitDaysSinceCommit {
+                                        OmniBadge(
+                                            text: gitDays == 0 ? OmniL10n.loc("Git 今日提交") : OmniL10n.locf("Git %@ 天未提交", "\(gitDays)"),
+                                            color: gitDays >= 30 ? .red : .green
+                                        )
+                                    }
                                 }
                                 Text(item.path.path)
                                     .font(.system(size: 10.5, design: .monospaced))

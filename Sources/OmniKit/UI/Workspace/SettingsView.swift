@@ -50,6 +50,7 @@ struct SettingsView: View {
     @State private var newRuleHour = 9
     @State private var newRuleMinute = 0
     @State private var showAutomationLogs = false
+    @State private var catalogCategory: String? = nil
     @State private var isImportingExtensionArchive = false
     @State private var showDiagnosticReviewSheet = false
     @State private var diagnosticNotesDraft = ""
@@ -1280,6 +1281,139 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+
+            // Community Extension Catalog Card
+            OmniCard {
+                let allListings = CommunityExtensionCatalogEngine.builtInCatalog
+                let categories = Array(Set(allListings.map(\.category))).sorted()
+                let shownListings = allListings.filter { catalogCategory == nil || $0.category == catalogCategory }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(OmniL10n.loc("社区扩展目录 (内置精选)"))
+                            .font(.system(size: 13.5, weight: .semibold))
+                        OmniBadge(text: OmniL10n.locf("%@ 个精选", "\(allListings.count)"), color: .indigo)
+                        Spacer()
+                    }
+                    Text(OmniL10n.loc("安装前均会经过与本地扩展相同的权限声明与完整源码审查。"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            Button {
+                                catalogCategory = nil
+                            } label: {
+                                OmniBadge(text: OmniL10n.loc("全部"), color: catalogCategory == nil ? .accentColor : .secondary)
+                            }
+                            .buttonStyle(.plain)
+
+                            ForEach(categories, id: \.self) { cat in
+                                Button {
+                                    catalogCategory = cat
+                                } label: {
+                                    OmniBadge(text: cat, color: catalogCategory == cat ? .accentColor : .secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    ForEach(shownListings) { listing in
+                        let isInstalled = appState.installedExtensions.contains(where: { $0.id == listing.id })
+                        HStack(spacing: 10) {
+                            Image(systemName: "puzzlepiece.extension.fill")
+                                .foregroundStyle(isInstalled ? .green : .indigo)
+                                .frame(width: 20)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(listing.name)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    OmniBadge(text: "v\(listing.version)", color: .secondary)
+                                    OmniBadge(text: listing.category, color: .indigo)
+                                    if !listing.permissions.isEmpty {
+                                        OmniBadge(text: OmniL10n.locf("%@ 项权限", "\(listing.permissions.count)"), color: .orange)
+                                    }
+                                }
+                                Text(listing.summary)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            if isInstalled {
+                                OmniBadge(text: OmniL10n.loc("已安装"), color: .green, showDot: true)
+                            } else {
+                                OmniActionButton(title: OmniL10n.loc("审阅并安装"), systemImage: "shield.lefthalf.filled", role: .secondary, height: 24) {
+                                    stageCatalogExtension(listing)
+                                }
+                            }
+                        }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            // Project Context Quick Commands Card
+            OmniCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(OmniL10n.loc("项目上下文快捷命令"))
+                            .font(.system(size: 13.5, weight: .semibold))
+                        OmniBadge(text: OmniL10n.locf("%@ 条命令", "\(appState.discoveredProjectCommands.count)"), color: .teal)
+                        Spacer()
+                        OmniActionButton(title: OmniL10n.loc("添加项目目录"), systemImage: "folder.badge.plus", role: .primary, height: 24) {
+                            let panel = NSOpenPanel()
+                            panel.canChooseFiles = false
+                            panel.canChooseDirectories = true
+                            if panel.runModal() == .OK, let url = panel.url {
+                                appState.addPinnedProjectFolder(url)
+                            }
+                        }
+                    }
+                    Text(OmniL10n.loc("自动识别 package.json / Makefile / Docker Compose / Package.swift / Cargo.toml，并在 ⌥Space 直接在终端运行。"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+
+                    if appState.pinnedProjectPaths.isEmpty {
+                        Text(OmniL10n.loc("尚未添加项目目录。"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.tertiary)
+                    } else {
+                        ForEach(appState.pinnedProjectPaths, id: \.self) { path in
+                            let count = appState.discoveredProjectCommands.filter { $0.projectPath == path }.count
+                            HStack(spacing: 8) {
+                                Image(systemName: "folder.fill")
+                                    .foregroundStyle(.teal)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(URL(fileURLWithPath: path).lastPathComponent)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text(path)
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundStyle(.tertiary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                Spacer()
+                                OmniBadge(text: OmniL10n.locf("%@ 条", "\(count)"), color: .teal)
+                                Button {
+                                    appState.removePinnedProjectFolder(path)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(8)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
@@ -1717,6 +1851,22 @@ struct SettingsView: View {
         if let tempRoot = lastPendingTempCleanup {
             lastPendingTempCleanup = nil
             try? FileManager.default.removeItem(at: tempRoot)
+        }
+    }
+
+    private func stageCatalogExtension(_ listing: CommunityExtensionListing) {
+        do {
+            let staged = try CommunityExtensionCatalogEngine.stageForReview(listing)
+            cleanupPendingTempRoot()
+            lastPendingTempCleanup = staged.tempRoot
+            archiveImportGen &+= 1
+            pendingInstallExtension = PendingExtensionInstall(
+                folderURL: staged.folderURL,
+                preview: staged.preview,
+                tempRootToCleanup: staged.tempRoot
+            )
+        } catch {
+            ToastHUDController.shared.show(message: error.localizedDescription, symbol: "exclamationmark.triangle", accent: .red)
         }
     }
 

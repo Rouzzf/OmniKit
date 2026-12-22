@@ -354,6 +354,54 @@ extension AppState {
         gitProfiles = gitIdentityStore.profiles
     }
 
+    // MARK: - Project Context Quick Commands
+
+    func addPinnedProjectFolder(_ url: URL) {
+        let path = url.path
+        guard !pinnedProjectPaths.contains(path) else { return }
+        pinnedProjectPaths.append(path)
+        refreshProjectCommands()
+    }
+
+    func removePinnedProjectFolder(_ path: String) {
+        pinnedProjectPaths.removeAll { $0 == path }
+        refreshProjectCommands()
+    }
+
+    func refreshProjectCommands() {
+        let paths = pinnedProjectPaths
+        Task.detached(priority: .utility) { [weak self] in
+            var found: [ProjectQuickCommand] = []
+            for p in paths {
+                let url = URL(fileURLWithPath: p, isDirectory: true)
+                found.append(contentsOf: ProjectContextEngine.discoverCommands(in: url))
+            }
+            let snapshot = found
+            await MainActor.run { [weak self] in
+                self?.discoveredProjectCommands = snapshot
+            }
+        }
+    }
+
+    func runProjectCommandInTerminal(_ cmd: ProjectQuickCommand) {
+        onClosePopover?()
+        let fullShell = "cd \(ProjectContextEngine.shellQuoted(cmd.projectPath)) && \(cmd.shellCommand)"
+        let escapedAS = fullShell
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let script = "tell application \"Terminal\" to do script \"\(escapedAS)\"\ntell application \"Terminal\" to activate"
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = SafeProcessRunner.run(executable: "/usr/bin/osascript", arguments: ["-e", script], timeoutSeconds: 8, maxOutputBytes: 8192)
+            Task { @MainActor in
+                if res.exitCode == 0 {
+                    ToastHUDController.shared.show(message: OmniL10n.locf("已在终端运行：%@", cmd.title), symbol: "terminal.fill", accent: .green)
+                } else {
+                    ToastHUDController.shared.show(message: OmniL10n.loc("无法启动终端执行命令"), symbol: "exclamationmark.triangle", accent: .orange)
+                }
+            }
+        }
+    }
+
     func generateDiagnosticReport(extraNotes: String = "") -> String {
         let arch: String = {
             #if arch(arm64)

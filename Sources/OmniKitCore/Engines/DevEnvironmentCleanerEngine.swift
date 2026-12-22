@@ -88,7 +88,12 @@ public struct ProjectJunkItem: Identifiable, Hashable, Sendable {
     public let path: URL
     public let sizeBytes: UInt64
     public let daysSinceModified: Int
+    public let gitDaysSinceCommit: Int?
     public var isSelected: Bool
+
+    public var isZombieProject: Bool {
+        (gitDaysSinceCommit ?? daysSinceModified) >= 30
+    }
 
     public init(
         projectName: String,
@@ -96,6 +101,7 @@ public struct ProjectJunkItem: Identifiable, Hashable, Sendable {
         path: URL,
         sizeBytes: UInt64,
         daysSinceModified: Int,
+        gitDaysSinceCommit: Int? = nil,
         isSelected: Bool = false
     ) {
         self.id = path.path
@@ -104,6 +110,7 @@ public struct ProjectJunkItem: Identifiable, Hashable, Sendable {
         self.path = path
         self.sizeBytes = sizeBytes
         self.daysSinceModified = daysSinceModified
+        self.gitDaysSinceCommit = gitDaysSinceCommit
         self.isSelected = isSelected
     }
 }
@@ -437,10 +444,57 @@ public enum DevEnvironmentCleanerEngine {
 
     // MARK: - Project Build Junk Scanner (node_modules / target / .build / Pods / .venv)
 
+    /// Returns elapsed days since the last commit in a Git repository without spawning `git`.
+    /// Checks `.git/logs/HEAD` reflog timestamps first, then falls back to `.git/index` / `.git/HEAD` mtime.
+    public static func readLastGitCommitDays(projectDir: URL, now: Date = Date()) -> Int? {
+        let fm = FileManager.default
+        let gitDir = projectDir.appendingPathComponent(".git", isDirectory: true)
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: gitDir.path, isDirectory: &isDir), isDir.boolValue else {
+            return nil
+        }
+
+        let headLogURL = gitDir.appendingPathComponent("logs/HEAD")
+        if let content = try? String(contentsOf: headLogURL, encoding: .utf8) {
+            let lastLine = content
+                .components(separatedBy: .newlines)
+                .last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
+            if let line = lastLine,
+               let tabIdx = line.firstIndex(of: "\t") {
+                let prefix = String(line[..<tabIdx])
+                let parts = prefix.split(separator: " ")
+                if parts.count >= 2, let unixSeconds = TimeInterval(parts[parts.count - 2]), unixSeconds > 0 {
+                    let commitDate = Date(timeIntervalSince1970: unixSeconds)
+                    return max(0, Calendar.current.dateComponents([.day], from: commitDate, to: now).day ?? 0)
+                }
+            }
+        }
+
+        for fallback in ["index", "HEAD"] {
+            let url = gitDir.appendingPathComponent(fallback)
+            if let attrs = try? fm.attributesOfItem(atPath: url.path),
+               let mtime = attrs[.modificationDate] as? Date {
+                return max(0, Calendar.current.dateComponents([.day], from: mtime, to: now).day ?? 0)
+            }
+        }
+        return nil
+    }
+
     public static func scanProjectJunk(in roots: [URL], maxDepth: Int = 4) -> [ProjectJunkItem] {
         let fm = FileManager.default
         var results: [ProjectJunkItem] = []
         var visited = Set<String>()
+        var gitDaysCache: [String: Int?] = [:]
+
+        func cachedGitDays(for dir: URL) -> Int? {
+            let key = dir.path
+            if let cached = gitDaysCache[key] {
+                return cached
+            }
+            let val = readLastGitCommitDays(projectDir: dir)
+            gitDaysCache[key] = val
+            return val
+        }
 
         func walk(dir: URL, depth: Int) {
             guard depth <= maxDepth else { return }
@@ -466,12 +520,14 @@ public enum DevEnvironmentCleanerEngine {
                 if let kind = matchedJunkKind(at: child, name: name, siblingNames: childNames) {
                     let size = AppUninstallerEngine.directorySize(at: child)
                     let days = max(0, Calendar.current.dateComponents([.day], from: vals.contentModificationDate ?? Date(), to: Date()).day ?? 0)
+                    let gitDays = cachedGitDays(for: dir)
                     results.append(ProjectJunkItem(
                         projectName: dir.lastPathComponent,
                         artifactKind: kind,
                         path: child,
                         sizeBytes: size,
                         daysSinceModified: days,
+                        gitDaysSinceCommit: gitDays,
                         isSelected: false
                     ))
                     continue // Never recurse inside matched build artifacts

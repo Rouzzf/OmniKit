@@ -3451,3 +3451,35 @@
 "运镜导出失败：%@" = "Error al exportar Studio: %@";
 "运镜美化" = "Studio";
 "鼠标穿透 (叠图对比)" = "Clic a través (superponer)";
+
+/* v3.0.0 Ecosystem Catalog, Zombie Git Detection & Project Context Commands */
+"%@ 个精选" = "%@ seleccionadas";
+"%@ 条" = "%@";
+"%@ 条命令" = "%@ comandos";
+"%@ 项权限" = "%@ permisos";
+"Git %@ 天未提交" = "Git sin commits %@d";
+"Git 今日提交" = "Git activo hoy";
+"Git 当日提交统计" = "Commits Git de hoy";
+"一次性生成 5 个小写 UUIDv4 并以列表一键复制" = "Genera 5 UUIDv4 en minúsculas listos para copiar";
+"列出当前活跃网卡与 IPv4 地址，回车复制" = "Lista interfaces activas y direcciones IPv4";
+"勾选僵尸项目 (Git ≥30天)" = "Seleccionar inactivos (Git ≥30d)";
+"安装前均会经过与本地扩展相同的权限声明与完整源码审查。" = "Cada extensión pasa por la misma revisión de permisos y código fuente.";
+"审阅并安装" = "Revisar e instalar";
+"尚未添加项目目录。" = "Aún no hay carpetas de proyecto.";
+"已在终端运行：%@" = "Ejecutando en Terminal: %@";
+"常用时间戳清单" = "Marcas de tiempo";
+"开发" = "Desarrollo";
+"快速复制当前秒/毫秒时间戳及今日零点、ISO8601" = "Copia marcas Unix seg/ms, medianoche e ISO 8601";
+"扩展清单校验未通过" = "Falló la validación del manifiesto";
+"批量 UUID 生成器" = "Generador de UUID";
+"效率" = "Productividad";
+"无法启动终端执行命令" = "No se pudo abrir Terminal para ejecutar el comando";
+"本机网络接口速览" = "Resumen de red local";
+"添加项目目录" = "Añadir proyecto";
+"磁盘与电池快照" = "Resumen disco y batería";
+"社区扩展目录 (内置精选)" = "Catálogo de extensiones";
+"自动识别 package.json / Makefile / Docker Compose / Package.swift / Cargo.toml，并在 ⌥Space 直接在终端运行。" = "Detecta package.json, Makefile, Docker Compose, Package.swift y Cargo.toml para ⌥Space.";
+"输入仓库路径查看最近 24 小时提交记录" = "Indica una ruta para ver los commits de las últimas 24h";
+"输出根分区可用空间与电池供电状态摘要" = "Muestra espacio libre en disco y estado de batería";
+"项目上下文快捷命令" = "Comandos de proyecto";
+"项目命令" = "Proyecto";
