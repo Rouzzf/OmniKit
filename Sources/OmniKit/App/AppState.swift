@@ -33,11 +33,11 @@ struct MetricPoint: Identifiable, Equatable {
 @Observable
 @MainActor
 final class AppState {
-    private final class ProcessSamplerBox: @unchecked Sendable {
+    final class ProcessSamplerBox: @unchecked Sendable {
         let sampler = ProcessTelemetrySampler()
     }
 
-    private final class MetricsSamplerBox: @unchecked Sendable {
+    final class MetricsSamplerBox: @unchecked Sendable {
         let sampler = SystemMetricsSampler()
     }
 
@@ -74,39 +74,41 @@ final class AppState {
     let pipelineStore: WorkflowPipelineStore
     let pipelineRunner = WorkflowPipelineRunner()
     let gitIdentityStore: GitIdentityStore
+    let automationService: AutomationTriggerService
 
     // MARK: - Live Telemetry
-    @ObservationIgnored private let metricsSamplerBox = MetricsSamplerBox()
-    @ObservationIgnored private let metricsSampleQueue = DispatchQueue(label: "com.omnikit.metricstelemetry", qos: .utility)
-    @ObservationIgnored private var isSamplingMetrics = false
-    @ObservationIgnored private let processSamplerBox = ProcessSamplerBox()
-    @ObservationIgnored private let processSampleQueue = DispatchQueue(label: "com.omnikit.processtelemetry", qos: .utility)
-    @ObservationIgnored private var isSamplingProcesses = false
-    private var monitorTimer: Timer?
-    private var monitorTickCount = 0
-    private(set) var metrics: SystemMetricsSnapshot = .empty
-    private(set) var metricHistory: [MetricPoint] = []
-    private(set) var topCPUProcesses: [ProcessResourceSample] = []
-    private(set) var topMemoryProcesses: [ProcessResourceSample] = []
-    private(set) var processCatalog: [ProcessResourceSample] = []
+    @ObservationIgnored let metricsSamplerBox = MetricsSamplerBox()
+    @ObservationIgnored let metricsSampleQueue = DispatchQueue(label: "com.omnikit.metricstelemetry", qos: .utility)
+    @ObservationIgnored var isSamplingMetrics = false
+    @ObservationIgnored let processSamplerBox = ProcessSamplerBox()
+    @ObservationIgnored let processSampleQueue = DispatchQueue(label: "com.omnikit.processtelemetry", qos: .utility)
+    @ObservationIgnored var isSamplingProcesses = false
+    var monitorTimer: Timer?
+    var monitorTickCount = 0
+    var metrics: SystemMetricsSnapshot = .empty
+    var metricHistory: [MetricPoint] = []
+    var topCPUProcesses: [ProcessResourceSample] = []
+    var topMemoryProcesses: [ProcessResourceSample] = []
+    var processCatalog: [ProcessResourceSample] = []
 
     // MARK: - Ports
-    private(set) var listeningPorts: [PortEntry] = []
-    private(set) var isScanningPorts: Bool = false
+    var listeningPorts: [PortEntry] = []
+    var isScanningPorts: Bool = false
 
     // MARK: - Hosts, Snippets & Right-Click Reactive Snapshots
     var hostsProfiles: [HostsProfile] = []
     var snippets: [SnippetItem] = []
-    private(set) var rightClickConfig: RightClickHelperConfig = RightClickHelperConfig()
+    var rightClickConfig: RightClickHelperConfig = RightClickHelperConfig()
     var scratchpadNotes: [ScratchpadNote] = []
     var customScripts: [CustomScriptCommand] = []
     var installedExtensions: [InstalledOmniExtension] = []
     var runningExtensionIDs: Set<String> = []
-    private(set) var windowWorkspaces: [WindowWorkspacePreset] = []
+    var windowWorkspaces: [WindowWorkspacePreset] = []
     var workflowPipelines: [WorkflowPipeline] = []
     var gitProfiles: [GitIdentityProfile] = []
-    private(set) var isPowerPaused: Bool = false
-    @ObservationIgnored private var sleepObservers: [NSObjectProtocol] = []
+    var isPowerPaused: Bool = false
+    @ObservationIgnored var sleepObservers: [NSObjectProtocol] = []
+    @ObservationIgnored var aiQuickHUDController: AIQuickHUDController?
 
     var scriptsDirectory: URL {
         appSupportDirectory.appendingPathComponent("Scripts", isDirectory: true)
@@ -134,7 +136,7 @@ final class AppState {
     var lastBatchRenameUndoJournal: [BatchRenameUndoEntry] = []
     var toolInboxRevisions: [StandaloneToolID: Int] = [:]
     var toolInboxPayloads: [StandaloneToolID: String] = [:]
-    @ObservationIgnored private var isApplyingPreset = false
+    @ObservationIgnored var isApplyingPreset = false
 
     func deliverToolInput(_ payload: String, to tool: StandaloneToolID) {
         toolInboxPayloads[tool] = payload
@@ -246,6 +248,12 @@ final class AppState {
             onMenuBarCollapseChanged?()
         }
     }
+    var menuBarDividerStyle: String {
+        didSet {
+            UserDefaults.standard.set(menuBarDividerStyle, forKey: Keys.menuBarDividerStyle)
+            onMenuBarCollapseChanged?()
+        }
+    }
     var enableOmniNotch: Bool {
         didSet {
             UserDefaults.standard.set(enableOmniNotch, forKey: Keys.enableOmniNotch)
@@ -262,7 +270,7 @@ final class AppState {
             UserDefaults.standard.set(batteryChargeAlertEnabled, forKey: Keys.batteryChargeAlert80)
         }
     }
-    @ObservationIgnored private var didAlertBattery80 = false
+    @ObservationIgnored var didAlertBattery80 = false
     var activeRolePreset: RolePresetKind? {
         didSet {
             if let activeRolePreset {
@@ -365,6 +373,7 @@ final class AppState {
         static let enableMenuBarCollapse = "omnikit.menuBar.collapse"
         static let enableMenuBarHoverExpand = "omnikit.menuBar.hoverExpand"
         static let menuBarAutoRehideSeconds = "omnikit.menuBar.rehideSeconds"
+        static let menuBarDividerStyle = "omnikit.menuBar.dividerStyle"
         static let enableOmniNotch = "omnikit.enableOmniNotch"
         static let showScreenshotQuickAccess = "omnikit.screenshot.quickAccess"
         static let batteryChargeAlert80 = "omnikit.battery.chargeAlert80"
@@ -402,6 +411,7 @@ final class AppState {
         self.aiService = AIAssistantService(storageDirectory: supportDir)
         self.pipelineStore = WorkflowPipelineStore(storageDirectory: supportDir)
         self.gitIdentityStore = GitIdentityStore(storageDirectory: supportDir)
+        self.automationService = AutomationTriggerService(storageDirectory: supportDir)
         if !translationService.customAPI.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && aiService.config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             aiService.syncFromTranslatorConfig(translationService.customAPI)
@@ -528,6 +538,7 @@ final class AppState {
         self.enableMenuBarCollapse = defaults.object(forKey: Keys.enableMenuBarCollapse) as? Bool ?? false
         self.enableMenuBarHoverExpand = defaults.object(forKey: Keys.enableMenuBarHoverExpand) as? Bool ?? true
         self.menuBarAutoRehideSeconds = defaults.object(forKey: Keys.menuBarAutoRehideSeconds) as? Int ?? 8
+        self.menuBarDividerStyle = defaults.string(forKey: Keys.menuBarDividerStyle) ?? "|"
         self.enableOmniNotch = defaults.object(forKey: Keys.enableOmniNotch) as? Bool ?? false
         self.showScreenshotQuickAccess = defaults.object(forKey: Keys.showScreenshotQuickAccess) as? Bool ?? true
         self.batteryChargeAlertEnabled = defaults.object(forKey: Keys.batteryChargeAlert80) as? Bool ?? false
@@ -586,6 +597,11 @@ final class AppState {
             reloadCustomScripts()
             reloadExtensions()
             installSleepWakeObservers()
+            inputPeripheralsService.snippetsProvider = { [weak self] in
+                self?.snippets ?? []
+            }
+            wireAutomationService()
+            automationService.start()
         } else {
             sampleOnce(sync: true)
         }
@@ -616,7 +632,7 @@ final class AppState {
         UserDefaults.standard.set(enabledModules.map(\.rawValue), forKey: Keys.enabledModules)
     }
 
-    private func syncServicesWithModules() {
+    func syncServicesWithModules() {
         if isEnabled(.systemMonitor) {
             startMonitorTimer()
         } else {
@@ -771,847 +787,6 @@ final class AppState {
         hotkeyManager.syncRegistrations { [weak self] module in
             self?.isEnabled(module) ?? false
         }
-    }
-
-    // MARK: - Telemetry Sampling
-
-    private func startMonitorTimer() {
-        guard monitorTimer == nil else { return }
-        metricsSamplerBox.sampler.startGPUSubSampling()
-        sampleOnce()
-        // Immediate 0.35s follow-up tick populates delta-based CPU% & per-process CPU right at launch
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            self?.sampleOnce()
-            self?.refreshProcessTopLists()
-        }
-        monitorTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.sampleOnce()
-            }
-        }
-    }
-
-    private func stopMonitorTimer() {
-        monitorTimer?.invalidate()
-        monitorTimer = nil
-        metricsSamplerBox.sampler.stopGPUSubSampling()
-    }
-
-    func sampleOnce(sync: Bool = false) {
-        if sync {
-            let snap = metricsSampleQueue.sync {
-                metricsSamplerBox.sampler.sample()
-            }
-            applySampledMetrics(snap)
-            return
-        }
-        guard !isSamplingMetrics else { return }
-        isSamplingMetrics = true
-        let samplerBox = metricsSamplerBox
-        metricsSampleQueue.async { [weak self] in
-            let snap = samplerBox.sampler.sample()
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.isSamplingMetrics = false
-                self.applySampledMetrics(snap)
-            }
-        }
-    }
-
-    private func applySampledMetrics(_ snap: SystemMetricsSnapshot) {
-        metrics = snap
-        let point = MetricPoint(
-            timestamp: snap.timestamp,
-            cpuPercent: snap.cpuTotal * 100.0,
-            gpuPercent: snap.gpuUtilizationPercent,
-            memoryPercent: snap.memoryPressureRatio * 100.0,
-            downloadBps: snap.netDownloadBps,
-            uploadBps: snap.netUploadBps,
-            diskReadBps: snap.diskReadBps,
-            diskWriteBps: snap.diskWriteBps
-        )
-        metricHistory.append(point)
-        if metricHistory.count > 60 {
-            metricHistory.removeFirst(metricHistory.count - 60)
-        }
-
-        monitorTickCount += 1
-        if monitorTickCount == 1 || monitorTickCount % 2 == 0 {
-            refreshProcessTopLists()
-        }
-
-        if keepAwake.isActive && keepAwake.autoDisableOnLowBattery,
-           snap.hasBattery && !snap.isPluggedIn && snap.batteryPercent > 0 && snap.batteryPercent < 20 {
-            keepAwake.deactivate(showToast: false)
-            ToastHUDController.shared.show(
-                message: OmniL10n.loc("电量低于 20%，已自动暂停防休眠以节省电量"),
-                symbol: "battery.25",
-                accent: .orange
-            )
-        }
-
-        if batteryChargeAlertEnabled && snap.hasBattery {
-            if !snap.isPluggedIn || snap.batteryPercent < 75 {
-                didAlertBattery80 = false
-            } else if snap.isPluggedIn && snap.isCharging && snap.batteryPercent >= 80 && !didAlertBattery80 {
-                didAlertBattery80 = true
-                ToastHUDController.shared.show(
-                    message: OmniL10n.locf("电池已充至 %.0f%%，建议拔除电源以延长寿命", snap.batteryPercent),
-                    symbol: "battery.75",
-                    accent: .green
-                )
-            }
-        }
-    }
-
-    func applySanitizedPreviewNetwork(
-        localIP: String = "192.168.1.100",
-        primaryInterface: String = "en0",
-        vpnInterface: String? = "utun0",
-        vpnIP: String? = "198.18.0.1"
-    ) {
-        metrics.localIPAddress = localIP
-        metrics.primaryInterface = primaryInterface
-        metrics.vpnInterface = vpnInterface
-        metrics.vpnIPAddress = vpnIP
-    }
-
-    func refreshProcessTopLists() {
-        guard !isSamplingProcesses else { return }
-        isSamplingProcesses = true
-        let samplerBox = processSamplerBox
-        processSampleQueue.async { [weak self] in
-            let snap = samplerBox.sampler.sampleSnapshots(topLimit: 10, catalogLimit: 400)
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.topCPUProcesses = snap.byCPU
-                self.topMemoryProcesses = snap.byMemory
-                self.processCatalog = snap.catalog
-                self.isSamplingProcesses = false
-            }
-        }
-    }
-
-    func openProcessInspector(pid: Int32) {
-        inspectedProcessPID = pid
-        systemMonitorTab = 1
-        refreshProcessTopLists()
-        Task {
-            await trafficService.refreshProcessesAndConnections()
-            await refreshPorts()
-        }
-        openStandaloneTool(.systemMonitor)
-    }
-
-    func killAnyProcess(pid: Int32, name: String, force: Bool = false) {
-        let ok = PortScanner.killProcess(pid: pid, force: force)
-        if ok {
-            ToastHUDController.shared.show(
-                message: OmniL10n.locf("已终止进程 %@ (PID %@)", "\(name)", "\(pid)"),
-                symbol: "xmark.circle.fill",
-                accent: .red
-            )
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                self?.refreshProcessTopLists()
-            }
-        } else {
-            ToastHUDController.shared.show(
-                message: OmniL10n.loc("终止失败，可能需要更高权限"),
-                symbol: "exclamationmark.triangle.fill",
-                accent: .orange
-            )
-        }
-    }
-
-    // MARK: - Hotkey & Tool Triggers
-
-    func handleHotkey(_ action: HotkeyAction) {
-        switch action {
-        case .commandPalette:
-            onToggleCommandPalette?()
-        case .screenshotInteractive:
-            triggerScreenshot(mode: .interactive)
-        case .screenshotOCR:
-            triggerScreenshot(mode: .ocrOnly)
-        case .clipboardPicker:
-            onToggleClipboardPicker?()
-        case .colorPicker:
-            triggerColorPicker()
-        case .dropShelf:
-            onToggleDropShelf?()
-        case .trafficMonitor:
-            openStandaloneTool(.trafficMonitor)
-        case .packetCapture:
-            openStandaloneTool(.packetCapture)
-        case .translateSelection:
-            onTriggerTranslateSelection?()
-        case .screenshotTranslate:
-            triggerScreenshot(mode: .ocrTranslate)
-        case .rightClickMenu:
-            onTriggerRightClickMenu?()
-        case .tunnelManager:
-            openStandaloneTool(.tunnelManager)
-        case .scratchpad:
-            openStandaloneTool(.scratchpad)
-        case .focusTimer:
-            openStandaloneTool(.focusTimer)
-        case .screenRuler:
-            onClosePopover?()
-            onToggleScreenRuler?()
-        case .windowSwitcher:
-            onClosePopover?()
-            onToggleWindowSwitcher?()
-        case .shortcutCheatsheet:
-            onClosePopover?()
-            onToggleShortcutCheatsheet?()
-        case .screenRecorder:
-            if screenRecorderService.isRecording {
-                screenRecorderService.stopRecording()
-            } else {
-                onClosePopover?()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-                    guard let self else { return }
-                    self.screenshotService.startUnifiedRegionRecording(permissionManager: self.permissionManager)
-                }
-            }
-        case .toggleKeystrokeHUD:
-            onToggleKeystrokeHUD?()
-        case .miniCalendar:
-            openStandaloneTool(.miniCalendar)
-        case .aiAssistant:
-            openAIAssistant(openSetup: !isAIReady)
-        case .scrollingCapture:
-            triggerScrollingScreenshot()
-        case .regionWatchTranslate:
-            triggerRegionWatchTranslate()
-        case .inPlaceTranslate:
-            triggerInPlaceTranslation()
-        case .windowLeftHalf:
-            triggerWindowSnap(.leftHalf)
-        case .windowRightHalf:
-            triggerWindowSnap(.rightHalf)
-        case .windowTopHalf:
-            triggerWindowSnap(.topHalf)
-        case .windowBottomHalf:
-            triggerWindowSnap(.bottomHalf)
-        case .windowMaximize:
-            triggerWindowSnap(.maximize)
-        case .windowCenter:
-            triggerWindowSnap(.center)
-        }
-    }
-
-    func presentTranslation(text: String, sourceLabel: String = OmniL10n.loc("划词")) {
-        onClosePopover?()
-        if let onPresentTranslationText {
-            onPresentTranslationText(text, sourceLabel)
-        } else {
-            openStandaloneTool(.translator, initialInput: text)
-        }
-    }
-
-    func togglePopoverTile(_ tile: PopoverTileID) {
-        if let idx = popoverTileIDs.firstIndex(of: tile) {
-            if popoverTileIDs.count > 1 {
-                popoverTileIDs.remove(at: idx)
-            }
-        } else if popoverTileIDs.count < 8 {
-            popoverTileIDs.append(tile)
-        } else {
-            ToastHUDController.shared.show(message: OmniL10n.loc("托盘快捷宫格最多保留 8 项，请先取消一项再添加"), symbol: "square.grid.2x2", accent: .orange)
-        }
-    }
-
-    func recordRecentHubTool(_ id: String) {
-        recentHubToolIDs.removeAll { $0 == id }
-        recentHubToolIDs.insert(id, at: 0)
-        if recentHubToolIDs.count > 8 {
-            recentHubToolIDs = Array(recentHubToolIDs.prefix(8))
-        }
-    }
-
-    func togglePinnedHubTool(_ id: String) {
-        if let idx = pinnedHubToolIDs.firstIndex(of: id) {
-            pinnedHubToolIDs.remove(at: idx)
-        } else {
-            pinnedHubToolIDs.append(id)
-        }
-    }
-
-    func triggerPopoverTile(_ tile: PopoverTileID) {
-        switch tile {
-        case .screenshot: triggerScreenshot(mode: .interactive)
-        case .screenshotOCR: triggerScreenshot(mode: .ocrOnly)
-        case .screenshotTranslate: triggerScreenshot(mode: .ocrTranslate)
-        case .translateSelection: onTriggerTranslateSelection?()
-        case .tunnelManager: openStandaloneTool(.tunnelManager)
-        case .rightClickMenu: onTriggerRightClickMenu?()
-        case .colorPicker: triggerColorPicker()
-        case .clipboard: onToggleClipboardPicker?()
-        case .devJSON: openStandaloneTool(.devJSON)
-        case .devTimestamp: openStandaloneTool(.devTimestamp)
-        case .portManager: openStandaloneTool(.portManager)
-        case .packetCapture: openStandaloneTool(.packetCapture)
-        case .trafficMonitor: openStandaloneTool(.trafficMonitor)
-        case .appUninstaller: openStandaloneTool(.appUninstaller)
-        case .systemCleaner: openStandaloneTool(.systemCleaner)
-        case .dropShelf: onToggleDropShelf?()
-        case .focusTimer: openStandaloneTool(.focusTimer)
-        case .scratchpad: openStandaloneTool(.scratchpad)
-        case .appUpdater: openStandaloneTool(.appUpdater)
-        case .screenRuler: onClosePopover?(); onToggleScreenRuler?()
-        case .apiClient: openStandaloneTool(.apiClient)
-        case .pdfTools: openStandaloneTool(.pdfTools)
-        case .batchRename: openStandaloneTool(.batchRename)
-        case .lanShare: openStandaloneTool(.lanShare)
-        case .localServices: openStandaloneTool(.localServices)
-        case .screenRecorder: openStandaloneTool(.screenRecorder)
-        case .windowSwitcher: onClosePopover?(); onToggleWindowSwitcher?()
-        case .shortcutCheatsheet: onClosePopover?(); onToggleShortcutCheatsheet?()
-        case .inputPeripherals: openStandaloneTool(.inputPeripherals)
-        case .usbInspector: openStandaloneTool(.usbInspector)
-        case .diskLens: openStandaloneTool(.diskLens)
-        case .miniCalendar: openStandaloneTool(.miniCalendar)
-        case .aiAssistant: openAIAssistant(openSetup: !isAIReady)
-        case .scrollingCapture: triggerScrollingScreenshot()
-        case .regionWatchTranslate: triggerRegionWatchTranslate()
-        }
-    }
-
-    @ObservationIgnored private var aiQuickHUDController: AIQuickHUDController?
-
-    func presentAIQuickHUD(action: AIQuickActionKind, prompt: String, cgImage: CGImage? = nil, anchorPoint: NSPoint = NSEvent.mouseLocation) {
-        onClosePopover?()
-        let ctrl = aiQuickHUDController ?? AIQuickHUDController(appState: self)
-        aiQuickHUDController = ctrl
-        ctrl.present(action: action, prompt: prompt, cgImage: cgImage, anchorPoint: anchorPoint)
-    }
-
-    func confirmAndQuit() {
-        let hasLiveTask = screenRecorderService.isRecording
-            || packetCaptureService.isRunning
-            || tunnelService.activeTunnelCount > 0
-            || lanShareService.isRunning
-            || regionWatchTranslateService.isActive
-        guard hasLiveTask else {
-            NSApp.terminate(nil)
-            return
-        }
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = OmniL10n.loc("当前有进行中的录屏、抓包、穿透或快传任务，确定退出 OmniKit？")
-        alert.addButton(withTitle: OmniL10n.loc("退出"))
-        alert.addButton(withTitle: OmniL10n.loc("取消"))
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            NSApp.terminate(nil)
-        }
-    }
-
-    func openAIAssistant(
-        action: AIQuickActionKind? = nil,
-        initialInput: String? = nil,
-        autoRun: Bool = false,
-        openSetup: Bool = false
-    ) {
-        let hasSeedInput = initialInput.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
-        if hasSeedInput {
-            aiService.cancelCurrentRun()
-            aiService.archiveCurrentConversationIfNeeded()
-        }
-        if let action {
-            aiService.selectedAction = action
-        }
-        if let initialInput {
-            aiService.draftInput = initialInput
-        }
-        if openSetup {
-            aiService.requestExpandSetup = true
-        }
-        openStandaloneTool(.aiAssistant, initialInput: nil)
-        if autoRun {
-            aiService.startRun(action: aiService.selectedAction, input: aiService.draftInput, lang: appLanguage, resetThread: hasSeedInput)
-        }
-    }
-
-    func triggerOCRToAI() {
-        guard isAIReady else {
-            openAIAssistant(openSetup: true)
-            return
-        }
-        triggerScreenshot(mode: .ocrToAI)
-    }
-
-    func triggerVisionToAI() {
-        guard isAIReady else {
-            openAIAssistant(openSetup: true)
-            return
-        }
-        triggerScreenshot(mode: .visionToAI)
-    }
-
-    func askAIEnvironmentHandler() -> (@MainActor @Sendable (AIQuickActionKind, String) -> Void)? {
-        guard isAIReady else { return nil }
-        return { [weak self] action, input in
-            self?.openAIAssistant(action: action, initialInput: input, autoRun: true)
-        }
-    }
-
-    func shortcutLabel(for tile: PopoverTileID) -> String? {
-        switch tile {
-        case .screenshot: return hotkeyManager.activeDisplayLabel(for: .screenshotInteractive)
-        case .screenshotOCR: return hotkeyManager.activeDisplayLabel(for: .screenshotOCR)
-        case .screenshotTranslate: return hotkeyManager.activeDisplayLabel(for: .screenshotTranslate)
-        case .translateSelection: return hotkeyManager.activeDisplayLabel(for: .translateSelection)
-        case .tunnelManager: return hotkeyManager.activeDisplayLabel(for: .tunnelManager)
-        case .rightClickMenu: return hotkeyManager.activeDisplayLabel(for: .rightClickMenu)
-        case .colorPicker: return hotkeyManager.activeDisplayLabel(for: .colorPicker)
-        case .clipboard: return hotkeyManager.activeDisplayLabel(for: .clipboardPicker)
-        case .packetCapture: return hotkeyManager.activeDisplayLabel(for: .packetCapture)
-        case .trafficMonitor: return hotkeyManager.activeDisplayLabel(for: .trafficMonitor)
-        case .dropShelf: return hotkeyManager.activeDisplayLabel(for: .dropShelf)
-        case .focusTimer: return hotkeyManager.activeDisplayLabel(for: .focusTimer)
-        case .scratchpad: return hotkeyManager.activeDisplayLabel(for: .scratchpad)
-        case .screenRuler: return hotkeyManager.activeDisplayLabel(for: .screenRuler)
-        case .screenRecorder: return hotkeyManager.activeDisplayLabel(for: .screenRecorder)
-        case .windowSwitcher: return hotkeyManager.activeDisplayLabel(for: .windowSwitcher)
-        case .shortcutCheatsheet: return hotkeyManager.activeDisplayLabel(for: .shortcutCheatsheet)
-        case .aiAssistant: return hotkeyManager.activeDisplayLabel(for: .aiAssistant)
-        case .miniCalendar: return hotkeyManager.activeDisplayLabel(for: .miniCalendar)
-        case .scrollingCapture: return hotkeyManager.activeDisplayLabel(for: .scrollingCapture)
-        case .regionWatchTranslate: return hotkeyManager.activeDisplayLabel(for: .regionWatchTranslate)
-        case .portManager: return t("快查", "Quick")
-        default: return t("独立窗", "Window")
-        }
-    }
-
-    func openStandaloneTool(_ tool: StandaloneToolID, initialInput: String? = nil) {
-        onClosePopover?()
-        onOpenStandaloneTool?(tool, initialInput)
-    }
-
-    func openWorkspace(destination: WorkspaceDestination) {
-        onClosePopover?()
-        switch destination {
-        case .dashboard:
-            selectedDestination = .dashboard
-            onOpenWorkspace?()
-        case .settings:
-            openStandaloneTool(.settings(selectedSettingsTab))
-        case .module(let id):
-            if id == .aiAssistant {
-                openAIAssistant(openSetup: !isAIReady)
-            } else if let tool = StandaloneToolID.from(moduleID: id) {
-                openStandaloneTool(tool)
-            } else if id == .dropShelf {
-                onToggleDropShelf?()
-            }
-        }
-    }
-
-    func openSettings(tab: Int = 0) {
-        selectedSettingsTab = tab
-        onClosePopover?()
-        openStandaloneTool(.settings(tab))
-    }
-
-    func triggerScreenshot(mode: ScreenshotCaptureMode = .interactive, delaySeconds: Int = 0) {
-        onClosePopover?()
-        let delay = Double(max(0, delaySeconds)) + 0.12
-        if delaySeconds > 0 {
-            ToastHUDController.shared.show(
-                message: OmniL10n.locf("将在 %@ 秒后冻结屏幕截图…", "\(delaySeconds)"),
-                symbol: "timer",
-                accent: .pink
-            )
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self else { return }
-            self.screenshotService.startCapture(mode: mode, permissionManager: self.permissionManager)
-        }
-    }
-
-    func triggerRegionWatchTranslate() {
-        onClosePopover?()
-        if regionWatchTranslateService.isActive {
-            regionWatchTranslateService.stop()
-            return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-            guard let self else { return }
-            self.screenshotService.startUnifiedRegionWatchTranslate(permissionManager: self.permissionManager)
-        }
-    }
-
-    func triggerInPlaceTranslation() {
-        onClosePopover?()
-        let front = NSWorkspace.shared.frontmostApplication
-        let targetApp = (front?.bundleIdentifier != Bundle.main.bundleIdentifier)
-            ? front
-            : windowManager.lastExternalApplication
-        translationService.performInPlaceInputTranslation(
-            targetApp: targetApp,
-            clipboardMonitor: clipboardService
-        )
-    }
-
-    func triggerScrollingScreenshot() {
-        onClosePopover?()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-            guard let self else { return }
-            self.screenshotService.startScrollingCapture(permissionManager: self.permissionManager)
-        }
-    }
-
-    func triggerColorPicker() {
-        onClosePopover?()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-            guard let self else { return }
-            self.colorPickerService.pickColor(clipboard: self.clipboardService)
-        }
-    }
-
-    func triggerWindowSnap(_ action: WindowSnapAction) {
-        onClosePopover?()
-        windowManager.snapFrontmostWindow(action, permissionManager: permissionManager)
-    }
-
-    func triggerWindowUndo() {
-        onClosePopover?()
-        windowManager.undoLastSnap(permissionManager: permissionManager)
-    }
-
-    // MARK: - Ports
-
-    func refreshPorts() async {
-        guard !isScanningPorts else { return }
-        isScanningPorts = true
-        defer { isScanningPorts = false }
-        listeningPorts = await PortScanner.scanListeningPorts()
-    }
-
-    func killPortProcess(_ entry: PortEntry, force: Bool = false) async {
-        let ok = PortScanner.killProcess(pid: entry.pid, force: force)
-        if ok {
-            ToastHUDController.shared.show(
-                message: OmniL10n.locf("已终止 %@ (PID %@)", "\(entry.processName)", "\(entry.pid)"),
-                symbol: "xmark.circle.fill",
-                accent: .red
-            )
-            try? await Task.sleep(for: .milliseconds(250))
-            await refreshPorts()
-        } else {
-            ToastHUDController.shared.show(
-                message: OmniL10n.loc("终止失败，可能需要更高权限"),
-                symbol: "exclamationmark.triangle.fill",
-                accent: .orange
-            )
-        }
-    }
-
-    // MARK: - Hosts CRUD
-
-    func addHostsProfile(name: String) {
-        _ = hostsStore.addProfile(name: name)
-        hostsProfiles = hostsStore.profiles
-    }
-
-    func updateHostsProfile(_ profile: HostsProfile) {
-        hostsStore.updateProfile(profile)
-        hostsProfiles = hostsStore.profiles
-    }
-
-    func toggleHostsProfile(id: UUID) {
-        hostsStore.toggleProfile(id: id)
-        hostsProfiles = hostsStore.profiles
-    }
-
-    func deleteHostsProfile(id: UUID) {
-        hostsStore.deleteProfile(id: id)
-        hostsProfiles = hostsStore.profiles
-    }
-
-    // MARK: - Snippets CRUD
-
-    func addSnippet(title: String, keyword: String, category: String, content: String) {
-        _ = snippetStore.add(title: title, keyword: keyword, category: category, content: content)
-        snippets = snippetStore.snippets
-    }
-
-    func updateSnippet(_ item: SnippetItem) {
-        snippetStore.update(item)
-        snippets = snippetStore.snippets
-    }
-
-    func deleteSnippet(id: UUID) {
-        snippetStore.delete(id: id)
-        snippets = snippetStore.snippets
-    }
-
-    // MARK: - Right-Click Helper Config CRUD
-
-    func updateRightClickConfig(_ config: RightClickHelperConfig) {
-        rightClickConfig = config
-        rightClickConfigStore.save(config)
-    }
-
-    func addRightClickApp(_ app: RightClickManagedApp) {
-        var next = rightClickConfig
-        if let existingIdx = next.apps.firstIndex(where: { $0.appPath == app.appPath }) {
-            next.apps[existingIdx] = app
-        } else {
-            next.apps.append(app)
-        }
-        updateRightClickConfig(next)
-    }
-
-    func removeRightClickApp(id: UUID) {
-        var next = rightClickConfig
-        next.apps.removeAll { $0.id == id }
-        updateRightClickConfig(next)
-    }
-
-    func moveRightClickApp(id: UUID, direction: Int) {
-        var next = rightClickConfig
-        guard let idx = next.apps.firstIndex(where: { $0.id == id }) else { return }
-        let targetIdx = idx + direction
-        guard targetIdx >= 0 && targetIdx < next.apps.count else { return }
-        next.apps.swapAt(idx, targetIdx)
-        updateRightClickConfig(next)
-    }
-
-    @discardableResult
-    func rediscoverRightClickApps() -> Int {
-        let merged = RightClickHelperEngine.rediscoverMerge(existing: rightClickConfig)
-        if merged.addedCount > 0 {
-            updateRightClickConfig(merged.config)
-        }
-        return merged.addedCount
-    }
-
-    func addCustomNewFileTemplate(_ template: CustomNewFileTemplate) {
-        var next = rightClickConfig
-        next.templates.append(template)
-        updateRightClickConfig(next)
-    }
-
-    func removeCustomNewFileTemplate(id: String) {
-        var next = rightClickConfig
-        next.templates.removeAll { $0.id == id }
-        updateRightClickConfig(next)
-    }
-
-    // MARK: - Scratchpad CRUD
-
-    func updateScratchpadNote(_ note: ScratchpadNote) {
-        scratchpadStore.update(note, immediate: false)
-        scratchpadNotes = scratchpadStore.notes
-    }
-
-    func addScratchpadNote(title: String, content: String = "", accentHex: String = "#3B82F6") -> ScratchpadNote {
-        let created = scratchpadStore.add(title: title, content: content, accentHex: accentHex)
-        scratchpadNotes = scratchpadStore.notes
-        return created
-    }
-
-    func deleteScratchpadNote(id: UUID) {
-        scratchpadStore.delete(id: id)
-        scratchpadNotes = scratchpadStore.notes
-    }
-
-    // MARK: - Drop Shelf
-
-    func addDropShelfURLs(_ urls: [URL]) {
-        for url in urls where !dropShelfURLs.contains(url) {
-            dropShelfURLs.append(url)
-        }
-    }
-
-    func removeDropShelfURL(_ url: URL) {
-        dropShelfURLs.removeAll { $0 == url }
-    }
-
-    func clearDropShelf() {
-        dropShelfURLs.removeAll()
-    }
-
-    // MARK: - Window Workspace Presets
-
-    func saveCurrentWindowWorkspace(name: String) {
-        let entries = windowManager.captureCurrentWorkspaceEntries()
-        guard !entries.isEmpty else {
-            ToastHUDController.shared.show(message: OmniL10n.loc("未检测到可保存的外部应用窗口（需辅助功能权限）"), symbol: "macwindow", accent: .orange)
-            return
-        }
-        _ = windowWorkspaceStore.savePreset(name: name, entries: entries)
-        windowWorkspaces = windowWorkspaceStore.presets
-        ToastHUDController.shared.show(message: OmniL10n.locf("已保存工作区「%@」（共 %@ 个窗口）", "\(name)", "\(entries.count)"), symbol: "checkmark.circle.fill", accent: .green)
-    }
-
-    func applyWindowWorkspace(_ preset: WindowWorkspacePreset) {
-        onClosePopover?()
-        let result = windowManager.applyWorkspace(preset, permissionManager: permissionManager)
-        let msg: String
-        if result.skippedApps.isEmpty {
-            msg = OmniL10n.locf("已恢复工作区「%@」（对齐 %@ 个窗口）", "\(preset.name)", "\(result.restored)")
-        } else {
-            msg = OmniL10n.locf("已恢复工作区「%@」（对齐 %@ 个窗口 · %@ 个未运行已跳过）", "\(preset.name)", "\(result.restored)", "\(result.skippedApps.count)")
-        }
-        ToastHUDController.shared.show(message: msg, symbol: "macwindow.on.rectangle", accent: result.restored > 0 ? .indigo : .orange)
-    }
-
-    func deleteWindowWorkspace(id: UUID) {
-        windowWorkspaceStore.delete(id: id)
-        windowWorkspaces = windowWorkspaceStore.presets
-    }
-
-    // MARK: - Focus Mode, Workflows, Git Profiles & Diagnostics
-
-    func toggleFocusMode() {
-        focusModeService.toggle(appState: self)
-    }
-
-    func runWorkflowPipeline(_ pipeline: WorkflowPipeline) {
-        pipelineRunner.run(pipeline, appState: self)
-    }
-
-    @discardableResult
-    func saveWorkflowPipeline(_ pipeline: WorkflowPipeline) -> Bool {
-        let ok = pipelineStore.addOrUpdate(pipeline)
-        workflowPipelines = pipelineStore.pipelines
-        return ok
-    }
-
-    func removeWorkflowPipeline(id: UUID) {
-        pipelineStore.remove(id: id)
-        workflowPipelines = pipelineStore.pipelines
-    }
-
-    func resetDefaultWorkflowPipelines() {
-        pipelineStore.resetDefaults()
-        workflowPipelines = pipelineStore.pipelines
-    }
-
-    @discardableResult
-    func saveGitIdentityProfile(name: String, userName: String, userEmail: String, signingKey: String? = nil) -> Bool {
-        let created = gitIdentityStore.addOrUpdate(name: name, userName: userName, userEmail: userEmail, signingKey: signingKey)
-        gitProfiles = gitIdentityStore.profiles
-        return created != nil
-    }
-
-    func removeGitIdentityProfile(id: UUID) {
-        gitIdentityStore.remove(id: id)
-        gitProfiles = gitIdentityStore.profiles
-    }
-
-    func generateDiagnosticReport(extraNotes: String = "") -> String {
-        let arch: String = {
-            #if arch(arm64)
-            return "arm64"
-            #elseif arch(x86_64)
-            return "x86_64"
-            #else
-            return "unknown"
-            #endif
-        }()
-        let aiCategory: String = {
-            guard isEnabled(.aiAssistant) else { return "Disabled" }
-            if aiService.config.provider == .ollama || aiService.config.provider == .lmStudio || aiService.config.isLocalEndpoint {
-                return "Local / LAN Endpoint"
-            }
-            return "Remote / Cloud HTTPS Endpoint"
-        }()
-        let permList = SystemPermission.allCases.map { perm in
-            (title: perm.title, granted: permissionManager.isGranted(perm))
-        }
-        let ctx = DiagnosticReportContext(
-            appVersion: OmniKitMetadata.version,
-            buildNumber: OmniKitMetadata.buildNumber,
-            osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
-            architecture: arch,
-            enabledModuleCount: enabledModules.count,
-            totalModuleCount: ModuleID.allCases.count,
-            permissionSummary: permList,
-            aiEndpointCategory: aiCategory,
-            installedExtensionCount: installedExtensions.count,
-            workflowPipelineCount: workflowPipelines.count
-        )
-        return DiagnosticBundleEngine.generateSanitizedReport(ctx, extraNotes: extraNotes)
-    }
-
-    // MARK: - Role Presets & Sleep-Aware Power Management
-
-    func applyRolePreset(_ kind: RolePresetKind) {
-        let spec = RolePresetEngine.spec(for: kind)
-        isApplyingPreset = true
-        activeRolePreset = kind
-        enabledModules = spec.enabledModules
-        isApplyingPreset = false
-        popoverTileIDs = spec.popoverTiles
-        showCPUInMenuBar = spec.showCPU
-        showGPUInMenuBar = spec.showGPU
-        showMemoryInMenuBar = spec.showMemory
-        showNetInMenuBar = spec.showNet
-        showBatteryInMenuBar = spec.showBattery
-        ToastHUDController.shared.show(
-            message: OmniL10n.locf("已应用「%@」预设（已启用 %@ 个模块）", "\(OmniL10n.presetTitle(kind, lang: appLanguage))", "\(spec.enabledModules.count)"),
-            symbol: kind.sfSymbol,
-            accent: Color(hex: kind.accentHex)
-        )
-    }
-
-    func installSleepWakeObservers() {
-        shutdownPowerObservers()
-        let nc = NSWorkspace.shared.notificationCenter
-        let sleepNames: [NSNotification.Name] = [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification]
-        let wakeNames: [NSNotification.Name] = [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification]
-
-        for name in sleepNames {
-            let obs = nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.pauseBackgroundTelemetryForSleep()
-                }
-            }
-            sleepObservers.append(obs)
-        }
-        for name in wakeNames {
-            let obs = nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.resumeBackgroundTelemetryAfterWake()
-                }
-            }
-            sleepObservers.append(obs)
-        }
-    }
-
-    func shutdownPowerObservers() {
-        let nc = NSWorkspace.shared.notificationCenter
-        for obs in sleepObservers {
-            nc.removeObserver(obs)
-        }
-        sleepObservers.removeAll()
-    }
-
-    private func pauseBackgroundTelemetryForSleep() {
-        guard !isPowerPaused else { return }
-        isPowerPaused = true
-        stopMonitorTimer()
-        trafficService.stopPolling()
-        privacyGuardService.pauseForSleep()
-        clipboardService.stopMonitoring()
-        meetingReminderService.pauseForSleep()
-        windowManager.setDragSnapEnabled(false, permissionManager: permissionManager)
-        regionWatchTranslateService.stop()
-        onPowerSleepChanged?(true)
-    }
-
-    private func resumeBackgroundTelemetryAfterWake() {
-        guard isPowerPaused else { return }
-        isPowerPaused = false
-        syncServicesWithModules()
-        privacyGuardService.resumeFromSleep()
-        meetingReminderService.resumeFromSleep()
-        onPowerSleepChanged?(false)
     }
 
 }

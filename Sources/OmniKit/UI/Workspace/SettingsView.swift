@@ -33,6 +33,23 @@ struct SettingsView: View {
     @State private var newWorkflowTargetLang: TranslationLanguage? = nil
     @State private var showResetWorkflowsConfirm = false
     @State private var pendingDeleteWorkflow: WorkflowPipeline? = nil
+    @State private var showCreateSceneSheet = false
+    @State private var newSceneName = ""
+    @State private var newSceneFocus: Bool = false
+    @State private var newSceneKeepAwake: Bool = false
+    @State private var newSceneCollapseBar: Bool = true
+    @State private var newSceneWorkspaceID: UUID? = nil
+    @State private var newSceneWorkflowID: UUID? = nil
+    @State private var showCreateRuleSheet = false
+    @State private var newRuleName = ""
+    @State private var newRuleTriggerIndex = 0
+    @State private var newRuleActionIndex = 0
+    @State private var newRuleTargetSceneID: UUID? = nil
+    @State private var newRuleToastText = ""
+    @State private var newRuleThreshold = 20
+    @State private var newRuleHour = 9
+    @State private var newRuleMinute = 0
+    @State private var showAutomationLogs = false
     @State private var isImportingExtensionArchive = false
     @State private var showDiagnosticReviewSheet = false
     @State private var diagnosticNotesDraft = ""
@@ -805,6 +822,23 @@ struct SettingsView: View {
                                 selection: $appState.menuBarAutoRehideSeconds
                             )
                         }
+                        HStack(spacing: 10) {
+                            Text(OmniL10n.loc("分隔符样式："))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                            OmniSegmentedControl(
+                                options: [
+                                    ("|", "|"),
+                                    ("•", "•"),
+                                    ("·", "·"),
+                                    ("none", OmniL10n.loc("隐藏"))
+                                ],
+                                selection: $appState.menuBarDividerStyle
+                            )
+                        }
+                        Text(OmniL10n.loc("右键点击「<」图标可快速切换工作场景或打开菜单栏设置。"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1338,7 +1372,345 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+
+            // Workspace Scenes Card
+            OmniCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(OmniL10n.loc("工作场景模式 (Workspace Scenes)"))
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Spacer()
+                        OmniActionButton(title: OmniL10n.loc("新建场景"), systemImage: "plus", role: .primary, height: 24) {
+                            newSceneName = ""
+                            newSceneFocus = true
+                            newSceneKeepAwake = false
+                            newSceneCollapseBar = true
+                            newSceneWorkspaceID = nil
+                            newSceneWorkflowID = nil
+                            showCreateSceneSheet = true
+                        }
+                    }
+                    Text(OmniL10n.loc("一键联动专注模式、保持唤醒、菜单栏折叠、窗口布局与工作流。"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+
+                    ForEach(appState.automationService.scenes) { scene in
+                        HStack(spacing: 8) {
+                            Image(systemName: scene.sfSymbol)
+                                .foregroundStyle(.teal)
+                                .frame(width: 20)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(scene.name)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    if appState.automationService.activeSceneID == scene.id {
+                                        OmniBadge(text: OmniL10n.loc("当前"), color: .green, showDot: true)
+                                    }
+                                }
+                                Text(sceneSummary(scene))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            OmniActionButton(title: OmniL10n.loc("切换"), systemImage: "play.fill", role: .secondary, height: 22) {
+                                appState.activateWorkspaceScene(scene)
+                            }
+                            if !scene.isBuiltIn {
+                                Button {
+                                    appState.automationService.deleteScene(id: scene.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            // Event-Driven Automation Rules Card
+            OmniCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(OmniL10n.loc("事件触发自动化 (Event Triggers)"))
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Spacer()
+                        OmniActionButton(title: OmniL10n.loc("新建规则"), systemImage: "plus", role: .primary, height: 24) {
+                            newRuleName = ""
+                            newRuleTriggerIndex = 0
+                            newRuleActionIndex = 0
+                            newRuleTargetSceneID = appState.automationService.scenes.first?.id
+                            newRuleToastText = ""
+                            newRuleThreshold = 20
+                            newRuleHour = 9
+                            newRuleMinute = 0
+                            showCreateRuleSheet = true
+                        }
+                    }
+                    Text(OmniL10n.loc("监听外接显示器、电源切换、低电量、挂载磁盘与定时事件，自动执行场景或提醒。"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+
+                    ForEach(appState.automationService.rules) { rule in
+                        HStack(spacing: 8) {
+                            Toggle("", isOn: Binding(
+                                get: { rule.isEnabled },
+                                set: { _ in appState.automationService.toggleRule(id: rule.id) }
+                            ))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
+
+                            Image(systemName: rule.trigger.sfSymbol)
+                                .foregroundStyle(rule.isEnabled ? .orange : .secondary)
+                                .frame(width: 18)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(rule.name)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text("\(rule.trigger.title) → \(rule.action.title)")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            OmniActionButton(title: OmniL10n.loc("测试"), systemImage: "bolt.fill", role: .secondary, height: 22) {
+                                appState.automationService.testExecuteRule(rule)
+                            }
+                            Button {
+                                appState.automationService.deleteRule(id: rule.id)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
+                    }
+
+                    if !appState.automationService.recentLogs.isEmpty {
+                        DisclosureGroup(isExpanded: $showAutomationLogs) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(appState.automationService.recentLogs.prefix(10)) { log in
+                                    HStack {
+                                        Text(log.ruleName)
+                                            .font(.system(size: 11, weight: .medium))
+                                        Text(log.detail)
+                                            .font(.system(size: 10.5))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text(log.timestamp, style: .time)
+                                            .font(.system(size: 10, design: .monospaced))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+                            }
+                            .padding(.top, 4)
+                        } label: {
+                            Text(OmniL10n.loc("最近触发记录"))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            // Apple Shortcuts / URL Scheme Card
+            OmniCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(OmniL10n.loc("快捷指令与 URL Scheme (omnikit://)"))
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Spacer()
+                        OmniActionButton(title: OmniL10n.loc("打开快捷指令"), systemImage: "arrow.up.forward.app", role: .secondary, height: 24) {
+                            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.shortcuts") {
+                                NSWorkspace.shared.openApplication(at: url, configuration: .init())
+                            }
+                        }
+                    }
+                    Text(OmniL10n.loc("复制以下链接填入系统「快捷指令」的「打开 URL」，即可串联 OmniKit 原生能力。"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+
+                    let quickLinks: [(String, String)] = [
+                        (OmniL10n.loc("区域截图"), OmniURLSchemeEngine.urlString(for: .capture(mode: "region"))),
+                        (OmniL10n.loc("长截图"), OmniURLSchemeEngine.urlString(for: .capture(mode: "long"))),
+                        (OmniL10n.loc("切换专注模式"), OmniURLSchemeEngine.urlString(for: .focus(state: "toggle"))),
+                        (OmniL10n.loc("切换保持唤醒"), OmniURLSchemeEngine.urlString(for: .keepAwake(state: "toggle"))),
+                        (OmniL10n.loc("切换菜单栏折叠"), OmniURLSchemeEngine.urlString(for: .menuBar(state: "toggle")))
+                    ]
+                    ForEach(quickLinks, id: \.1) { entry in
+                        HStack(spacing: 8) {
+                            Text(entry.0)
+                                .font(.system(size: 12, weight: .medium))
+                                .frame(width: 130, alignment: .leading)
+                            Text(entry.1)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .textSelection(.enabled)
+                            Spacer()
+                            CopyActionButton(title: OmniL10n.loc("复制"), valueToCopy: entry.1)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(OmniPalette.subtleSurface(colorScheme)))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
+        .sheet(isPresented: $showCreateSceneSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(OmniL10n.loc("新建工作场景"))
+                    .font(.system(size: 15, weight: .semibold))
+                OmniTextField(placeholder: OmniL10n.loc("场景名称（如：写作模式）"), text: $newSceneName, monospaced: false)
+                Toggle(OmniL10n.loc("开启专注模式"), isOn: $newSceneFocus)
+                Toggle(OmniL10n.loc("开启保持唤醒"), isOn: $newSceneKeepAwake)
+                Toggle(OmniL10n.loc("收起菜单栏折叠区"), isOn: $newSceneCollapseBar)
+                if !appState.windowWorkspaces.isEmpty {
+                    Picker(OmniL10n.loc("窗口布局"), selection: $newSceneWorkspaceID) {
+                        Text(OmniL10n.loc("不更改")).tag(UUID?.none)
+                        ForEach(appState.windowWorkspaces) { ws in
+                            Text(ws.name).tag(UUID?.some(ws.id))
+                        }
+                    }
+                }
+                if !appState.workflowPipelines.isEmpty {
+                    Picker(OmniL10n.loc("附加工作流"), selection: $newSceneWorkflowID) {
+                        Text(OmniL10n.loc("无")).tag(UUID?.none)
+                        ForEach(appState.workflowPipelines) { wf in
+                            Text(wf.name).tag(UUID?.some(wf.id))
+                        }
+                    }
+                }
+                HStack {
+                    Spacer()
+                    OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary) { showCreateSceneSheet = false }
+                    OmniActionButton(title: OmniL10n.loc("保存"), role: .primary) {
+                        let name = newSceneName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !name.isEmpty else { return }
+                        appState.automationService.addScene(WorkspaceScene(
+                            name: name,
+                            sfSymbol: "sparkles.rectangle.stack",
+                            windowWorkspaceID: newSceneWorkspaceID,
+                            focusModeEnabled: newSceneFocus,
+                            keepAwakeEnabled: newSceneKeepAwake,
+                            menuBarCollapsed: newSceneCollapseBar,
+                            workflowPipelineID: newSceneWorkflowID,
+                            isBuiltIn: false
+                        ))
+                        showCreateSceneSheet = false
+                    }
+                    .disabled(newSceneName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(20)
+            .frame(width: 420)
+        }
+        .sheet(isPresented: $showCreateRuleSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(OmniL10n.loc("新建自动化规则"))
+                    .font(.system(size: 15, weight: .semibold))
+                OmniTextField(placeholder: OmniL10n.loc("规则名称"), text: $newRuleName, monospaced: false)
+                Picker(OmniL10n.loc("触发条件"), selection: $newRuleTriggerIndex) {
+                    Text(OmniL10n.loc("外接显示器连接")).tag(0)
+                    Text(OmniL10n.loc("外接显示器断开")).tag(1)
+                    Text(OmniL10n.loc("接入电源适配器")).tag(2)
+                    Text(OmniL10n.loc("切换为电池供电")).tag(3)
+                    Text(OmniL10n.loc("电量低于阈值")).tag(4)
+                    Text(OmniL10n.loc("每天定时")).tag(5)
+                }
+                if newRuleTriggerIndex == 4 {
+                    Stepper(OmniL10n.locf("电量阈值：%@%%", "\(newRuleThreshold)"), value: $newRuleThreshold, in: 5...50, step: 5)
+                } else if newRuleTriggerIndex == 5 {
+                    HStack {
+                        Stepper(OmniL10n.locf("时：%02d", newRuleHour), value: $newRuleHour, in: 0...23)
+                        Stepper(OmniL10n.locf("分：%02d", newRuleMinute), value: $newRuleMinute, in: 0...59, step: 5)
+                    }
+                }
+                Picker(OmniL10n.loc("执行动作"), selection: $newRuleActionIndex) {
+                    Text(OmniL10n.loc("切换工作场景")).tag(0)
+                    Text(OmniL10n.loc("开启专注模式")).tag(1)
+                    Text(OmniL10n.loc("开启保持唤醒")).tag(2)
+                    Text(OmniL10n.loc("收起菜单栏折叠区")).tag(3)
+                    Text(OmniL10n.loc("弹出提示")).tag(4)
+                }
+                if newRuleActionIndex == 0 {
+                    Picker(OmniL10n.loc("目标场景"), selection: $newRuleTargetSceneID) {
+                        ForEach(appState.automationService.scenes) { sc in
+                            Text(sc.name).tag(UUID?.some(sc.id))
+                        }
+                    }
+                } else if newRuleActionIndex == 4 {
+                    OmniTextField(placeholder: OmniL10n.loc("提示文案"), text: $newRuleToastText, monospaced: false)
+                }
+                HStack {
+                    Spacer()
+                    OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary) { showCreateRuleSheet = false }
+                    OmniActionButton(title: OmniL10n.loc("保存"), role: .primary) {
+                        let name = newRuleName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !name.isEmpty else { return }
+                        let trigger: AutomationTriggerKind = {
+                            switch newRuleTriggerIndex {
+                            case 1: return .externalDisplayDisconnected
+                            case 2: return .powerAdapterConnected
+                            case 3: return .batteryPowerSwitched
+                            case 4: return .batteryLow(threshold: newRuleThreshold)
+                            case 5: return .dailyTime(hour: newRuleHour, minute: newRuleMinute)
+                            default: return .externalDisplayConnected
+                            }
+                        }()
+                        let action: AutomationActionKind = {
+                            switch newRuleActionIndex {
+                            case 1: return .setFocusMode(true)
+                            case 2: return .setKeepAwake(true)
+                            case 3: return .setMenuBarCollapsed(true)
+                            case 4:
+                                let msg = newRuleToastText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                return .showToast(msg.isEmpty ? name : msg)
+                            default:
+                                let sid = newRuleTargetSceneID ?? appState.automationService.scenes.first?.id ?? AutomationTriggerEngine.deepCodingSceneID
+                                return .activateScene(sid)
+                            }
+                        }()
+                        appState.automationService.addRule(AutomationRule(
+                            name: name,
+                            isEnabled: true,
+                            trigger: trigger,
+                            action: action
+                        ))
+                        showCreateRuleSheet = false
+                    }
+                    .disabled(newRuleName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(20)
+            .frame(width: 440)
+        }
+    }
+
+    private func sceneSummary(_ scene: WorkspaceScene) -> String {
+        var parts: [String] = []
+        if let f = scene.focusModeEnabled {
+            parts.append(f ? OmniL10n.loc("开启专注模式") : OmniL10n.loc("退出专注模式"))
+        }
+        if let a = scene.keepAwakeEnabled {
+            parts.append(a ? OmniL10n.loc("开启保持唤醒") : OmniL10n.loc("关闭保持唤醒"))
+        }
+        if let c = scene.menuBarCollapsed {
+            parts.append(c ? OmniL10n.loc("收起菜单栏折叠区") : OmniL10n.loc("展开菜单栏折叠区"))
+        }
+        return parts.isEmpty ? OmniL10n.loc("自定义联动") : parts.joined(separator: " · ")
     }
 
     private func cleanupPendingTempRoot() {

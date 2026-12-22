@@ -122,6 +122,17 @@ cat > "$CONTENTS_DIR/Info.plist" << EOF
     <string>OmniKit 极简日历需要读取系统日程，以便展示今日排期与一键加入线上会议。</string>
     <key>NSCalendarsUsageDescription</key>
     <string>OmniKit 极简日历需要读取系统日程，以便展示今日排期与一键加入线上会议。</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.omnikit.app.deeplink</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>omnikit</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 EOF

@@ -568,6 +568,19 @@ extension AppState {
             ))
         }
 
+        for scene in automationService.scenes {
+            actions.append(CommandAction(
+                id: "scene.\(scene.id.uuidString)",
+                title: OmniL10n.locf("场景：%@", scene.name),
+                subtitle: OmniL10n.loc("一键切换工作场景、专注与菜单栏状态"),
+                category: OmniL10n.loc("工作场景"),
+                sfSymbol: scene.sfSymbol,
+                shortcutLabel: "SC",
+                keywords: ["scene", "mode", OmniL10n.loc("工作场景"), scene.name],
+                payload: "scene:\(scene.id.uuidString)"
+            ))
+        }
+
         actions.append(CommandAction(
             id: "cmd.hub",
             title: OmniL10n.loc("全部工具中心"),
@@ -739,6 +752,12 @@ extension AppState {
             if let uuid = UUID(uuidString: raw),
                let pipeline = workflowPipelines.first(where: { $0.id == uuid }) {
                 runWorkflowPipeline(pipeline)
+            }
+        } else if payload.hasPrefix("scene:") {
+            let raw = String(payload.dropFirst("scene:".count))
+            if let uuid = UUID(uuidString: raw),
+               let scene = automationService.scenes.first(where: { $0.id == uuid }) {
+                activateWorkspaceScene(scene)
             }
         } else if payload == "action:hub" {
             openWorkspace(destination: .dashboard)

@@ -57,9 +57,38 @@ final class InputPeripheralsService {
             syncTextExpanderMonitor()
         }
     }
+    var snippetExpansionEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(snippetExpansionEnabled, forKey: Keys.snippetExpansionEnabled)
+            syncTextExpanderMonitor()
+        }
+    }
+    var snippetTriggerPrefix: String {
+        didSet {
+            let trimmed = snippetTriggerPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolved = trimmed.isEmpty ? ";" : trimmed
+            if snippetTriggerPrefix != resolved {
+                snippetTriggerPrefix = resolved
+                return
+            }
+            UserDefaults.standard.set(resolved, forKey: Keys.snippetTriggerPrefix)
+        }
+    }
     var textRules: [TextExpansionRule] = []
     private(set) var tapError: String?
     private var isModuleEnabled: Bool = true
+    @ObservationIgnored var snippetsProvider: (() -> [SnippetItem])?
+
+    var hasAccessibilityPermission: Bool {
+        AXIsProcessTrusted()
+    }
+
+    private static let passwordManagerBundleIDs: Set<String> = [
+        "com.1password.1password",
+        "com.apple.Passwords",
+        "com.bitwarden.desktop",
+        "org.keepassxc.keepassxc"
+    ]
 
     @ObservationIgnored private var appActivateObserver: NSObjectProtocol?
     @ObservationIgnored private var keyDownGlobalMonitor: Any?
@@ -72,6 +101,8 @@ final class InputPeripheralsService {
         static let showSwitchToast = "omnikit.input.showToast"
         static let mouseScrollConfig = "omnikit.mouse.scrollConfig"
         static let textExpanderEnabled = "omnikit.textExpander.enabled"
+        static let snippetExpansionEnabled = "omnikit.textExpander.snippetsEnabled"
+        static let snippetTriggerPrefix = "omnikit.textExpander.snippetPrefix"
     }
 
     init(storageDirectory: URL, smokeTestMode: Bool = false) {
@@ -84,6 +115,8 @@ final class InputPeripheralsService {
         self.autoSwitchInputEnabled = defaults.object(forKey: Keys.autoSwitchInput) as? Bool ?? false
         self.showSwitchToast = defaults.object(forKey: Keys.showSwitchToast) as? Bool ?? false
         self.textExpanderEnabled = defaults.object(forKey: Keys.textExpanderEnabled) as? Bool ?? false
+        self.snippetExpansionEnabled = defaults.object(forKey: Keys.snippetExpansionEnabled) as? Bool ?? false
+        self.snippetTriggerPrefix = defaults.string(forKey: Keys.snippetTriggerPrefix) ?? ";"
 
         if let raw = defaults.data(forKey: Keys.mouseScrollConfig),
            let decoded = try? JSONDecoder().decode(MouseScrollConfig.self, from: raw) {
@@ -107,7 +140,12 @@ final class InputPeripheralsService {
     func setModuleEnabled(_ enabled: Bool) {
         isModuleEnabled = enabled
         if !enabled {
-            shutdown()
+            if let appActivateObserver {
+                NSWorkspace.shared.notificationCenter.removeObserver(appActivateObserver)
+                self.appActivateObserver = nil
+            }
+            teardownScrollTap()
+            syncTextExpanderMonitor()
         } else {
             syncAppObserver()
             syncScrollTap()
@@ -343,7 +381,8 @@ final class InputPeripheralsService {
             NSEvent.removeMonitor(keyDownGlobalMonitor)
             self.keyDownGlobalMonitor = nil
         }
-        guard isModuleEnabled, !smokeTestMode, textExpanderEnabled, AXIsProcessTrusted() else { return }
+        let shouldRun = (isModuleEnabled && textExpanderEnabled) || snippetExpansionEnabled
+        guard !smokeTestMode, shouldRun, AXIsProcessTrusted() else { return }
 
         keyDownGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let chars = event.characters
@@ -356,7 +395,17 @@ final class InputPeripheralsService {
     }
 
     private func handleGlobalKey(characters: String?, flags: NSEvent.ModifierFlags, keyCode: UInt16) {
-        guard textExpanderEnabled, !isApplyingExpansion else { return }
+        let shouldRun = (isModuleEnabled && textExpanderEnabled) || snippetExpansionEnabled
+        guard shouldRun, !isApplyingExpansion else { return }
+        guard !IsSecureEventInputEnabled() else {
+            typedBuffer = ""
+            return
+        }
+        let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        if frontBundle == Bundle.main.bundleIdentifier || Self.passwordManagerBundleIDs.contains(frontBundle) {
+            typedBuffer = ""
+            return
+        }
         if flags.contains(.command) || flags.contains(.control) || flags.contains(.option) {
             typedBuffer = ""
             return
@@ -365,7 +414,7 @@ final class InputPeripheralsService {
             if !typedBuffer.isEmpty { typedBuffer.removeLast() }
             return
         }
-        if keyCode == 36 || keyCode == 48 || keyCode == 53 { // Return, Tab, Esc
+        if [36, 76, 48, 53, 123, 124, 125, 126].contains(keyCode) { // Return, Enter, Tab, Esc, Arrows
             typedBuffer = ""
             return
         }
@@ -379,13 +428,34 @@ final class InputPeripheralsService {
         }
 
         let clipText = NSPasteboard.general.string(forType: .string) ?? ""
-        if let match = TextExpanderEngine.matchSuffix(buffer: typedBuffer, rules: textRules, clipboardText: clipText) {
+        if isModuleEnabled && textExpanderEnabled,
+           let match = TextExpanderEngine.matchSuffix(buffer: typedBuffer, rules: textRules, clipboardText: clipText) {
             typedBuffer = ""
-            performTextReplacement(triggerLength: match.rule.trigger.count, replacement: match.expanded)
+            let rendered = TextExpanderEngine.expandTemplate(match.rule.expansion, clipboardText: clipText)
+            performTextReplacement(
+                triggerLength: match.rule.trigger.count,
+                replacement: rendered.text,
+                cursorOffsetFromEnd: rendered.cursorOffsetFromEnd ?? 0
+            )
+            return
+        }
+        if snippetExpansionEnabled,
+           let snippetMatch = TextExpanderEngine.matchTrigger(
+               in: typedBuffer,
+               snippets: snippetsProvider?() ?? [],
+               defaultPrefix: snippetTriggerPrefix
+           ) {
+            typedBuffer = ""
+            let rendered = TextExpanderEngine.expandTemplate(snippetMatch.snippet.content, clipboardText: clipText)
+            performTextReplacement(
+                triggerLength: snippetMatch.triggerLength,
+                replacement: rendered.text,
+                cursorOffsetFromEnd: rendered.cursorOffsetFromEnd ?? 0
+            )
         }
     }
 
-    private func performTextReplacement(triggerLength: Int, replacement: String) {
+    private func performTextReplacement(triggerLength: Int, replacement: String, cursorOffsetFromEnd: Int = 0) {
         isApplyingExpansion = true
         let pb = NSPasteboard.general
         let hadExistingItems = !(pb.pasteboardItems ?? []).isEmpty
@@ -406,6 +476,7 @@ final class InputPeripheralsService {
         pb.clearContents()
         pb.setString(replacement, forType: .string)
 
+        let leftSteps = min(256, max(0, cursorOffsetFromEnd))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
             let vDown = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
             vDown?.flags = .maskCommand
@@ -413,6 +484,18 @@ final class InputPeripheralsService {
             vUp?.flags = .maskCommand
             vDown?.post(tap: .cghidEventTap)
             vUp?.post(tap: .cghidEventTap)
+
+            if leftSteps > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                    for _ in 0..<leftSteps {
+                        if let lDown = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_LeftArrow), keyDown: true),
+                           let lUp = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_LeftArrow), keyDown: false) {
+                            lDown.post(tap: .cghidEventTap)
+                            lUp.post(tap: .cghidEventTap)
+                        }
+                    }
+                }
+            }
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
                 guard let self else { return }

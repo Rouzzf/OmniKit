@@ -70,15 +70,16 @@ final class MenuBarController: NSObject {
             let toggle = NSStatusBar.system.statusItem(withLength: 24)
             toggle.button?.target = self
             toggle.button?.action = #selector(handleCollapseToggle)
+            toggle.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
             collapseToggleItem = toggle
         }
         if collapseSpacerItem == nil {
             let spacer = NSStatusBar.system.statusItem(withLength: 14)
-            spacer.button?.title = "|"
             spacer.button?.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
             spacer.button?.alphaValue = 0.55
             collapseSpacerItem = spacer
         }
+        collapseSpacerItem?.button?.title = (appState.menuBarDividerStyle == "none") ? "" : appState.menuBarDividerStyle
         if appState.enableMenuBarHoverExpand, let btn = collapseToggleItem?.button {
             if collapseHoverTracker == nil {
                 let tracker = CollapseHoverTrackerView(frame: btn.bounds)
@@ -119,9 +120,63 @@ final class MenuBarController: NSObject {
     }
 
     @objc private func handleCollapseToggle() {
+        if NSApp.currentEvent?.type == .rightMouseUp, let button = collapseToggleItem?.button {
+            showCollapseContextMenu(from: button)
+            return
+        }
         isMenuBarCollapsed.toggle()
         UserDefaults.standard.set(isMenuBarCollapsed, forKey: collapsedDefaultsKey)
         applyCollapseState()
+    }
+
+    private func showCollapseContextMenu(from button: NSStatusBarButton) {
+        let menu = NSMenu()
+        let toggleTitle = isMenuBarCollapsed ? OmniL10n.loc("展开菜单栏图标") : OmniL10n.loc("收纳菜单栏图标")
+        let toggleItem = NSMenuItem(title: toggleTitle, action: #selector(toggleCollapseFromMenu), keyEquivalent: "")
+        toggleItem.target = self
+        menu.addItem(toggleItem)
+
+        let scenes = appState.automationService.scenes
+        if !scenes.isEmpty {
+            menu.addItem(.separator())
+            let header = NSMenuItem(title: OmniL10n.loc("工作场景"), action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
+            for scene in scenes {
+                let item = NSMenuItem(title: scene.name, action: #selector(activateSceneFromMenu(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = scene.id
+                if appState.automationService.activeSceneID == scene.id {
+                    item.state = .on
+                }
+                menu.addItem(item)
+            }
+        }
+
+        menu.addItem(.separator())
+        let prefsItem = NSMenuItem(title: OmniL10n.loc("菜单栏设置…"), action: #selector(openMenuBarSettingsFromMenu), keyEquivalent: "")
+        prefsItem.target = self
+        menu.addItem(prefsItem)
+
+        NSMenu.popUpContextMenu(menu, with: NSApp.currentEvent ?? NSEvent(), for: button)
+    }
+
+    @objc private func toggleCollapseFromMenu() {
+        isMenuBarCollapsed.toggle()
+        UserDefaults.standard.set(isMenuBarCollapsed, forKey: collapsedDefaultsKey)
+        applyCollapseState()
+    }
+
+    @objc private func activateSceneFromMenu(_ sender: NSMenuItem) {
+        guard let sceneID = sender.representedObject as? UUID,
+              let scene = appState.automationService.scenes.first(where: { $0.id == sceneID }) else {
+            return
+        }
+        appState.activateWorkspaceScene(scene)
+    }
+
+    @objc private func openMenuBarSettingsFromMenu() {
+        appState.openSettings(tab: 2)
     }
 
     private func applyCollapseState() {

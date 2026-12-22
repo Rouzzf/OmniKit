@@ -768,6 +768,44 @@ struct SnippetsView: View {
                         }
                     }
                 }
+
+                // Global Text Expander Control Strip
+                HStack(spacing: 10) {
+                    Toggle(
+                        OmniL10n.loc("全局文本片段自动展开"),
+                        isOn: Bindable(appState.inputPeripheralsService).snippetExpansionEnabled
+                    )
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .font(.system(size: 12, weight: .medium))
+
+                    if appState.inputPeripheralsService.snippetExpansionEnabled {
+                        if appState.inputPeripheralsService.hasAccessibilityPermission {
+                            OmniBadge(text: OmniL10n.loc("已就绪"), color: .green, showDot: true)
+                        } else {
+                            Button {
+                                appState.openSettings(tab: 5)
+                            } label: {
+                                OmniBadge(text: OmniL10n.loc("需辅助功能权限"), color: .orange, showDot: true)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Spacer()
+
+                    Text(OmniL10n.loc("默认前缀"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                    OmniSegmentedControl(
+                        options: TextExpanderEngine.supportedPrefixes.map { ($0, $0) },
+                        selection: Bindable(appState.inputPeripheralsService).snippetTriggerPrefix
+                    )
+                    .fixedSize()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.04)))
             }
             .padding(16)
 
@@ -789,7 +827,14 @@ struct SnippetsView: View {
                                         Text(item.title)
                                             .font(.system(size: 14, weight: .semibold))
                                         OmniBadge(text: item.category, color: .accentColor)
-                                        ShortcutBadge(text: item.keyword)
+                                        if let trigger = TextExpanderEngine.effectiveTrigger(
+                                            for: item.keyword,
+                                            defaultPrefix: appState.inputPeripheralsService.snippetTriggerPrefix
+                                        ) {
+                                            ShortcutBadge(text: trigger)
+                                        } else {
+                                            ShortcutBadge(text: item.keyword)
+                                        }
                                         Spacer()
                                         if appState.isAIReady {
                                             OmniActionButton(title: OmniL10n.loc("AI 解释"), systemImage: "sparkles", role: .secondary, height: 26) {
@@ -834,7 +879,39 @@ struct SnippetsView: View {
                     OmniTextField(placeholder: OmniL10n.loc("分类（如：Shell / Git）"), text: $newCategory, monospaced: false)
                 }
                 OmniCodeEditor(title: OmniL10n.loc("命令 / 代码内容"), text: $newContent, showPasteClear: true, showLineNumbers: false)
-                    .frame(height: 160)
+                    .frame(height: 150)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(TextExpanderEngine.supportedVariables, id: \.token) { variable in
+                            Button {
+                                newContent.append(variable.token)
+                            } label: {
+                                Text("\(variable.label) \(variable.token)")
+                                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                if newContent.contains("{{") {
+                    let preview = TextExpanderEngine.expandTemplate(
+                        newContent,
+                        clipboardText: NSPasteboard.general.string(forType: .string) ?? "clipboard"
+                    )
+                    Text(OmniL10n.locf("展开预览：%@", preview.text))
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .padding(7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.04)))
+                }
 
                 HStack {
                     Spacer()

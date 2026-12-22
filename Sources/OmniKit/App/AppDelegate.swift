@@ -321,6 +321,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.mainMenu = mainMenu
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            appState.handleDeepLink(url)
+        }
+    }
+
     @objc private func openSettingsMenu() {
         appState.openSettings(tab: 0)
     }
