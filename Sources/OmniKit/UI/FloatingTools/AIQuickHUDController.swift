@@ -10,6 +10,7 @@ final class AIQuickHUDController: NSObject, NSWindowDelegate {
     private var panel: NSPanel?
     private var escMonitor: Any?
     private var previousExternalApp: NSRunningApplication?
+    private var currentSourceText: String = ""
 
     deinit {
         if let escMonitor {
@@ -33,6 +34,7 @@ final class AIQuickHUDController: NSObject, NSWindowDelegate {
             previousExternalApp = front
         }
 
+        currentSourceText = (cgImage == nil) ? prompt : ""
         let p = ensurePanel()
         p.appearance = appState.appearanceMode.nsAppearance
         positionPanel(p, near: anchorPoint, width: 460, height: 360)
@@ -106,6 +108,14 @@ final class AIQuickHUDController: NSObject, NSWindowDelegate {
         if let panel { return panel }
         let view = AIQuickHUDView(
             appState: appState,
+            sourceTextProvider: { [weak self] in self?.currentSourceText ?? "" },
+            canReplaceProvider: { [weak self] in
+                guard let self else { return false }
+                return self.previousExternalApp != nil && !self.currentSourceText.isEmpty
+            },
+            onReplaceOriginal: { [weak self] replacement in
+                self?.replaceSelectionAndClose(with: replacement)
+            },
             onPromote: { [weak self] in
                 guard let self else { return }
                 self.appState.aiService.promoteQuickHUDToMainThread()
@@ -136,6 +146,45 @@ final class AIQuickHUDController: NSObject, NSWindowDelegate {
         return p
     }
 
+    private func replaceSelectionAndClose(with replacement: String) {
+        guard !replacement.isEmpty else { return }
+        let targetApp = previousExternalApp
+        let pb = NSPasteboard.general
+        let savedPlain = pb.string(forType: .string)
+        let clipMonitor = appState.clipboardService
+        clipMonitor.isSuppressed = true
+
+        close(restoreFocus: false)
+        if let targetApp, !targetApp.isTerminated {
+            targetApp.activate(options: [])
+        }
+
+        pb.clearContents()
+        pb.setString(replacement, forType: .string)
+        let swapChangeCount = pb.changeCount
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak clipMonitor] in
+            let src = CGEventSource(stateID: .hidSystemState)
+            if let down = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: true),
+               let up = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: false) {
+                down.flags = .maskCommand
+                up.flags = .maskCommand
+                down.post(tap: .cghidEventTap)
+                up.post(tap: .cghidEventTap)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+                if pb.changeCount == swapChangeCount {
+                    pb.clearContents()
+                    if let savedPlain {
+                        pb.setString(savedPlain, forType: .string)
+                    }
+                }
+                clipMonitor?.syncChangeCount()
+                clipMonitor?.isSuppressed = false
+            }
+        }
+    }
+
     private func positionPanel(_ panel: NSPanel, near point: NSPoint, width: CGFloat, height: CGFloat) {
         let vf = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame
             ?? NSScreen.main?.visibleFrame
@@ -151,12 +200,21 @@ final class AIQuickHUDController: NSObject, NSWindowDelegate {
 private struct AIQuickHUDView: View {
     @Environment(\.colorScheme) private var colorScheme
     let appState: AppState
+    let sourceTextProvider: () -> String
+    let canReplaceProvider: () -> Bool
+    let onReplaceOriginal: (String) -> Void
     let onPromote: () -> Void
     let onClose: () -> Void
 
     @State private var showReasoning = false
+    @State private var showDiff = false
 
     private var ai: AIAssistantService { appState.aiService }
+    private var sourceText: String { sourceTextProvider() }
+    private var canShowDiff: Bool {
+        ai.quickHUDImagePreview == nil && !sourceText.isEmpty && !ai.quickHUDOutput.isEmpty
+            && InlineDiffEngine.hasMeaningfulDiff(original: sourceText, revised: ai.quickHUDOutput)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -243,7 +301,11 @@ private struct AIQuickHUDView: View {
                         }
                         .padding(.vertical, 8)
                     } else if !ai.quickHUDOutput.isEmpty {
-                        OmniMarkdownView(markdown: ai.quickHUDOutput, appLanguage: appState.appLanguage)
+                        if showDiff && canShowDiff {
+                            inlineDiffView(original: sourceText, revised: ai.quickHUDOutput)
+                        } else {
+                            OmniMarkdownView(markdown: ai.quickHUDOutput, appLanguage: appState.appLanguage)
+                        }
                     }
                 }
                 .padding(14)
@@ -253,9 +315,19 @@ private struct AIQuickHUDView: View {
 
             HStack(spacing: 8) {
                 OmniActionButton(title: OmniL10n.loc("转入完整对话"), systemImage: "arrow.up.forward.app", role: .secondary, height: 26, action: onPromote)
+                if canShowDiff {
+                    OmniPillToggle(title: OmniL10n.loc("对比差异"), isOn: $showDiff, systemImage: "arrow.left.arrow.right")
+                        .fixedSize()
+                }
                 Spacer()
                 if !ai.quickHUDOutput.isEmpty {
                     CopyActionButton(title: OmniL10n.loc("复制回答"), valueToCopy: ai.quickHUDOutput, toastMessage: OmniL10n.loc("已复制 AI 回答"), compact: true)
+                }
+                if canReplaceProvider() && !ai.quickHUDOutput.isEmpty && !ai.quickHUDIsRunning {
+                    OmniActionButton(title: OmniL10n.loc("替换原文"), systemImage: "arrow.uturn.down.circle.fill", role: .primary, height: 26) {
+                        onReplaceOriginal(ai.quickHUDOutput)
+                    }
+                    .fixedSize()
                 }
             }
             .padding(.horizontal, 14)
@@ -266,5 +338,31 @@ private struct AIQuickHUDView: View {
         .omniGlassSurface(RoundedRectangle(cornerRadius: 15, style: .continuous), material: .regularMaterial)
         .preferredColorScheme(appState.appearanceMode.colorScheme)
         .environment(\.omniLanguage, appState.appLanguage)
+    }
+
+    @ViewBuilder
+    private func inlineDiffView(original: String, revised: String) -> some View {
+        let segments = InlineDiffEngine.diff(original: original, revised: revised)
+        let combined: AttributedString = segments.reduce(into: AttributedString()) { acc, seg in
+            var piece = AttributedString(seg.text)
+            switch seg.op {
+            case .equal:
+                piece.foregroundColor = .primary
+            case .delete:
+                piece.foregroundColor = .red
+                piece.backgroundColor = .red.opacity(0.16)
+                piece.strikethroughStyle = .single
+            case .insert:
+                piece.foregroundColor = .green
+                piece.backgroundColor = .green.opacity(0.16)
+            }
+            acc.append(piece)
+        }
+        Text(combined)
+            .font(.system(size: 12.5))
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
     }
 }

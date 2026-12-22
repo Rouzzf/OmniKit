@@ -15,6 +15,7 @@ struct ScreenRecordingRecord: Identifiable, Codable, Sendable {
     let frameCount: Int
     let fileSizeBytes: Int64
     let createdAt: Date
+    let clickEvents: [RecordingClickEvent]?
 
     init(
         id: UUID = UUID(),
@@ -23,7 +24,8 @@ struct ScreenRecordingRecord: Identifiable, Codable, Sendable {
         durationSeconds: TimeInterval,
         frameCount: Int,
         fileSizeBytes: Int64,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        clickEvents: [RecordingClickEvent]? = nil
     ) {
         self.id = id
         self.url = url
@@ -32,6 +34,7 @@ struct ScreenRecordingRecord: Identifiable, Codable, Sendable {
         self.frameCount = frameCount
         self.fileSizeBytes = fileSizeBytes
         self.createdAt = createdAt
+        self.clickEvents = clickEvents
     }
 }
 
@@ -400,6 +403,9 @@ final class ScreenRecorderService {
     @ObservationIgnored private var activeFormat: ScreenRecordingFormat = .gif
     @ObservationIgnored private var activeConfigSnapshot = ScreenRecordingConfig()
     @ObservationIgnored private var activeRecordingScreen: NSScreen?
+    @ObservationIgnored private var activeCaptureScreenRect: CGRect?
+    @ObservationIgnored private var recordedClickEvents: [RecordingClickEvent] = []
+    @ObservationIgnored private let clickMonitorBag = ClickMonitorBag()
     @ObservationIgnored private let historyURL: URL
 
     init() {
@@ -605,6 +611,10 @@ final class ScreenRecorderService {
         let currentFormat = activeFormat
         let snapshotCfg = activeConfigSnapshot
         let exportScreen = activeRecordingScreen
+        let capturedClicks = recordedClickEvents
+        recordedClickEvents = []
+        activeCaptureScreenRect = nil
+        clickMonitorBag.remove()
         guard let outputURL = activeOutputURL, let currentCoordinator else {
             lastError = OmniL10n.loc("未采集到画面，请重试")
             return
@@ -637,7 +647,8 @@ final class ScreenRecorderService {
                     format: currentFormat,
                     durationSeconds: finalDuration,
                     frameCount: finalFrames,
-                    fileSizeBytes: size
+                    fileSizeBytes: size,
+                    clickEvents: capturedClicks.isEmpty ? nil : capturedClicks
                 )
                 history.insert(rec, at: 0)
                 persistHistory()
@@ -717,7 +728,47 @@ final class ScreenRecorderService {
         }
     }
 
+    /// Exports a Screen Studio-style MP4 with smooth click-zoom motion, rounded corners, and gradient backdrop.
+    @discardableResult
+    func exportStudioRecord(_ record: ScreenRecordingRecord, config: RecordingStudioConfig) async -> Bool {
+        guard record.format == .mp4, !isExporting else { return false }
+        isExporting = true
+        defer { isExporting = false }
+        do {
+            let outputURL = try await ScreenRecorderEngine.exportStudioVideo(
+                sourceURL: record.url,
+                clicks: record.clickEvents ?? [],
+                config: config
+            )
+            let attrs = try? FileManager.default.attributesOfItem(atPath: outputURL.path)
+            let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+            let exported = ScreenRecordingRecord(
+                url: outputURL,
+                format: .mp4,
+                durationSeconds: record.durationSeconds,
+                frameCount: record.frameCount,
+                fileSizeBytes: size
+            )
+            history.insert(exported, at: 0)
+            persistHistory()
+            ToastHUDController.shared.show(
+                message: OmniL10n.locf("美化运镜视频已导出 %@", "\(outputURL.lastPathComponent)"),
+                symbol: "wand.and.stars",
+                accent: .purple
+            )
+            return true
+        } catch {
+            ToastHUDController.shared.show(
+                message: OmniL10n.locf("运镜导出失败：%@", "\(error.localizedDescription)"),
+                symbol: "exclamationmark.triangle",
+                accent: .red
+            )
+            return false
+        }
+    }
+
     func shutdown() {
+        clickMonitorBag.remove()
         cleanupCountdownMonitors()
         CameraOverlayController.shared.hide()
         keystrokeHUDController?.preferredScreen = nil
@@ -843,6 +894,31 @@ final class ScreenRecorderService {
         activeConfigSnapshot = config
         activeFormat = config.format
         activeRecordingScreen = screen
+        recordedClickEvents = []
+        if let crop = cropLocalRect {
+            activeCaptureScreenRect = CGRect(
+                x: screen.frame.minX + crop.minX,
+                y: screen.frame.minY + crop.minY,
+                width: crop.width,
+                height: crop.height
+            )
+        } else {
+            activeCaptureScreenRect = screen.frame
+        }
+        clickMonitorBag.install(enabled: config.format == .mp4) { [weak self] point in
+            Task { @MainActor [weak self] in
+                guard let self, self.isRecording, !self.isPaused,
+                      let rect = self.activeCaptureScreenRect,
+                      rect.width > 1, rect.height > 1,
+                      rect.contains(point) else { return }
+                let normX = (point.x - rect.minX) / rect.width
+                let normY = (point.y - rect.minY) / rect.height
+                let t = self.activeResumeDate.map { self.accumulatedActiveSeconds + Date().timeIntervalSince($0) } ?? self.elapsedSeconds
+                if self.recordedClickEvents.count < 500 {
+                    self.recordedClickEvents.append(RecordingClickEvent(timeSeconds: t, normX: normX, normY: normY))
+                }
+            }
+        }
         let outputURL = makeOutputURL(format: config.format)
         activeOutputURL = outputURL
 
@@ -1462,5 +1538,35 @@ private struct RecordingResultOverlayView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(OmniPalette.borderColor(colorScheme), lineWidth: 0.9)
         )
+    }
+}
+
+private final class ClickMonitorBag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var monitor: Any?
+
+    func install(enabled: Bool, onClick: @escaping @Sendable (NSPoint) -> Void) {
+        remove()
+        guard enabled else { return }
+        let mon = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { _ in
+            onClick(NSEvent.mouseLocation)
+        }
+        lock.lock()
+        monitor = mon
+        lock.unlock()
+    }
+
+    func remove() {
+        lock.lock()
+        let m = monitor
+        monitor = nil
+        lock.unlock()
+        if let m {
+            NSEvent.removeMonitor(m)
+        }
+    }
+
+    deinit {
+        remove()
     }
 }

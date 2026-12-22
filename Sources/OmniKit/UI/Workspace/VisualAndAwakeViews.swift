@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ScreenshotHubView: View {
     let appState: AppState
+    @State private var showClearHistoryConfirm = false
 
     var body: some View {
         ScrollView {
@@ -90,19 +91,110 @@ struct ScreenshotHubView: View {
 
                 OmniCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(OmniL10n.loc("贴图交互说明 (Snipaste 风格)"))
-                            .font(.system(size: 13.5, weight: .semibold))
+                        HStack {
+                            Text(OmniL10n.loc("贴图交互说明 (Snipaste 风格)"))
+                                .font(.system(size: 13.5, weight: .semibold))
+                            Spacer()
+                            if appState.screenshotService.hasClickThroughPins {
+                                OmniActionButton(title: OmniL10n.loc("恢复所有穿透贴图"), systemImage: "cursorarrow", role: .primary, height: 24) {
+                                    appState.screenshotService.disableAllPinClickThrough()
+                                }
+                            }
+                        }
                         VStack(alignment: .leading, spacing: 6) {
                             Text(OmniL10n.loc("• 在悬浮贴图任意位置按住鼠标左键即可顺滑拖拽移动"))
-                            Text(OmniL10n.loc("• 鼠标滚轮直接缩放贴图尺寸 (25%~300%)，右键菜单可调 100%/75%/50% 透明度与保存 PNG"))
+                            Text(OmniL10n.loc("• 鼠标滚轮直接缩放贴图尺寸 (25%~300%)，右键菜单可调透明度、水平翻转与保存 PNG"))
+                            Text(OmniL10n.loc("• 支持开启「鼠标穿透 (叠图对比)」，穿透期间点击右上角恢复浮条即可还原"))
                             Text(OmniL10n.loc("• 双击贴图、按 Esc 或 ⌘W 即可快速销毁"))
                         }
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                     }
                 }
+
+                // Lossless Screenshot History Card
+                OmniCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(OmniL10n.loc("最近截图历史 (无损二次编辑)"))
+                                .font(.system(size: 13.5, weight: .semibold))
+                            OmniBadge(text: "\(appState.screenshotService.historyEntries.count)/20", color: .pink)
+                            Spacer()
+                            if !appState.screenshotService.historyEntries.isEmpty {
+                                OmniActionButton(title: OmniL10n.loc("清空"), systemImage: "trash", role: .destructive, height: 24) {
+                                    showClearHistoryConfirm = true
+                                }
+                            }
+                        }
+                        if appState.screenshotService.historyEntries.isEmpty {
+                            Text(OmniL10n.loc("暂无历史截图。完成区域截图或长截图后将自动保留原图，方便随时重开美化、贴图或识字。"))
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 6)
+                        } else {
+                            LazyVStack(spacing: 8) {
+                                ForEach(appState.screenshotService.historyEntries) { entry in
+                                    HStack(spacing: 10) {
+                                        if let imgURL = appState.screenshotService.historyStore.imageURL(for: entry),
+                                           let nsImg = NSImage(contentsOf: imgURL) {
+                                            Image(nsImage: nsImg)
+                                                .resizable()
+                                                .aspectRatio(contentMode: .fill)
+                                                .frame(width: 64, height: 42)
+                                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                                        }
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(entry.label)
+                                                .font(.system(size: 12.5, weight: .semibold))
+                                            HStack(spacing: 6) {
+                                                Text("\(entry.width) × \(entry.height) px")
+                                                    .font(.system(size: 10.5, design: .monospaced))
+                                                    .foregroundStyle(.secondary)
+                                                Text(entry.createdAt, style: .relative)
+                                                    .font(.system(size: 10.5))
+                                                    .foregroundStyle(.tertiary)
+                                            }
+                                        }
+                                        Spacer()
+                                        OmniActionButton(title: OmniL10n.loc("美化"), systemImage: "photo.artframe", role: .secondary, height: 24) {
+                                            appState.screenshotService.reopenHistoryEntryForBeautify(entry)
+                                        }
+                                        OmniActionButton(title: OmniL10n.loc("贴图"), systemImage: "pin.fill", role: .secondary, height: 24) {
+                                            appState.screenshotService.pinHistoryEntry(entry)
+                                        }
+                                        OmniActionButton(title: "OCR", systemImage: "text.viewfinder", role: .secondary, height: 24) {
+                                            appState.screenshotService.ocrHistoryEntry(entry)
+                                        }
+                                        OmniActionButton(title: OmniL10n.loc("复制"), systemImage: "doc.on.doc", role: .secondary, height: 24) {
+                                            appState.screenshotService.copyHistoryEntry(entry)
+                                        }
+                                        Button {
+                                            appState.screenshotService.deleteHistoryEntry(id: entry.id)
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    .padding(8)
+                                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.035)))
+                                }
+                            }
+                        }
+                    }
+                }
             }
             .padding(16)
+        }
+        .alert(OmniL10n.loc("确认清空截图历史？"), isPresented: $showClearHistoryConfirm) {
+            Button(OmniL10n.loc("取消"), role: .cancel) {}
+            Button(OmniL10n.loc("清空"), role: .destructive) {
+                appState.screenshotService.clearHistory()
+            }
+        } message: {
+            Text(OmniL10n.loc("将永久删除本地保留的最多 20 张原图快照。"))
         }
         .onAppear {
             appState.permissionManager.refresh()

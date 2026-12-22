@@ -1,6 +1,8 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
+import Observation
 import OmniKitCore
 @preconcurrency import ScreenCaptureKit
 import UniformTypeIdentifiers
@@ -18,16 +20,27 @@ enum ScreenshotCaptureMode {
     case watchTranslate
 }
 
+@Observable
 @MainActor
 final class ScreenshotService {
-    private var overlayWindow: ScreenshotOverlayWindow?
-    private var pinControllers: [PinWindowController] = []
-    private var ocrWindowController: OCRResultWindowController?
-    private var longCapturePreviewController: LongCaptureResultWindowController?
-    private var beautifierController: ScreenshotBeautifierWindowController?
-    private var quickAccessController: ScreenshotQuickAccessController?
-    private var pendingPipelineFinish: (() -> Void)?
-    var shouldShowQuickAccess: (() -> Bool)?
+    @ObservationIgnored private var overlayWindow: ScreenshotOverlayWindow?
+    @ObservationIgnored private var pinControllers: [PinWindowController] = []
+    @ObservationIgnored private let ghostExitPill = PinGhostExitPillController()
+    @ObservationIgnored private var ocrWindowController: OCRResultWindowController?
+    @ObservationIgnored private var longCapturePreviewController: LongCaptureResultWindowController?
+    @ObservationIgnored private var beautifierController: ScreenshotBeautifierWindowController?
+    @ObservationIgnored private var quickAccessController: ScreenshotQuickAccessController?
+    @ObservationIgnored private var pendingPipelineFinish: (() -> Void)?
+    @ObservationIgnored var shouldShowQuickAccess: (() -> Bool)?
+    @ObservationIgnored let historyStore: ScreenshotHistoryStore
+
+    private(set) var historyEntries: [ScreenshotHistoryEntry] = []
+    private(set) var hasClickThroughPins: Bool = false
+
+    init(storageDirectory: URL? = nil) {
+        self.historyStore = ScreenshotHistoryStore(storageDirectory: storageDirectory, maxEntries: 20)
+        self.historyEntries = historyStore.entries
+    }
 
     private func cancelPendingPipelineCapture() {
         let finish = pendingPipelineFinish
@@ -36,12 +49,12 @@ final class ScreenshotService {
         overlayWindow?.closeOverlay()
         overlayWindow = nil
     }
-    private var isCapturing = false
-    private lazy var scrollingCaptureService: ScrollingCaptureService = {
+    @ObservationIgnored private var isCapturing = false
+    @ObservationIgnored private lazy var scrollingCaptureService: ScrollingCaptureService = {
         let service = ScrollingCaptureService()
         service.onFinish = { [weak self] image, wasSingleFrameStatic in
             guard let self else { return }
-            self.copyImageToPasteboard(image, showQuickAccess: false)
+            self.copyImageToPasteboard(image, showQuickAccess: false, historyLabel: OmniL10n.loc("长截图"), sourceMode: "long")
             self.showLongCapturePreview(image, wasSingleFrameStatic: wasSingleFrameStatic)
         }
         return service
@@ -59,19 +72,19 @@ final class ScreenshotService {
         startCapture(mode: .watchTranslate, permissionManager: permissionManager)
     }
 
-    var onStartRegionRecording: ((CGRect, NSScreen) -> Void)?
-    var onStartRegionWatchTranslate: ((CGRect, NSScreen) -> Void)?
-    var onPickColorHex: ((String) -> Void)?
-    var onSendURLToDropShelf: ((URL) -> Void)?
-    var onOCRTextToScratchpad: ((String) -> Void)?
-    var onOCRTextToSnippet: ((String) -> Void)?
-    var onTranslateText: ((String, String) -> Void)?
+    @ObservationIgnored var onStartRegionRecording: ((CGRect, NSScreen) -> Void)?
+    @ObservationIgnored var onStartRegionWatchTranslate: ((CGRect, NSScreen) -> Void)?
+    @ObservationIgnored var onPickColorHex: ((String) -> Void)?
+    @ObservationIgnored var onSendURLToDropShelf: ((URL) -> Void)?
+    @ObservationIgnored var onOCRTextToScratchpad: ((String) -> Void)?
+    @ObservationIgnored var onOCRTextToSnippet: ((String) -> Void)?
+    @ObservationIgnored var onTranslateText: ((String, String) -> Void)?
     /// Line-by-line translator used by the in-place screenshot translation overlay. Wired by AppState.
-    var translateTextProvider: ((String) async -> String?)?
-    private var translatedOverlayController: TranslatedImageOverlayController?
-    var onOCRTextToAI: ((String, AIQuickActionKind) -> Void)?
-    var onImageToAI: ((CGImage) -> Void)?
-    var isAIEnabled: (() -> Bool)?
+    @ObservationIgnored var translateTextProvider: ((String) async -> String?)?
+    @ObservationIgnored private var translatedOverlayController: TranslatedImageOverlayController?
+    @ObservationIgnored var onOCRTextToAI: ((String, AIQuickActionKind) -> Void)?
+    @ObservationIgnored var onImageToAI: ((CGImage) -> Void)?
+    @ObservationIgnored var isAIEnabled: (() -> Bool)?
 
     func startCapture(mode: ScreenshotCaptureMode, permissionManager: PermissionManager) {
         guard !isCapturing else { return }
@@ -324,7 +337,14 @@ final class ScreenshotService {
         return rep.representation(using: .png, properties: [:])
     }
 
-    func copyImageToPasteboard(_ cgImage: CGImage, showQuickAccess: Bool = true) {
+    func copyImageToPasteboard(
+        _ cgImage: CGImage,
+        showQuickAccess: Bool = true,
+        historyLabel: String? = nil,
+        sourceMode: String = "region"
+    ) {
+        let shouldRecord = showQuickAccess || historyLabel != nil
+        let label = historyLabel ?? OmniL10n.loc("区域截图")
         Task { @MainActor [weak self] in
             guard let pngData = await Task.detached(priority: .userInitiated, operation: {
                 Self.encodePNGData(from: cgImage)
@@ -332,6 +352,16 @@ final class ScreenshotService {
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setData(pngData, forType: .png)
+            if shouldRecord, let self {
+                _ = self.historyStore.record(
+                    pngData: pngData,
+                    width: cgImage.width,
+                    height: cgImage.height,
+                    label: label,
+                    sourceMode: sourceMode
+                )
+                self.historyEntries = self.historyStore.entries
+            }
             ToastHUDController.shared.show(message: OmniL10n.loc("截图已复制到剪贴板"), symbol: "camera.viewfinder", accent: .pink)
             if showQuickAccess {
                 self?.presentQuickAccessIfEnabled(cgImage, pngData: pngData, alreadyCopied: true)
@@ -514,9 +544,67 @@ final class ScreenshotService {
             }
         ) { [weak self] closed in
             self?.pinControllers.removeAll { $0 === closed }
+            self?.refreshClickThroughStatus()
+        }
+        controller.onClickThroughChanged = { [weak self] _ in
+            self?.refreshClickThroughStatus()
         }
         pinControllers.append(controller)
         controller.showPin()
+    }
+
+    func disableAllPinClickThrough() {
+        for pin in pinControllers where pin.isClickThrough {
+            pin.setClickThrough(false)
+        }
+        refreshClickThroughStatus()
+        ToastHUDController.shared.show(message: OmniL10n.loc("已恢复所有贴图鼠标交互"), symbol: "cursorarrow", accent: .green)
+    }
+
+    private func refreshClickThroughStatus() {
+        let active = pinControllers.contains(where: { $0.isClickThrough })
+        hasClickThroughPins = active
+        ghostExitPill.setVisible(active) { [weak self] in
+            self?.disableAllPinClickThrough()
+        }
+    }
+
+    func loadHistoryImage(for entry: ScreenshotHistoryEntry) -> CGImage? {
+        guard let url = historyStore.imageURL(for: entry),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return nil
+        }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    func reopenHistoryEntryForBeautify(_ entry: ScreenshotHistoryEntry) {
+        guard let img = loadHistoryImage(for: entry) else { return }
+        openBeautifier(for: img)
+    }
+
+    func pinHistoryEntry(_ entry: ScreenshotHistoryEntry) {
+        guard let img = loadHistoryImage(for: entry) else { return }
+        pinCenteredImage(img)
+    }
+
+    func ocrHistoryEntry(_ entry: ScreenshotHistoryEntry) {
+        guard let img = loadHistoryImage(for: entry) else { return }
+        performOCR(on: img)
+    }
+
+    func copyHistoryEntry(_ entry: ScreenshotHistoryEntry) {
+        guard let img = loadHistoryImage(for: entry) else { return }
+        copyImageToPasteboard(img, showQuickAccess: false)
+    }
+
+    func deleteHistoryEntry(id: UUID) {
+        historyStore.delete(id: id)
+        historyEntries = historyStore.entries
+    }
+
+    func clearHistory() {
+        historyStore.clearAll()
+        historyEntries = historyStore.entries
     }
 
     func performOCR(on cgImage: CGImage) {

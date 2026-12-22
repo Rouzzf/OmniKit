@@ -9,6 +9,7 @@ struct ScreenRecorderView: View {
     @Environment(\.omniOpenTool) private var omniOpenTool
     let appState: AppState
     @State private var trimTarget: ScreenRecordingRecord?
+    @State private var studioTarget: ScreenRecordingRecord?
     @State private var pendingTrashRecord: ScreenRecordingRecord?
 
     private var recorder: ScreenRecorderService {
@@ -249,6 +250,9 @@ struct ScreenRecorderView: View {
                                             NSWorkspace.shared.open(rec.url)
                                         }
                                         if rec.format == .mp4 {
+                                            OmniActionButton(title: OmniL10n.loc("运镜美化"), systemImage: "wand.and.stars", role: .secondary, height: 24) {
+                                                studioTarget = rec
+                                            }
                                             OmniActionButton(title: OmniL10n.loc("裁剪"), systemImage: "scissors", role: .secondary, height: 24) {
                                                 trimTarget = rec
                                             }
@@ -310,6 +314,97 @@ struct ScreenRecorderView: View {
                 trimTarget = nil
             }
         }
+        .sheet(item: $studioTarget) { rec in
+            RecordingStudioExportSheet(record: rec) { config in
+                let _ = await recorder.exportStudioRecord(rec, config: config)
+                studioTarget = nil
+            } onCancel: {
+                studioTarget = nil
+            }
+        }
+    }
+}
+
+private struct RecordingStudioExportSheet: View {
+    let record: ScreenRecordingRecord
+    let onExport: (RecordingStudioConfig) async -> Void
+    let onCancel: () -> Void
+
+    @State private var zoomScale: Double = 1.5
+    @State private var backdrop: RecordingStudioBackdrop = .midnight
+    @State private var roundedCorners = true
+    @State private var isExporting = false
+
+    private var clickCount: Int {
+        record.clickEvents?.count ?? 0
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label(OmniL10n.loc("运镜与背景美化导出"), systemImage: "wand.and.stars")
+                    .font(.system(size: 15, weight: .semibold))
+                Spacer()
+                OmniBadge(text: OmniL10n.locf("%@ 个点击关键帧", "\(clickCount)"), color: clickCount > 0 ? .purple : .secondary)
+            }
+
+            if clickCount == 0 {
+                Text(OmniL10n.loc("该录制未记录鼠标点击轨迹，将仅应用背景与圆角美化。"))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(OmniL10n.loc("点击自动缩放倍率"))
+                    .font(.system(size: 12, weight: .medium))
+                OmniSegmentedControl(
+                    options: [
+                        (1.0, OmniL10n.loc("不缩放")),
+                        (1.5, "1.5×"),
+                        (1.8, "1.8×")
+                    ],
+                    selection: $zoomScale
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(OmniL10n.loc("渐变背景风格"))
+                    .font(.system(size: 12, weight: .medium))
+                OmniSegmentedControl(
+                    options: RecordingStudioBackdrop.allCases.map { ($0, $0.title) },
+                    selection: $backdrop
+                )
+            }
+
+            Toggle(OmniL10n.loc("启用视频圆角与留白边框"), isOn: $roundedCorners)
+                .font(.system(size: 12.5))
+
+            HStack {
+                Spacer()
+                OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary, action: onCancel)
+                    .disabled(isExporting)
+                OmniActionButton(
+                    title: isExporting ? OmniL10n.loc("正在导出…") : OmniL10n.loc("导出美化 MP4"),
+                    systemImage: "sparkles",
+                    role: .primary
+                ) {
+                    isExporting = true
+                    let cfg = RecordingStudioConfig(
+                        zoomScale: zoomScale,
+                        backdrop: backdrop,
+                        paddingRatio: (backdrop != .none && roundedCorners) ? 0.06 : 0.0,
+                        cornerRadius: (backdrop != .none && roundedCorners) ? 18 : 0
+                    )
+                    Task {
+                        await onExport(cfg)
+                        isExporting = false
+                    }
+                }
+                .disabled(isExporting)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
     }
 }
 

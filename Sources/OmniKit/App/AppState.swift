@@ -49,7 +49,7 @@ final class AppState {
     let hotkeyManager = HotkeyManager()
     let keepAwake = KeepAwakeService()
     let windowManager = WindowManagerService()
-    let screenshotService = ScreenshotService()
+    let screenshotService: ScreenshotService
     let regionWatchTranslateService = RegionWatchTranslateService()
     let trafficService = NetworkTrafficService()
     let packetCaptureService = PacketCaptureService()
@@ -395,6 +395,7 @@ final class AppState {
         self.appSupportDirectory = supportDir
 
         self.clipboardService = ClipboardMonitorService(storageDirectory: supportDir)
+        self.screenshotService = ScreenshotService(storageDirectory: supportDir)
         self.colorPickerService = ColorPickerService(storageDirectory: supportDir)
         self.hostsStore = HostsStore(storageDirectory: supportDir)
         self.snippetStore = SnippetStore(storageDirectory: supportDir)

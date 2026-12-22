@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import CoreGraphics
+import CoreImage
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -286,5 +287,119 @@ public enum ScreenRecorderEngine {
         if writer.status == .failed {
             throw ScreenRecorderError.writerFailed(writer.error?.localizedDescription ?? OmniL10n.loc("编码写入失败"))
         }
+    }
+
+    /// Exports a Screen Studio-style MP4 with optional smooth click-zoom motion, rounded corners, and gradient backdrop.
+    public static func exportStudioVideo(
+        sourceURL: URL,
+        clicks: [RecordingClickEvent],
+        config: RecordingStudioConfig
+    ) async throws -> URL {
+        let asset = AVURLAsset(url: sourceURL)
+        let baseName = sourceURL.deletingPathExtension().lastPathComponent
+        let dir = sourceURL.deletingLastPathComponent()
+        var outURL = dir.appendingPathComponent("\(baseName)_studio.mp4")
+        var counter = 2
+        while FileManager.default.fileExists(atPath: outURL.path) {
+            outURL = dir.appendingPathComponent("\(baseName)_studio_\(counter).mp4")
+            counter += 1
+        }
+
+        let capturedClicks = clicks
+        let capturedConfig = config
+
+        let composition = AVMutableVideoComposition(asset: asset) { request in
+            let source = request.sourceImage
+            let extent = source.extent
+            let timeSec = CMTimeGetSeconds(request.compositionTime)
+            let state = RecordingCameraMotionEngine.viewport(
+                at: timeSec.isFinite ? timeSec : 0,
+                clicks: capturedClicks,
+                config: capturedConfig
+            )
+
+            // 1. Crop & scale zoomed region back to full frame extent
+            let cropRect = RecordingCameraMotionEngine.cropRect(for: extent.size, state: state)
+                .offsetBy(dx: extent.minX, dy: extent.minY)
+            let cropped = source.cropped(to: cropRect)
+            let scaleX = extent.width / max(1, cropRect.width)
+            let scaleY = extent.height / max(1, cropRect.height)
+            let zoomed = cropped
+                .transformed(by: CGAffineTransform(translationX: -cropRect.minX, y: -cropRect.minY))
+                .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+                .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
+                .cropped(to: extent)
+
+            guard capturedConfig.backdrop != .none else {
+                request.finish(with: zoomed, context: nil)
+                return
+            }
+
+            // 2. Render studio gradient backdrop
+            let grad = CIFilter(name: "CILinearGradient")!
+            let sRGB = capturedConfig.backdrop.startRGB
+            let eRGB = capturedConfig.backdrop.endRGB
+            grad.setValue(CIVector(x: extent.minX, y: extent.maxY), forKey: "inputPoint0")
+            grad.setValue(CIColor(red: sRGB.r, green: sRGB.g, blue: sRGB.b), forKey: "inputColor0")
+            grad.setValue(CIVector(x: extent.maxX, y: extent.minY), forKey: "inputPoint1")
+            grad.setValue(CIColor(red: eRGB.r, green: eRGB.g, blue: eRGB.b), forKey: "inputColor1")
+            let bgImage = (grad.outputImage ?? CIImage(color: .black)).cropped(to: extent)
+
+            // 3. Inset video with padding & rounded corners
+            let padX = extent.width * capturedConfig.paddingRatio
+            let padY = extent.height * capturedConfig.paddingRatio
+            let targetW = max(16, extent.width - padX * 2)
+            let targetH = max(16, extent.height - padY * 2)
+            let fitScale = min(targetW / max(1, extent.width), targetH / max(1, extent.height))
+            let drawW = extent.width * fitScale
+            let drawH = extent.height * fitScale
+            let drawX = extent.minX + (extent.width - drawW) / 2
+            let drawY = extent.minY + (extent.height - drawH) / 2
+            let targetRect = CGRect(x: drawX, y: drawY, width: drawW, height: drawH)
+
+            let scaledForeground = zoomed
+                .transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+                .transformed(by: CGAffineTransform(scaleX: fitScale, y: fitScale))
+                .transformed(by: CGAffineTransform(translationX: drawX, y: drawY))
+                .cropped(to: targetRect)
+
+            let maskedFG: CIImage
+            if capturedConfig.cornerRadius > 0.5,
+               let roundGen = CIFilter(name: "CIRoundedRectangleGenerator"),
+               let blend = CIFilter(name: "CIBlendWithMask") {
+                roundGen.setValue(CIVector(cgRect: targetRect), forKey: "inputExtent")
+                roundGen.setValue(capturedConfig.cornerRadius * fitScale, forKey: "inputRadius")
+                roundGen.setValue(CIColor.white, forKey: "inputColor")
+                let mask = (roundGen.outputImage ?? CIImage(color: .white)).cropped(to: targetRect)
+                blend.setValue(scaledForeground, forKey: kCIInputImageKey)
+                blend.setValue(CIImage(color: .clear).cropped(to: targetRect), forKey: kCIInputBackgroundImageKey)
+                blend.setValue(mask, forKey: kCIInputMaskImageKey)
+                maskedFG = blend.outputImage ?? scaledForeground
+            } else {
+                maskedFG = scaledForeground
+            }
+
+            let composited = maskedFG.composited(over: bgImage).cropped(to: extent)
+            request.finish(with: composited, context: nil)
+        }
+
+        guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
+            throw ScreenRecorderError.destinationCreateFailed
+        }
+        export.outputURL = outURL
+        export.outputFileType = .mp4
+        export.videoComposition = composition
+        export.shouldOptimizeForNetworkUse = true
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            export.exportAsynchronously {
+                continuation.resume()
+            }
+        }
+        if export.status != .completed {
+            try? FileManager.default.removeItem(at: outURL)
+            throw ScreenRecorderError.writerFailed(export.error?.localizedDescription ?? OmniL10n.loc("导出美化视频失败"))
+        }
+        return outURL
     }
 }

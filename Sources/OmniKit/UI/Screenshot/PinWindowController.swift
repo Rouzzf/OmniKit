@@ -13,8 +13,12 @@ final class PinWindowController {
     private let canVisionAI: (() -> Bool)?
     private let onClosed: (PinWindowController) -> Void
     private var panel: PinPanel?
+    private weak var imageViewRef: PinImageDragView?
     private var currentOpacity: Double = 1.0
     private var isZoomedActual = false
+    private(set) var isClickThrough = false
+    private var isFlippedHorizontally = false
+    var onClickThroughChanged: ((Bool) -> Void)?
 
     init(
         cgImage: CGImage,
@@ -61,6 +65,7 @@ final class PinWindowController {
             hasVisionAI: showVisionAI,
             onZoom: { [weak self] factor in self?.zoom(by: factor) },
             onToggleOpacity: { [weak self] in self?.toggleOpacity() },
+            onToggleClickThrough: { [weak self] in self?.setClickThrough(true) },
             onCopy: { [weak self] in self?.copyImage() },
             onOCR: { [weak self] in
                 guard let self else { return }
@@ -172,6 +177,37 @@ final class PinWindowController {
         panel?.alphaValue = alpha
     }
 
+    func setClickThrough(_ enabled: Bool) {
+        isClickThrough = enabled
+        panel?.ignoresMouseEvents = enabled
+        if enabled && currentOpacity > 0.7 {
+            setOpacity(0.55)
+        }
+        if enabled {
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("贴图已开启鼠标穿透，点击右上角浮条可恢复"),
+                symbol: "cursorarrow.slash",
+                accent: .indigo
+            )
+        }
+        onClickThroughChanged?(enabled)
+    }
+
+    private func toggleFlipHorizontal() {
+        isFlippedHorizontally.toggle()
+        guard let iv = panel?.contentView?.subviews.compactMap({ $0 as? PinImageDragView }).first else { return }
+        iv.wantsLayer = true
+        guard let layer = iv.layer else { return }
+        if isFlippedHorizontally {
+            var t = CATransform3DIdentity
+            t = CATransform3DTranslate(t, layer.bounds.width, 0, 0)
+            t = CATransform3DScale(t, -1, 1, 1)
+            layer.transform = t
+        } else {
+            layer.transform = CATransform3DIdentity
+        }
+    }
+
     nonisolated private static func encodePNG(from img: CGImage) -> Data? {
         NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])
     }
@@ -236,7 +272,12 @@ final class PinWindowController {
         menu.addItem(.separator())
 
         let opacitySub = NSMenu()
-        for (label, alpha) in [(OmniL10n.loc("100% 不透明"), 1.0), (OmniL10n.loc("75% 半透明"), 0.75), (OmniL10n.loc("50% 半透明"), 0.50)] {
+        for (label, alpha) in [
+            (OmniL10n.loc("100% 不透明"), 1.0),
+            (OmniL10n.loc("75% 半透明"), 0.75),
+            (OmniL10n.loc("50% 半透明"), 0.50),
+            (OmniL10n.loc("30% 叠图对比"), 0.30)
+        ] {
             let item = NSMenuItem(title: label, action: #selector(PinMenuActionTarget.opacityAction(_:)), keyEquivalent: "")
             item.representedObject = alpha
             item.state = abs(currentOpacity - alpha) < 0.05 ? .on : .off
@@ -246,6 +287,16 @@ final class PinWindowController {
         let opacityMenuItem = NSMenuItem(title: OmniL10n.loc("透明度"), action: nil, keyEquivalent: "")
         opacityMenuItem.submenu = opacitySub
         menu.addItem(opacityMenuItem)
+
+        let clickThroughItem = NSMenuItem(title: OmniL10n.loc("鼠标穿透 (叠图对比)"), action: #selector(PinMenuActionTarget.clickThroughAction), keyEquivalent: "")
+        clickThroughItem.state = isClickThrough ? .on : .off
+        clickThroughItem.target = copyItem.target
+        menu.addItem(clickThroughItem)
+
+        let flipItem = NSMenuItem(title: OmniL10n.loc("水平翻转"), action: #selector(PinMenuActionTarget.flipAction), keyEquivalent: "")
+        flipItem.state = isFlippedHorizontally ? .on : .off
+        flipItem.target = copyItem.target
+        menu.addItem(flipItem)
 
         let resetItem = NSMenuItem(title: OmniL10n.loc("重置为 100% 大小"), action: #selector(PinMenuActionTarget.resetAction), keyEquivalent: "")
         resetItem.target = copyItem.target
@@ -290,6 +341,8 @@ final class PinWindowController {
         if let target = copyItem.target as? PinMenuActionTarget {
             target.onSave = { [weak self] in self?.saveImage() }
             target.onOpacity = { [weak self] a in self?.setOpacity(a) }
+            target.onClickThrough = { [weak self] in self?.setClickThrough(true) }
+            target.onFlip = { [weak self] in self?.toggleFlipHorizontal() }
             target.onReset = { [weak self] in self?.resetSize() }
             target.onOCR = { [weak self] in
                 guard let self else { return }
@@ -329,6 +382,8 @@ private final class PinMenuActionTarget: NSObject {
     var onCopy: (() -> Void)?
     var onSave: (() -> Void)?
     var onOpacity: ((Double) -> Void)?
+    var onClickThrough: (() -> Void)?
+    var onFlip: (() -> Void)?
     var onReset: (() -> Void)?
     var onOCR: (() -> Void)?
     var onTranslate: (() -> Void)?
@@ -349,6 +404,8 @@ private final class PinMenuActionTarget: NSObject {
             onOpacity?(alpha)
         }
     }
+    @objc func clickThroughAction() { onClickThrough?() }
+    @objc func flipAction() { onFlip?() }
     @objc func resetAction() { onReset?() }
     @objc func ocrAction() { onOCR?() }
     @objc func translateAction() { onTranslate?() }
@@ -539,6 +596,7 @@ private struct PinToolbarView: View {
     let hasVisionAI: Bool
     let onZoom: (CGFloat) -> Void
     let onToggleOpacity: () -> Void
+    let onToggleClickThrough: () -> Void
     let onCopy: () -> Void
     let onOCR: () -> Void
     let onTranslate: () -> Void
@@ -566,6 +624,12 @@ private struct PinToolbarView: View {
             }
             .buttonStyle(.plain)
             .help(OmniL10n.loc("切换半透明"))
+
+            Button(action: onToggleClickThrough) {
+                Image(systemName: "cursorarrow.slash")
+            }
+            .buttonStyle(.plain)
+            .help(OmniL10n.loc("鼠标穿透 (叠图对比)"))
 
             Button(action: onCopy) {
                 Image(systemName: "doc.on.doc")
@@ -620,5 +684,54 @@ private struct PinToolbarView: View {
         .padding(.vertical, 5)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.6))
+    }
+}
+
+/// Always-clickable recovery pill shown whenever one or more Pin windows are in click-through mode.
+@MainActor
+final class PinGhostExitPillController {
+    private var panel: NSPanel?
+
+    func setVisible(_ visible: Bool, onRestore: @escaping @MainActor () -> Void) {
+        guard visible else {
+            panel?.orderOut(nil)
+            return
+        }
+        if panel == nil {
+            let view = Button(action: onRestore) {
+                HStack(spacing: 6) {
+                    Image(systemName: "cursorarrow.slash")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.indigo)
+                    Text(OmniL10n.loc("贴图穿透中 · 点此恢复"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .omniGlassSurface(Capsule(), material: .regularMaterial)
+            }
+            .buttonStyle(.plain)
+
+            let hosting = NSHostingView(rootView: view)
+            let fitting = hosting.fittingSize
+            let vf = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+            let frame = NSRect(x: vf.maxX - fitting.width - 18, y: vf.maxY - fitting.height - 14, width: fitting.width, height: fitting.height)
+            let p = NSPanel(
+                contentRect: frame,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            p.level = .screenSaver
+            p.isFloatingPanel = true
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = true
+            p.hidesOnDeactivate = false
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            p.contentView = hosting
+            panel = p
+        }
+        panel?.orderFrontRegardless()
     }
 }
