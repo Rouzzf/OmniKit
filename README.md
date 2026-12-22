@@ -20,12 +20,13 @@
 
 ---
 
-**OmniKit v2.6.0** brings **57+ native macOS tools** into one interconnected Apple-crafted productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
+**OmniKit v3.0.0** brings **57+ native macOS tools** into one interconnected Apple-crafted productivity suite—built from a single, battery-friendly pure Swift binary with **live 6-language localization** (`zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`), a **Cross-Tool Handoff Bus (`ToolHandoffBus`)**, and a **Unified AI Assistant** (local Ollama / LM Studio or BYOK DeepSeek / OpenAI / OpenRouter) that enhances tools across the entire suite once configured. Whether you are a daily Mac user, full-stack developer, UI designer, or DevOps engineer, pick one of the **4 built-in role presets** and customize everything down to every sensor, shortcut, and tile.
 
-## What's New in v2.6.0
+## What's New in v3.0.0
 
-- **Unified Capture Stage, Manual-First Long Screenshot & Global AI HUD**: Redesigned region/long capture selection (`ScreenshotOverlayWindow`), manual-scrolling long capture with live progress & post-capture handoff (`ScrollingCaptureService` & `LongCaptureResultWindowController`), unified screenshot/recording Quick Access card, global `AIQuickHUDController` + clean `Capture ▾` AI toolbar menu, and an 8-pane Settings IA.
-- **Security, Concurrency & UX Hardening (`SafeProcessRunner`, Streaming LAN Share, IME/Confirmation Guards)**: Added bounded subprocess execution (`ArchivePeekEngine` migrated), 256 KB chunked LAN downloads, MP4 pause/resume A/V PTS alignment, cancellation-safe workflow runs, scoped `Esc` & IME composition protection, destructive-action confirmations, display-layer geo localization, **3,328** verified 6-locale keys, and **201** passing unit tests (`SecurityAndAuditRegressionTests`).
+- **Workspace Scenes, Automation, Text Expander & `omnikit://` Deep Links**: Event-driven triggers (display, power, battery, mounted volumes, app focus, daily clock) with sleep/wake handling, unified global snippet expansion (`{{date}}`, `{{time}}`, `{{uuid}}`, `{{clipboard}}`, `{{cursor}}`), Apple Shortcuts `omnikit://` URL integration, and modular `AppState` extensions.
+- **Studio Screen Recorder, Lossless History, Ghost Pin & AI Inline Diff**: Smooth click-zoom & gradient backdrop MP4 exports, 20-shot lossless screenshot history with async thumbnails, click-through Ghost Pin with recovery pill, and inline red/green Diff + 1-click Replace Selection in `AIQuickHUD`.
+- **Ecosystem Governance & Full Security/HIG Audit**: Git dormancy zombie-project detection (worktree/submodule/monorepo aware), audited built-in Community Extension Catalog, pure-FS project task commands (`proj:`), comprehensive security/concurrency/HIG audit hardening, **3,482** verified 6-locale keys, and **215** passing unit tests.
 
 ## Screenshots
 
@@ -195,7 +196,7 @@ bash scripts/setup_local_codesign.sh
 python3 scripts/check_i18n.py --strict
 ruby -c Casks/omnikit.rb
 
-# Run unit tests (185 tests)
+# Run unit tests (215 tests)
 swift test
 
 # Build native .app bundle (add --universal for arm64 + x86_64 fat binary)
@@ -242,7 +243,7 @@ OmniKit/
 │       ├── App/                  # AppDelegate (single-instance), AppState (sleep/wake), Hotkeys, MenuBar
 │       ├── Services/             # Unified AI, ScreenRecorder, MeetingReminder, Clipboard, Proxy, Tunnels, Privacy...
 │       └── UI/                   # Popover, Command Palette, Onboarding, Settings (6 tabs), Mini Calendar, 57 Tool Views
-├── Tests/OmniKitTests/           # 185 unit tests covering OmniKitCore engines
+├── Tests/OmniKitTests/           # 215 unit tests covering OmniKitCore engines
 ├── examples/extensions/          # Community omnikit-extension.json starter extensions
 ├── docs/EXTENSIONS.md            # Community extension manifest specification
 └── scripts/                      # build_app.sh (--universal), build_dmg.sh, check_i18n.py, setup_local_codesign.sh, update_cask.sh
@@ -290,6 +291,8 @@ OmniKit/
   - [x] **Apple Fluid Interfaces, Materials & Accessibility**: Added `FluidPhysicsEngine` (1:1 rubber-band + momentum corner-snap Camera PiP), critically damped `OmniMotion` springs, `OmniFont` optical tracking, `matchedGeometryEffect` gliding pills, symmetric HUD enter/exit animations, system Reduce Motion / Reduce Transparency / Increase Contrast support, and **189** passing unit tests
 - [x] **v2.6.0**:
   - [x] **Unified Capture, Manual Long Screenshot, Global AI HUD & Security Hardening**: Redesigned unified capture stage, passthrough manual-first long capture with post-capture handoff, unified Quick Access card, global `AIQuickHUDController` & 8-pane Settings IA, `SafeProcessRunner` & chunked LAN streaming, MP4 pause/resume A/V alignment, scoped `Esc` + IME/confirmation guards, **3,328** 6-locale keys, and **201** passing unit tests
+- [x] **v3.0.0**:
+  - [x] **Workspace Scenes, Studio Recorder, Ecosystem & Security/HIG Audit**: Event-driven automation & unified global Text Expander, `omnikit://` Shortcuts URLs, click-zoom Studio MP4 exports, 20-shot lossless screenshot history, Ghost Pin & AI Inline Diff, Git zombie-project cleanup, audited Community Extension Catalog, `proj:` project quick commands, comprehensive P0/P1 security/concurrency/HIG audit hardening, **3,482** 6-locale keys, and **215** passing unit tests
 
 ---
 

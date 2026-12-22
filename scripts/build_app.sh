@@ -18,7 +18,7 @@ for arg in "$@"; do
   esac
 done
 
-VERSION="${VERSION:-2.6.0}"
+VERSION="${VERSION:-3.0.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 
 echo "==> Building OmniKit ($CONFIG, universal=$UNIVERSAL, version=$VERSION ($BUILD_NUMBER))..."

@@ -20,12 +20,13 @@
 
 ---
 
-**OmniKit v2.6.0** 将 **57 项+ 原生 macOS 高频能力**融合成一套对标苹果生态质感的生产力套件：以纯原生低耗 Swift 单二进制为底座，提供 **OmniNotch 灵动岛中枢**、**App 内就地增强**、**ToolHandoffBus 跨工具总线**、**6 种主流语言实时热切换（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语）** 与 **全局统一 AI 智能引擎（Ollama 本地零密钥 / BYOK 云端密钥）**。支持 **4 大场景角色预设**，无需重启即可生效。
+**OmniKit v3.0.0** 将 **57 项+ 原生 macOS 高频能力**融合成一套对标苹果生态质感的生产力套件：以纯原生低耗 Swift 单二进制为底座，提供 **OmniNotch 灵动岛中枢**、**App 内就地增强**、**ToolHandoffBus 跨工具总线**、**6 种主流语言实时热切换（简中 / 繁中 / 英语 / 日语 / 韩语 / 西班牙语）** 与 **全局统一 AI 智能引擎（Ollama 本地零密钥 / BYOK 云端密钥）**。支持 **4 大场景角色预设**，无需重启即可生效。
 
-## v2.6.0 核心升级亮点
+## v3.0.0 核心升级亮点
 
-- **统一截图舞台、手动滑屏长截图、全局 AI 浮窗与 8 分组设置**：统一区域/长截图/录屏/贴图/截图翻译选区体验；长截图改为选区穿透手动滑屏优先（自动滚动作为辅助回退），支持实况高度预览与多工具后处理联动；统一右下角快速访问卡、全局 `AIQuickHUDController`、AI 助手顶栏显式 `截图 ▾` 菜单，并将工作流与脚本扩展拆分为独立设置分组。
-- **底层安全并发与 Apple 交互标准全面加固（`SafeProcessRunner` & 201 项测试）**：新增防阻塞 `SafeProcessRunner` 并完成 `ArchivePeekEngine` 迁移；局域网下载升级为 256 KB 分块流式传输；修复 MP4 暂停恢复音画时间戳对齐与工作流取消竞态；限定灵动岛 `Esc` 作用域并补齐输入法组合态/Sheet/确认弹窗保护与流量页标签多语言映射，通过 **3,328** 条 6 语种严格校验与 **201** 项单元测试。
+- **工作场景、事件自动化、全局文本展开与 `omnikit://` 快捷指令**：新增多事件自动化规则（显示器/电源/低电量/挂载磁盘/应用激活/定时）与休眠恢复防护、统一全局文本片段展开（支持 `{{date}}`/`{{time}}`/`{{uuid}}`/`{{clipboard}}`/`{{cursor}}`）、`omnikit://` URL Scheme 联动快捷指令、菜单栏分隔符样式与右键场景菜单，以及 `AppState` 模块化拆分。
+- **运镜美化录屏、无损截图历史、幽灵穿透贴图与 AI 内联 Diff**：支持点击自动缩放与渐变背景 MP4 导出、最多 20 张无损 PNG 异步缩略图历史、带恢复浮条与水平翻转的鼠标穿透贴图，以及 `AIQuickHUD` 红绿行内 Diff 对比与一键替换原文。
+- **生态治理与全面安全/交互审查加固**：新增零子进程 Git 活跃度与僵尸项目清理（兼容 worktree/submodule/monorepo）、内置可审查社区扩展目录、纯文件系统项目命令发现（`proj:`），完成全面 P0/P1 安全、并发、生命周期与 Apple HIG 审查修复，通过 **3,482** 条 6 语种严格校验与 **215** 项单元测试。
 
 ## 实机预览
 
@@ -186,7 +187,7 @@ bash scripts/setup_local_codesign.sh
 python3 scripts/check_i18n.py --strict
 ruby -c Casks/omnikit.rb
 
-# 运行全量单元测试（185 项）
+# 运行全量单元测试（215 项）
 swift test
 
 # 编译 Release 版本 .app（追加 --universal 生成 Apple Silicon + Intel 通用二进制）
@@ -233,7 +234,7 @@ OmniKit/
 │       ├── App/                  # AppDelegate（单实例）、AppState（休眠管理）、快捷键、菜单栏
 │       ├── Services/             # 统一 AI 服务、流式录屏、会前提醒、剪贴板、抓包、隧道、隐私守卫…
 │       └── UI/                   # 托盘弹窗、命令面板、引导向导、设置（6 标签页）、极简日历及 57 项工具视图
-├── Tests/OmniKitTests/           # 185 项 OmniKitCore 单元测试用例
+├── Tests/OmniKitTests/           # 215 项 OmniKitCore 单元测试用例
 ├── examples/extensions/          # 社区 omnikit-extension.json 示例扩展
 ├── docs/EXTENSIONS.md            # 社区扩展开发与清单规范文档
 └── scripts/                      # build_app.sh、build_dmg.sh、check_i18n.py、setup_local_codesign.sh、update_cask.sh
@@ -285,6 +286,8 @@ OmniKit/
   - [x] **苹果流体交互、玻璃材质与系统无障碍适配**：新增 `FluidPhysicsEngine`（摄像头气泡 1:1 拖拽、边缘橡皮筋回弹与动量四角吸附）、`OmniMotion` 临界阻尼弹簧、`OmniFont` 光学字距、`matchedGeometryEffect` 滑动胶囊、对称悬浮窗动效，全面适配减弱动态/降低透明度/增强对比度，**189** 项单元测试全绿
 - [x] **v2.6.0**：
   - [x] **统一截图与手动长截图、全局 AI 浮窗、Apple 交互重塑与安全加固**：统一截图选区舞台、选区穿透手动滑屏长截图、统一快速访问浮卡、全局 `AIQuickHUDController` 与 8 分组设置结构、`SafeProcessRunner` 与局域网分块流式传输、MP4 暂停恢复音画同步、作用域 `Esc`/输入法/破坏性确认弹窗、**3,328** 条 6 语种词条与 **201** 项单元测试全绿
+- [x] **v3.0.0**：
+  - [x] **工作场景、运镜录屏、生态治理与安全/HIG 全面加固**：事件自动化与统一全局文本展开、`omnikit://` 快捷指令、点击缩放背景美化 MP4 导出、20 张无损截图历史、幽灵穿透贴图与 AI 内联 Diff、Git 僵尸项目清理、内置可审查社区扩展目录、`proj:` 项目快捷命令、P0/P1 安全并发与 Apple HIG 全面审查修复、**3,482** 条 6 语种词条与 **215** 项单元测试全绿
 
 ---
 
