@@ -666,10 +666,12 @@ struct CopyActionButton: View {
                     .font(.system(size: compact ? 10.5 : 11, weight: .medium))
                 Text(copied ? OmniL10n.loc("已复制") : title)
                     .font(.system(size: compact ? 11 : 12, weight: .medium))
+                    .lineLimit(1)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(copied ? Color.green : Color.primary)
             .padding(.horizontal, compact ? 8 : 10)
-            .frame(height: compact ? 22 : 28)
+            .frame(height: compact ? 26 : 28)
             .background(
                 RoundedRectangle(cornerRadius: compact ? 5.5 : 7, style: .continuous)
                     .fill(copied ? Color.green.opacity(0.14) : OmniPalette.subtleSurface(colorScheme))

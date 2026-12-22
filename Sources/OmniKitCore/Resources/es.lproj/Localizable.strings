@@ -3454,7 +3454,7 @@
 
 /* v3.0.0 Ecosystem Catalog, Zombie Git Detection & Project Context Commands */
 "%@ 个精选" = "%@ seleccionadas";
-"%@ 条" = "%@";
+"%@ 条" = "%@ cmd.";
 "%@ 条命令" = "%@ comandos";
 "%@ 项权限" = "%@ permisos";
 "Git %@ 天未提交" = "Git sin commits %@d";
@@ -3483,3 +3483,25 @@
 "输出根分区可用空间与电池供电状态摘要" = "Muestra espacio libre en disco y estado de batería";
 "项目上下文快捷命令" = "Comandos de proyecto";
 "项目命令" = "Proyecto";
+
+/* v3.0.0 audit fixes */
+"%.1fs · %d 帧 · %@" = "%.1fs · %d fotogr. · %@";
+"• 双击贴图切换 100% 原始大小，按 Esc 或 ⌘W 即可快速销毁" = "• Haz doble clic en un pin para alternar el tamaño 100%; pulsa Esc o ⌘W para cerrar";
+"保持唤醒" = "Mantener activo";
+"卷名关键词（留空匹配任意磁盘）" = "Palabra clave del volumen (vacío = cualquiera)";
+"展开" = "Expandir";
+"开启" = "Activar";
+"挂载磁盘" = "Disco montado";
+"收起" = "Contraer";
+"替换原文需要「辅助功能」权限，已将回答复制到剪贴板" = "Se requiere permiso de Accesibilidad para reemplazar el texto; respuesta copiada al portapapeles";
+"未检测到目标应用，已将回答复制到剪贴板" = "No se detectó la app destino; respuesta copiada al portapapeles";
+"目标状态" = "Estado destino";
+"确认删除此工作场景？" = "¿Eliminar esta escena de trabajo?";
+"确认删除此截图？" = "¿Eliminar esta captura?";
+"确认删除此自动化规则？" = "¿Eliminar esta regla de automatización?";
+"确认重置默认场景？" = "¿Restablecer las escenas predeterminadas?";
+"确认重置默认规则？" = "¿Restablecer las reglas predeterminadas?";
+"窗口焦点已切换，已将回答保留在剪贴板" = "El foco cambió; la respuesta quedó en el portapapeles";
+"菜单栏折叠区" = "Contraer barra de menús";
+"请至少选择背景或启用点击缩放" = "Elige un fondo o activa el zoom al hacer clic";
+"重置默认" = "Restablecer";

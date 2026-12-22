@@ -33,6 +33,7 @@ final class ScreenshotService {
     @ObservationIgnored private var pendingPipelineFinish: (() -> Void)?
     @ObservationIgnored var shouldShowQuickAccess: (() -> Bool)?
     @ObservationIgnored let historyStore: ScreenshotHistoryStore
+    @ObservationIgnored private let historyIOQueue = DispatchQueue(label: "com.omnikit.screenshot.history", qos: .utility)
 
     private(set) var historyEntries: [ScreenshotHistoryEntry] = []
     private(set) var hasClickThroughPins: Bool = false
@@ -333,8 +334,18 @@ final class ScreenshotService {
     }
 
     nonisolated private static func encodePNGData(from cgImage: CGImage) -> Data? {
-        let rep = NSBitmapImageRep(cgImage: cgImage)
-        return rep.representation(using: .png, properties: [:])
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(
+            data,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return nil
+        }
+        CGImageDestinationAddImage(dest, cgImage, nil)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return data as Data
     }
 
     func copyImageToPasteboard(
@@ -353,14 +364,16 @@ final class ScreenshotService {
             pb.clearContents()
             pb.setData(pngData, forType: .png)
             if shouldRecord, let self {
-                _ = self.historyStore.record(
-                    pngData: pngData,
-                    width: cgImage.width,
-                    height: cgImage.height,
-                    label: label,
-                    sourceMode: sourceMode
-                )
-                self.historyEntries = self.historyStore.entries
+                let store = self.historyStore
+                let w = cgImage.width
+                let h = cgImage.height
+                self.historyIOQueue.async { [weak self] in
+                    _ = store.record(pngData: pngData, width: w, height: h, label: label, sourceMode: sourceMode)
+                    let updated = store.entries
+                    Task { @MainActor [weak self] in
+                        self?.historyEntries = updated
+                    }
+                }
             }
             ToastHUDController.shared.show(message: OmniL10n.loc("截图已复制到剪贴板"), symbol: "camera.viewfinder", accent: .pink)
             if showQuickAccess {
@@ -407,17 +420,30 @@ final class ScreenshotService {
     func sendImageToDropShelf(_ cgImage: CGImage) {
         guard let onSendURLToDropShelf else { return }
         Task { @MainActor in
-            let fileURL: URL? = await Task.detached(priority: .userInitiated) {
-                guard let data = Self.encodePNGData(from: cgImage) else { return nil }
+            let result: Result<URL, Error> = await Task.detached(priority: .userInitiated) {
+                guard let data = Self.encodePNGData(from: cgImage) else {
+                    return .failure(NSError(domain: "OmniKit.Screenshot", code: -2, userInfo: [NSLocalizedDescriptionKey: "PNG encode failed"]))
+                }
                 let formatter = DateFormatter()
                 formatter.dateFormat = "yyyyMMdd_HHmmss"
                 let name = "OmniKit_\(formatter.string(from: Date()))_\(UUID().uuidString.prefix(4)).png"
                 let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(name)
-                try? data.write(to: url, options: .atomic)
-                return url
+                do {
+                    try data.write(to: url, options: .atomic)
+                    return .success(url)
+                } catch {
+                    return .failure(error)
+                }
             }.value
-            if let fileURL {
+            switch result {
+            case .success(let fileURL):
                 onSendURLToDropShelf(fileURL)
+            case .failure(let err):
+                ToastHUDController.shared.show(
+                    message: OmniL10n.locf("保存失败：%@", "\(err.localizedDescription)"),
+                    symbol: "exclamationmark.triangle.fill",
+                    accent: .red
+                )
             }
         }
     }
@@ -562,9 +588,10 @@ final class ScreenshotService {
     }
 
     private func refreshClickThroughStatus() {
-        let active = pinControllers.contains(where: { $0.isClickThrough })
+        let activePin = pinControllers.first(where: { $0.isClickThrough })
+        let active = activePin != nil
         hasClickThroughPins = active
-        ghostExitPill.setVisible(active) { [weak self] in
+        ghostExitPill.setVisible(active, on: activePin?.currentScreen, appearance: activePin?.currentAppearance) { [weak self] in
             self?.disableAllPinClickThrough()
         }
     }
@@ -577,34 +604,67 @@ final class ScreenshotService {
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
+    func loadHistoryImageAsync(for entry: ScreenshotHistoryEntry) async -> CGImage? {
+        guard let url = historyStore.imageURL(for: entry) else { return nil }
+        return await withCheckedContinuation { continuation in
+            historyIOQueue.async {
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                continuation.resume(returning: CGImageSourceCreateImageAtIndex(source, 0, nil))
+            }
+        }
+    }
+
     func reopenHistoryEntryForBeautify(_ entry: ScreenshotHistoryEntry) {
-        guard let img = loadHistoryImage(for: entry) else { return }
-        openBeautifier(for: img)
+        Task { @MainActor [weak self] in
+            guard let self, let img = await self.loadHistoryImageAsync(for: entry) else { return }
+            self.openBeautifier(for: img)
+        }
     }
 
     func pinHistoryEntry(_ entry: ScreenshotHistoryEntry) {
-        guard let img = loadHistoryImage(for: entry) else { return }
-        pinCenteredImage(img)
+        Task { @MainActor [weak self] in
+            guard let self, let img = await self.loadHistoryImageAsync(for: entry) else { return }
+            self.pinCenteredImage(img)
+        }
     }
 
     func ocrHistoryEntry(_ entry: ScreenshotHistoryEntry) {
-        guard let img = loadHistoryImage(for: entry) else { return }
-        performOCR(on: img)
+        Task { @MainActor [weak self] in
+            guard let self, let img = await self.loadHistoryImageAsync(for: entry) else { return }
+            self.performOCR(on: img)
+        }
     }
 
     func copyHistoryEntry(_ entry: ScreenshotHistoryEntry) {
-        guard let img = loadHistoryImage(for: entry) else { return }
-        copyImageToPasteboard(img, showQuickAccess: false)
+        Task { @MainActor [weak self] in
+            guard let self, let img = await self.loadHistoryImageAsync(for: entry) else { return }
+            self.copyImageToPasteboard(img, showQuickAccess: false)
+        }
     }
 
     func deleteHistoryEntry(id: UUID) {
-        historyStore.delete(id: id)
-        historyEntries = historyStore.entries
+        let store = historyStore
+        historyIOQueue.async { [weak self] in
+            store.delete(id: id)
+            let updated = store.entries
+            Task { @MainActor [weak self] in
+                self?.historyEntries = updated
+            }
+        }
     }
 
     func clearHistory() {
-        historyStore.clearAll()
-        historyEntries = historyStore.entries
+        let store = historyStore
+        historyIOQueue.async { [weak self] in
+            store.clearAll()
+            let updated = store.entries
+            Task { @MainActor [weak self] in
+                self?.historyEntries = updated
+            }
+        }
     }
 
     func performOCR(on cgImage: CGImage) {

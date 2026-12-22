@@ -401,6 +401,11 @@ final class AppState {
         try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
         self.appSupportDirectory = supportDir
 
+        let defaults = UserDefaults.standard
+        let initialLanguage = defaults.string(forKey: Keys.appLanguage).flatMap(AppLanguage.init(rawValue:)) ?? .system
+        self.appLanguage = initialLanguage
+        OmniL10n.setActiveLanguage(initialLanguage)
+
         self.clipboardService = ClipboardMonitorService(storageDirectory: supportDir)
         self.screenshotService = ScreenshotService(storageDirectory: supportDir)
         self.colorPickerService = ColorPickerService(storageDirectory: supportDir)
@@ -530,7 +535,9 @@ final class AppState {
             UserDefaults.standard.set(initialModules.map(\.rawValue), forKey: Keys.enabledModules)
         }
 
-        let defaults = UserDefaults.standard
+        self.activeRolePreset = defaults.string(forKey: Keys.activeRolePreset).flatMap(RolePresetKind.init(rawValue:))
+        self.hasCompletedOnboarding = defaults.object(forKey: Keys.hasCompletedOnboarding) as? Bool ?? false
+        self.showNextMeetingInMenuBar = defaults.object(forKey: Keys.showNextMeetingInMenuBar) as? Bool ?? true
         self.showCPUInMenuBar = defaults.object(forKey: Keys.showCPU) as? Bool ?? true
         self.showGPUInMenuBar = defaults.object(forKey: Keys.showGPU) as? Bool ?? false
         self.showMemoryInMenuBar = defaults.object(forKey: Keys.showMem) as? Bool ?? true
@@ -552,9 +559,6 @@ final class AppState {
         self.batteryChargeAlertEnabled = defaults.object(forKey: Keys.batteryChargeAlert80) as? Bool ?? false
         self.activeRolePreset = defaults.string(forKey: Keys.activeRolePreset).flatMap(RolePresetKind.init(rawValue:))
         self.hasCompletedOnboarding = defaults.object(forKey: Keys.hasCompletedOnboarding) as? Bool ?? false
-        let initialLanguage = defaults.string(forKey: Keys.appLanguage).flatMap(AppLanguage.init(rawValue:)) ?? .system
-        self.appLanguage = initialLanguage
-        OmniL10n.setActiveLanguage(initialLanguage)
         self.showNextMeetingInMenuBar = defaults.object(forKey: Keys.showNextMeetingInMenuBar) as? Bool ?? true
         self.syncDirectoryPath = defaults.string(forKey: Keys.syncDirectoryPath) ?? ""
         self.disabledExtensionIDs = Set(defaults.stringArray(forKey: Keys.disabledExtensions) ?? [])

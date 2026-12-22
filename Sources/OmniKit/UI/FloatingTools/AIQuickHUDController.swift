@@ -29,15 +29,20 @@ final class AIQuickHUDController: NSObject, NSWindowDelegate {
             return
         }
 
-        if let front = NSWorkspace.shared.frontmostApplication,
-           front.bundleIdentifier != Bundle.main.bundleIdentifier {
-            previousExternalApp = front
+        if let front = NSWorkspace.shared.frontmostApplication {
+            if front.bundleIdentifier != Bundle.main.bundleIdentifier {
+                previousExternalApp = front
+            } else {
+                previousExternalApp = nil
+            }
+        } else {
+            previousExternalApp = nil
         }
 
         currentSourceText = (cgImage == nil) ? prompt : ""
         let p = ensurePanel()
         p.appearance = appState.appearanceMode.nsAppearance
-        positionPanel(p, near: anchorPoint, width: 460, height: 360)
+        positionPanel(p, near: anchorPoint, width: 520, height: 360)
 
         let finalFrame = p.frame
         let reducedMotion = OmniMotion.isReducedMotionEnabled
@@ -127,7 +132,7 @@ final class AIQuickHUDController: NSObject, NSWindowDelegate {
             }
         )
         let p = KeyablePanel(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 360),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 360),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -148,23 +153,55 @@ final class AIQuickHUDController: NSObject, NSWindowDelegate {
 
     private func replaceSelectionAndClose(with replacement: String) {
         guard !replacement.isEmpty else { return }
-        let targetApp = previousExternalApp
         let pb = NSPasteboard.general
-        let savedPlain = pb.string(forType: .string)
+        guard AXIsProcessTrusted() else {
+            pb.clearContents()
+            pb.setString(replacement, forType: .string)
+            appState.clipboardService.syncChangeCount()
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("替换原文需要「辅助功能」权限，已将回答复制到剪贴板"),
+                symbol: "hand.raised.fill",
+                accent: .orange
+            )
+            return
+        }
+        guard let targetApp = previousExternalApp, !targetApp.isTerminated else {
+            pb.clearContents()
+            pb.setString(replacement, forType: .string)
+            appState.clipboardService.syncChangeCount()
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("未检测到目标应用，已将回答复制到剪贴板"),
+                symbol: "doc.on.doc",
+                accent: .orange
+            )
+            return
+        }
+        let targetPID = targetApp.processIdentifier
+        let hadExistingItems = !(pb.pasteboardItems ?? []).isEmpty
+        let savedItems = Self.snapshotPasteboardItems(pb)
         let clipMonitor = appState.clipboardService
         clipMonitor.isSuppressed = true
 
         close(restoreFocus: false)
-        if let targetApp, !targetApp.isTerminated {
-            targetApp.activate(options: [])
-        }
+        targetApp.activate(options: [])
 
         pb.clearContents()
         pb.setString(replacement, forType: .string)
         let swapChangeCount = pb.changeCount
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak clipMonitor] in
-            let src = CGEventSource(stateID: .hidSystemState)
+            let currentPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            guard currentPID == targetPID else {
+                clipMonitor?.syncChangeCount()
+                clipMonitor?.isSuppressed = false
+                ToastHUDController.shared.show(
+                    message: OmniL10n.loc("窗口焦点已切换，已将回答保留在剪贴板"),
+                    symbol: "doc.on.doc",
+                    accent: .orange
+                )
+                return
+            }
+            let src = CGEventSource(stateID: .privateState)
             if let down = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: true),
                let up = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: false) {
                 down.flags = .maskCommand
@@ -173,16 +210,39 @@ final class AIQuickHUDController: NSObject, NSWindowDelegate {
                 up.post(tap: .cghidEventTap)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
-                if pb.changeCount == swapChangeCount {
-                    pb.clearContents()
-                    if let savedPlain {
-                        pb.setString(savedPlain, forType: .string)
-                    }
+                if pb.changeCount == swapChangeCount && (!savedItems.isEmpty || !hadExistingItems) {
+                    Self.restorePasteboardItems(savedItems, to: pb)
                 }
                 clipMonitor?.syncChangeCount()
                 clipMonitor?.isSuppressed = false
             }
         }
+    }
+
+    private static func snapshotPasteboardItems(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
+        guard let items = pasteboard.pasteboardItems else { return [] }
+        return items.compactMap { item in
+            var dict: [NSPasteboard.PasteboardType: Data] = [:]
+            for type in item.types {
+                if let data = item.data(forType: type) {
+                    dict[type] = data
+                }
+            }
+            return dict.isEmpty ? nil : dict
+        }
+    }
+
+    private static func restorePasteboardItems(_ snapshot: [[NSPasteboard.PasteboardType: Data]], to pasteboard: NSPasteboard) {
+        pasteboard.clearContents()
+        guard !snapshot.isEmpty else { return }
+        let items: [NSPasteboardItem] = snapshot.map { dict in
+            let item = NSPasteboardItem()
+            for (type, data) in dict {
+                item.setData(data, forType: type)
+            }
+            return item
+        }
+        pasteboard.writeObjects(items)
     }
 
     private func positionPanel(_ panel: NSPanel, near point: NSPoint, width: CGFloat, height: CGFloat) {
@@ -208,11 +268,15 @@ private struct AIQuickHUDView: View {
 
     @State private var showReasoning = false
     @State private var showDiff = false
+    @State private var cachedDiffSegments: [InlineDiffSegment]? = nil
 
     private var ai: AIAssistantService { appState.aiService }
     private var sourceText: String { sourceTextProvider() }
     private var canShowDiff: Bool {
-        ai.quickHUDImagePreview == nil && !sourceText.isEmpty && !ai.quickHUDOutput.isEmpty
+        !ai.quickHUDIsRunning
+            && ai.quickHUDImagePreview == nil
+            && !sourceText.isEmpty
+            && !ai.quickHUDOutput.isEmpty
             && InlineDiffEngine.hasMeaningfulDiff(original: sourceText, revised: ai.quickHUDOutput)
     }
 
@@ -315,13 +379,15 @@ private struct AIQuickHUDView: View {
 
             HStack(spacing: 8) {
                 OmniActionButton(title: OmniL10n.loc("转入完整对话"), systemImage: "arrow.up.forward.app", role: .secondary, height: 26, action: onPromote)
+                    .fixedSize()
                 if canShowDiff {
                     OmniPillToggle(title: OmniL10n.loc("对比差异"), isOn: $showDiff, systemImage: "arrow.left.arrow.right")
                         .fixedSize()
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 if !ai.quickHUDOutput.isEmpty {
                     CopyActionButton(title: OmniL10n.loc("复制回答"), valueToCopy: ai.quickHUDOutput, toastMessage: OmniL10n.loc("已复制 AI 回答"), compact: true)
+                        .fixedSize()
                 }
                 if canReplaceProvider() && !ai.quickHUDOutput.isEmpty && !ai.quickHUDIsRunning {
                     OmniActionButton(title: OmniL10n.loc("替换原文"), systemImage: "arrow.uturn.down.circle.fill", role: .primary, height: 26) {
@@ -334,15 +400,25 @@ private struct AIQuickHUDView: View {
             .padding(.vertical, 9)
             .background(Color.primary.opacity(colorScheme == .dark ? 0.04 : 0.025))
         }
-        .frame(width: 460, height: 360)
+        .frame(width: 520, height: 360)
         .omniGlassSurface(RoundedRectangle(cornerRadius: 15, style: .continuous), material: .regularMaterial)
         .preferredColorScheme(appState.appearanceMode.colorScheme)
         .environment(\.omniLanguage, appState.appLanguage)
+        .onChange(of: ai.quickHUDRunID) { _, _ in
+            showDiff = false
+            showReasoning = false
+            cachedDiffSegments = nil
+        }
+        .onChange(of: showDiff) { _, isOn in
+            if isOn && cachedDiffSegments == nil && !ai.quickHUDIsRunning {
+                cachedDiffSegments = InlineDiffEngine.diff(original: sourceText, revised: ai.quickHUDOutput)
+            }
+        }
     }
 
     @ViewBuilder
     private func inlineDiffView(original: String, revised: String) -> some View {
-        let segments = InlineDiffEngine.diff(original: original, revised: revised)
+        let segments = cachedDiffSegments ?? InlineDiffEngine.diff(original: original, revised: revised)
         let combined: AttributedString = segments.reduce(into: AttributedString()) { acc, seg in
             var piece = AttributedString(seg.text)
             switch seg.op {

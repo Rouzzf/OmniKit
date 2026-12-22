@@ -93,6 +93,7 @@ final class InputPeripheralsService {
     @ObservationIgnored private var appActivateObserver: NSObjectProtocol?
     @ObservationIgnored private var keyDownGlobalMonitor: Any?
     @ObservationIgnored private var typedBuffer = ""
+    @ObservationIgnored private var lastFrontmostBundleID = ""
     @ObservationIgnored private var isApplyingExpansion = false
     @ObservationIgnored private let scrollTapBox = ScrollTapBox()
 
@@ -153,7 +154,13 @@ final class InputPeripheralsService {
         }
     }
 
+    func refreshMonitorsForCurrentPermissions() {
+        syncScrollTap()
+        syncTextExpanderMonitor()
+    }
+
     func shutdown() {
+        typedBuffer = ""
         if let appActivateObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(appActivateObserver)
             self.appActivateObserver = nil
@@ -394,6 +401,23 @@ final class InputPeripheralsService {
         }
     }
 
+    private static func isFocusedElementSecureTextField() -> Bool {
+        let systemWide = AXUIElementCreateSystemWide()
+        var focusedObj: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedObj) == .success,
+              let focused = focusedObj,
+              CFGetTypeID(focused) == AXUIElementGetTypeID() else {
+            return false
+        }
+        let axEl = focused as! AXUIElement
+        var subroleObj: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axEl, kAXSubroleAttribute as CFString, &subroleObj) == .success,
+              let subrole = subroleObj as? String else {
+            return false
+        }
+        return subrole == (kAXSecureTextFieldSubrole as String)
+    }
+
     private func handleGlobalKey(characters: String?, flags: NSEvent.ModifierFlags, keyCode: UInt16) {
         let shouldRun = (isModuleEnabled && textExpanderEnabled) || snippetExpansionEnabled
         guard shouldRun, !isApplyingExpansion else { return }
@@ -402,6 +426,10 @@ final class InputPeripheralsService {
             return
         }
         let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        if frontBundle != lastFrontmostBundleID {
+            typedBuffer = ""
+            lastFrontmostBundleID = frontBundle
+        }
         if frontBundle == Bundle.main.bundleIdentifier || Self.passwordManagerBundleIDs.contains(frontBundle) {
             typedBuffer = ""
             return
@@ -427,13 +455,17 @@ final class InputPeripheralsService {
             typedBuffer = String(typedBuffer.suffix(48))
         }
 
-        let clipText = NSPasteboard.general.string(forType: .string) ?? ""
         if isModuleEnabled && textExpanderEnabled,
-           let match = TextExpanderEngine.matchSuffix(buffer: typedBuffer, rules: textRules, clipboardText: clipText) {
+           let rule = textRules.first(where: { $0.isEnabled && !$0.trigger.isEmpty && typedBuffer.hasSuffix($0.trigger) }) {
+            guard !Self.isFocusedElementSecureTextField() else {
+                typedBuffer = ""
+                return
+            }
             typedBuffer = ""
-            let rendered = TextExpanderEngine.expandTemplate(match.rule.expansion, clipboardText: clipText)
+            let clipText = rule.expansion.contains("{{clipboard}}") ? (NSPasteboard.general.string(forType: .string) ?? "") : ""
+            let rendered = TextExpanderEngine.expandTemplate(rule.expansion, clipboardText: clipText)
             performTextReplacement(
-                triggerLength: match.rule.trigger.count,
+                triggerLength: rule.trigger.count,
                 replacement: rendered.text,
                 cursorOffsetFromEnd: rendered.cursorOffsetFromEnd ?? 0
             )
@@ -445,7 +477,12 @@ final class InputPeripheralsService {
                snippets: snippetsProvider?() ?? [],
                defaultPrefix: snippetTriggerPrefix
            ) {
+            guard !Self.isFocusedElementSecureTextField() else {
+                typedBuffer = ""
+                return
+            }
             typedBuffer = ""
+            let clipText = snippetMatch.snippet.content.contains("{{clipboard}}") ? (NSPasteboard.general.string(forType: .string) ?? "") : ""
             let rendered = TextExpanderEngine.expandTemplate(snippetMatch.snippet.content, clipboardText: clipText)
             performTextReplacement(
                 triggerLength: snippetMatch.triggerLength,
@@ -460,14 +497,17 @@ final class InputPeripheralsService {
         let pb = NSPasteboard.general
         let hadExistingItems = !(pb.pasteboardItems ?? []).isEmpty
         let savedItems = Self.snapshotPasteboardItems(pb)
+        let clipMon = clipboardMonitor
 
-        clipboardMonitor?.isSuppressed = true
+        clipMon?.isSuppressed = true
 
-        // Delete typed trigger characters
-        let src = CGEventSource(stateID: .hidSystemState)
+        // Delete typed trigger characters with a clean private event source so held Shift doesn't leak
+        let src = CGEventSource(stateID: .privateState)
         for _ in 0..<triggerLength {
             if let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_Delete), keyDown: true),
                let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_Delete), keyDown: false) {
+                down.flags = []
+                up.flags = []
                 down.post(tap: .cghidEventTap)
                 up.post(tap: .cghidEventTap)
             }
@@ -475,9 +515,10 @@ final class InputPeripheralsService {
 
         pb.clearContents()
         pb.setString(replacement, forType: .string)
+        let swapChangeCount = pb.changeCount
 
         let leftSteps = min(256, max(0, cursorOffsetFromEnd))
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self, weak clipMon] in
             let vDown = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
             vDown?.flags = .maskCommand
             let vUp = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
@@ -486,10 +527,12 @@ final class InputPeripheralsService {
             vUp?.post(tap: .cghidEventTap)
 
             if leftSteps > 0 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                     for _ in 0..<leftSteps {
                         if let lDown = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_LeftArrow), keyDown: true),
                            let lUp = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_LeftArrow), keyDown: false) {
+                            lDown.flags = []
+                            lUp.flags = []
                             lDown.post(tap: .cghidEventTap)
                             lUp.post(tap: .cghidEventTap)
                         }
@@ -497,14 +540,13 @@ final class InputPeripheralsService {
                 }
             }
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
-                guard let self else { return }
-                if !savedItems.isEmpty || !hadExistingItems {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self, weak clipMon] in
+                if pb.changeCount == swapChangeCount && (!savedItems.isEmpty || !hadExistingItems) {
                     Self.restorePasteboardItems(savedItems, to: pb)
                 }
-                self.clipboardMonitor?.syncChangeCount()
-                self.clipboardMonitor?.isSuppressed = false
-                self.isApplyingExpansion = false
+                clipMon?.syncChangeCount()
+                clipMon?.isSuppressed = false
+                self?.isApplyingExpansion = false
             }
         }
     }

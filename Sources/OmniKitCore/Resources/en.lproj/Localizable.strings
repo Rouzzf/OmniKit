@@ -3454,7 +3454,7 @@
 
 /* v3.0.0 Ecosystem Catalog, Zombie Git Detection & Project Context Commands */
 "%@ 个精选" = "%@ curated";
-"%@ 条" = "%@";
+"%@ 条" = "%@ cmds";
 "%@ 条命令" = "%@ commands";
 "%@ 项权限" = "%@ perms";
 "Git %@ 天未提交" = "Git idle %@d";
@@ -3483,3 +3483,25 @@
 "输出根分区可用空间与电池供电状态摘要" = "Print root disk free space and battery status summary";
 "项目上下文快捷命令" = "Project Context Commands";
 "项目命令" = "Project";
+
+/* v3.0.0 audit fixes */
+"%.1fs · %d 帧 · %@" = "%.1fs · %d frames · %@";
+"• 双击贴图切换 100% 原始大小，按 Esc 或 ⌘W 即可快速销毁" = "• Double-click a pin to toggle 100% actual size; press Esc or ⌘W to close";
+"保持唤醒" = "Keep Awake";
+"卷名关键词（留空匹配任意磁盘）" = "Volume keyword (blank matches any disk)";
+"展开" = "Expand";
+"开启" = "On";
+"挂载磁盘" = "Volume Mounted";
+"收起" = "Collapse";
+"替换原文需要「辅助功能」权限，已将回答复制到剪贴板" = "Accessibility permission is required to replace text; response copied to clipboard";
+"未检测到目标应用，已将回答复制到剪贴板" = "No target app detected; response copied to clipboard";
+"目标状态" = "Target State";
+"确认删除此工作场景？" = "Delete this workspace scene?";
+"确认删除此截图？" = "Delete this screenshot?";
+"确认删除此自动化规则？" = "Delete this automation rule?";
+"确认重置默认场景？" = "Reset scenes to defaults?";
+"确认重置默认规则？" = "Reset rules to defaults?";
+"窗口焦点已切换，已将回答保留在剪贴板" = "Window focus changed; response kept in clipboard";
+"菜单栏折叠区" = "Menu Bar Collapse";
+"请至少选择背景或启用点击缩放" = "Select a backdrop or enable click zoom";
+"重置默认" = "Reset Defaults";

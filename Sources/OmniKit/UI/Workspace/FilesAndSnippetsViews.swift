@@ -695,6 +695,8 @@ struct SnippetsView: View {
     @State private var newCategory = "Shell"
     @State private var newContent = ""
     @State private var pendingDeleteSnippet: SnippetItem?
+    @State private var previewClipboardSample = "clipboard"
+    @State private var previewSampleUUID = UUID().uuidString.lowercased()
 
     private var availableCategories: [String] {
         Array(Set(appState.snippets.map(\.category))).sorted()
@@ -780,7 +782,7 @@ struct SnippetsView: View {
                     .font(.system(size: 12, weight: .medium))
 
                     if appState.inputPeripheralsService.snippetExpansionEnabled {
-                        if appState.inputPeripheralsService.hasAccessibilityPermission {
+                        if appState.permissionManager.hasAccessibility {
                             OmniBadge(text: OmniL10n.loc("已就绪"), color: .green, showDot: true)
                         } else {
                             Button {
@@ -902,9 +904,18 @@ struct SnippetsView: View {
                 if newContent.contains("{{") {
                     let preview = TextExpanderEngine.expandTemplate(
                         newContent,
-                        clipboardText: NSPasteboard.general.string(forType: .string) ?? "clipboard"
+                        clipboardText: previewClipboardSample,
+                        uuidString: previewSampleUUID
                     )
-                    Text(OmniL10n.locf("展开预览：%@", preview.text))
+                    let displayPreview: String = {
+                        guard let offset = preview.cursorOffsetFromEnd,
+                              offset <= preview.text.count else {
+                            return preview.text
+                        }
+                        let idx = preview.text.index(preview.text.endIndex, offsetBy: -offset)
+                        return String(preview.text[..<idx]) + "│" + String(preview.text[idx...])
+                    }()
+                    Text(OmniL10n.locf("展开预览：%@", displayPreview))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -956,6 +967,16 @@ struct SnippetsView: View {
             }
         } message: { item in
             Text(OmniL10n.locf("将永久删除片段「%@」。", "\(item.title)"))
+        }
+        .onAppear {
+            appState.permissionManager.refresh()
+            appState.inputPeripheralsService.refreshMonitorsForCurrentPermissions()
+            previewClipboardSample = NSPasteboard.general.string(forType: .string) ?? "clipboard"
+            previewSampleUUID = UUID().uuidString.lowercased()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            appState.permissionManager.refresh()
+            appState.inputPeripheralsService.refreshMonitorsForCurrentPermissions()
         }
     }
 }

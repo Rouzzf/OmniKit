@@ -120,7 +120,9 @@ final class MenuBarController: NSObject {
     }
 
     @objc private func handleCollapseToggle() {
-        if NSApp.currentEvent?.type == .rightMouseUp, let button = collapseToggleItem?.button {
+        if let event = NSApp.currentEvent,
+           (event.type == .rightMouseUp || event.modifierFlags.contains(.control)),
+           let button = collapseToggleItem?.button {
             showCollapseContextMenu(from: button)
             return
         }
@@ -158,7 +160,9 @@ final class MenuBarController: NSObject {
         prefsItem.target = self
         menu.addItem(prefsItem)
 
-        NSMenu.popUpContextMenu(menu, with: NSApp.currentEvent ?? NSEvent(), for: button)
+        collapseToggleItem?.menu = menu
+        button.performClick(nil)
+        collapseToggleItem?.menu = nil
     }
 
     @objc private func toggleCollapseFromMenu() {
@@ -185,9 +189,11 @@ final class MenuBarController: NSObject {
 
         if isMenuBarCollapsed {
             collapseSpacerItem?.length = 10_000
+            collapseSpacerItem?.button?.title = ""
             collapseToggleItem?.button?.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: OmniL10n.loc("展开菜单栏图标"))
         } else {
             collapseSpacerItem?.length = 14
+            collapseSpacerItem?.button?.title = appState.menuBarDividerStyle == "none" ? "" : appState.menuBarDividerStyle
             collapseToggleItem?.button?.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: OmniL10n.loc("收纳菜单栏图标"))
             let delay = appState.menuBarAutoRehideSeconds
             if delay > 0 {

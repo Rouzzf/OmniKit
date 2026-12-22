@@ -226,11 +226,20 @@ extension AppState {
         if let gitID = scene.gitProfileID,
            let profile = gitProfiles.first(where: { $0.id == gitID }) {
             Task.detached(priority: .userInitiated) {
-                _ = DevEnvironmentManagerEngine.applyGitIdentity(
+                let (ok, message) = DevEnvironmentManagerEngine.applyGitIdentity(
                     name: profile.userName,
                     email: profile.userEmail,
                     signingKey: profile.signingKey
                 )
+                if !ok {
+                    await MainActor.run {
+                        ToastHUDController.shared.show(
+                            message: message,
+                            symbol: "exclamationmark.triangle",
+                            accent: .orange
+                        )
+                    }
+                }
             }
         }
         if let aiID = scene.aiProfileID,
@@ -267,7 +276,7 @@ extension AppState {
             }
         case .translate(let text):
             if let text, !text.isEmpty {
-                presentTranslation(text: text, sourceLabel: "URL")
+                presentTranslation(text: String(text.prefix(8_000)), sourceLabel: "URL")
             } else {
                 onTriggerTranslateSelection?()
             }
@@ -289,13 +298,13 @@ extension AppState {
         case .workflow(let id, let name):
             if let id, let wf = workflowPipelines.first(where: { $0.id == id }) {
                 runWorkflowPipeline(wf)
-            } else if let name, let wf = workflowPipelines.first(where: { $0.name.localizedCaseInsensitiveContains(name) }) {
+            } else if let name, let wf = workflowPipelines.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
                 runWorkflowPipeline(wf)
             }
         case .scene(let id, let name):
             if let id, let sc = automationService.scenes.first(where: { $0.id == id }) {
                 activateWorkspaceScene(sc)
-            } else if let name, let sc = automationService.scenes.first(where: { $0.name.localizedCaseInsensitiveContains(name) }) {
+            } else if let name, let sc = automationService.scenes.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
                 activateWorkspaceScene(sc)
             }
         case .tool(let name, let input):
@@ -384,14 +393,20 @@ extension AppState {
     }
 
     func runProjectCommandInTerminal(_ cmd: ProjectQuickCommand) {
+        if ProjectContextEngine.containsControlCharacters(cmd.projectPath)
+            || ProjectContextEngine.containsControlCharacters(cmd.shellCommand) {
+            ToastHUDController.shared.show(
+                message: OmniL10n.loc("无法启动终端执行命令"),
+                symbol: "exclamationmark.triangle",
+                accent: .orange
+            )
+            return
+        }
         onClosePopover?()
         let fullShell = "cd \(ProjectContextEngine.shellQuoted(cmd.projectPath)) && \(cmd.shellCommand)"
-        let escapedAS = fullShell
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        let script = "tell application \"Terminal\" to do script \"\(escapedAS)\"\ntell application \"Terminal\" to activate"
+        let script = "on run argv\ntell application \"Terminal\"\ndo script (item 1 of argv)\nactivate\nend tell\nend run"
         DispatchQueue.global(qos: .userInitiated).async {
-            let res = SafeProcessRunner.run(executable: "/usr/bin/osascript", arguments: ["-e", script], timeoutSeconds: 8, maxOutputBytes: 8192)
+            let res = SafeProcessRunner.run(executable: "/usr/bin/osascript", arguments: ["-e", script, "--", fullShell], timeoutSeconds: 8, maxOutputBytes: 8192)
             Task { @MainActor in
                 if res.exitCode == 0 {
                     ToastHUDController.shared.show(message: OmniL10n.locf("已在终端运行：%@", cmd.title), symbol: "terminal.fill", accent: .green)

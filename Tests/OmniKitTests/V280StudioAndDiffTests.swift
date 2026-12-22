@@ -79,4 +79,32 @@ final class V280StudioAndDiffTests: XCTestCase {
         let after = RecordingCameraMotionEngine.viewport(at: 5.0, clicks: clicks, config: cfg)
         XCTAssertEqual(after.scale, 1.0, accuracy: 0.001)
     }
+
+    func testAuditRegressionsCRLFDiffAndHistoryPathTraversal() throws {
+        // Large CRLF input (>600 tokens) must still split lines properly
+        let baseLines = (0..<220).map { "line_\($0) alpha beta" }
+        let orig = baseLines.joined(separator: "\r\n")
+        var modLines = baseLines
+        modLines[100] = "line_100 gamma delta"
+        let rev = modLines.joined(separator: "\r\n")
+        let diff = InlineDiffEngine.diff(original: orig, revised: rev)
+        XCTAssertEqual(diff.filter { $0.op == .delete }.map(\.text), ["line_100 alpha beta\r\n"])
+        XCTAssertEqual(diff.filter { $0.op == .insert }.map(\.text), ["line_100 gamma delta\r\n"])
+
+        // Path traversal fileName in index.json must be rejected
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("OmniKitShotTrav_\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let histDir = tmp.appendingPathComponent("ScreenshotHistory", isDirectory: true)
+        try FileManager.default.createDirectory(at: histDir, withIntermediateDirectories: true)
+        let secret = tmp.appendingPathComponent("secret.png")
+        try Data("secret".utf8).write(to: secret)
+
+        let maliciousIndex = """
+        [{"id":"00000000-0000-4000-8000-000000000001","createdAt":"2026-12-22T00:00:00Z","width":10,"height":10,"fileName":"../secret.png","label":"evil","sourceMode":"region"}]
+        """
+        try Data(maliciousIndex.utf8).write(to: histDir.appendingPathComponent("index.json"))
+        let store = ScreenshotHistoryStore(storageDirectory: tmp, maxEntries: 5)
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: secret.path))
+    }
 }

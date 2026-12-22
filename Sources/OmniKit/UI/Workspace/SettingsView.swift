@@ -35,15 +35,21 @@ struct SettingsView: View {
     @State private var pendingDeleteWorkflow: WorkflowPipeline? = nil
     @State private var showCreateSceneSheet = false
     @State private var newSceneName = ""
-    @State private var newSceneFocus: Bool = false
-    @State private var newSceneKeepAwake: Bool = false
-    @State private var newSceneCollapseBar: Bool = true
+    @State private var newSceneFocus: Int = 1 // 0=unchanged, 1=on, 2=off
+    @State private var newSceneKeepAwake: Int = 0
+    @State private var newSceneCollapseBar: Int = 1
     @State private var newSceneWorkspaceID: UUID? = nil
     @State private var newSceneWorkflowID: UUID? = nil
+    @State private var pendingDeleteScene: WorkspaceScene? = nil
+    @State private var pendingDeleteRule: AutomationRule? = nil
+    @State private var showResetScenesConfirm = false
+    @State private var showResetRulesConfirm = false
     @State private var showCreateRuleSheet = false
     @State private var newRuleName = ""
     @State private var newRuleTriggerIndex = 0
     @State private var newRuleActionIndex = 0
+    @State private var newRuleActionBoolOn = true
+    @State private var newRuleVolumeNeedle = ""
     @State private var newRuleTargetSceneID: UUID? = nil
     @State private var newRuleToastText = ""
     @State private var newRuleThreshold = 20
@@ -1312,7 +1318,10 @@ struct SettingsView: View {
                                 Button {
                                     catalogCategory = cat
                                 } label: {
-                                    OmniBadge(text: cat, color: catalogCategory == cat ? .accentColor : .secondary)
+                                    OmniBadge(
+                                        text: CommunityExtensionCatalogEngine.localizedCategory(cat),
+                                        color: catalogCategory == cat ? .accentColor : .secondary
+                                    )
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -1330,7 +1339,7 @@ struct SettingsView: View {
                                     Text(listing.name)
                                         .font(.system(size: 12.5, weight: .semibold))
                                     OmniBadge(text: "v\(listing.version)", color: .secondary)
-                                    OmniBadge(text: listing.category, color: .indigo)
+                                    OmniBadge(text: CommunityExtensionCatalogEngine.localizedCategory(listing.category), color: .indigo)
                                     if !listing.permissions.isEmpty {
                                         OmniBadge(text: OmniL10n.locf("%@ 项权限", "\(listing.permissions.count)"), color: .orange)
                                     }
@@ -1364,6 +1373,11 @@ struct SettingsView: View {
                             .font(.system(size: 13.5, weight: .semibold))
                         OmniBadge(text: OmniL10n.locf("%@ 条命令", "\(appState.discoveredProjectCommands.count)"), color: .teal)
                         Spacer()
+                        if !appState.pinnedProjectPaths.isEmpty {
+                            OmniActionButton(title: OmniL10n.loc("重新扫描"), systemImage: "arrow.clockwise", role: .secondary, height: 24) {
+                                appState.refreshProjectCommands()
+                            }
+                        }
                         OmniActionButton(title: OmniL10n.loc("添加项目目录"), systemImage: "folder.badge.plus", role: .primary, height: 24) {
                             let panel = NSOpenPanel()
                             panel.canChooseFiles = false
@@ -1404,8 +1418,11 @@ struct SettingsView: View {
                                     Image(systemName: "trash")
                                         .font(.system(size: 11))
                                         .foregroundStyle(.secondary)
+                                        .frame(width: 24, height: 24)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
+                                .help(OmniL10n.loc("移除"))
                             }
                             .padding(8)
                             .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
@@ -1514,11 +1531,14 @@ struct SettingsView: View {
                         Text(OmniL10n.loc("工作场景模式 (Workspace Scenes)"))
                             .font(.system(size: 13.5, weight: .semibold))
                         Spacer()
+                        OmniActionButton(title: OmniL10n.loc("重置默认"), systemImage: "arrow.counterclockwise", role: .secondary, height: 24) {
+                            showResetScenesConfirm = true
+                        }
                         OmniActionButton(title: OmniL10n.loc("新建场景"), systemImage: "plus", role: .primary, height: 24) {
                             newSceneName = ""
-                            newSceneFocus = true
-                            newSceneKeepAwake = false
-                            newSceneCollapseBar = true
+                            newSceneFocus = 1
+                            newSceneKeepAwake = 0
+                            newSceneCollapseBar = 1
                             newSceneWorkspaceID = nil
                             newSceneWorkflowID = nil
                             showCreateSceneSheet = true
@@ -1552,13 +1572,16 @@ struct SettingsView: View {
                             }
                             if !scene.isBuiltIn {
                                 Button {
-                                    appState.automationService.deleteScene(id: scene.id)
+                                    pendingDeleteScene = scene
                                 } label: {
                                     Image(systemName: "trash")
                                         .font(.system(size: 11))
                                         .foregroundStyle(.secondary)
+                                        .frame(width: 24, height: 24)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
+                                .help(OmniL10n.loc("删除"))
                             }
                         }
                         .padding(8)
@@ -1575,10 +1598,15 @@ struct SettingsView: View {
                         Text(OmniL10n.loc("事件触发自动化 (Event Triggers)"))
                             .font(.system(size: 13.5, weight: .semibold))
                         Spacer()
+                        OmniActionButton(title: OmniL10n.loc("重置默认"), systemImage: "arrow.counterclockwise", role: .secondary, height: 24) {
+                            showResetRulesConfirm = true
+                        }
                         OmniActionButton(title: OmniL10n.loc("新建规则"), systemImage: "plus", role: .primary, height: 24) {
                             newRuleName = ""
                             newRuleTriggerIndex = 0
                             newRuleActionIndex = 0
+                            newRuleActionBoolOn = true
+                            newRuleVolumeNeedle = ""
                             newRuleTargetSceneID = appState.automationService.scenes.first?.id
                             newRuleToastText = ""
                             newRuleThreshold = 20
@@ -1617,13 +1645,16 @@ struct SettingsView: View {
                                 appState.automationService.testExecuteRule(rule)
                             }
                             Button {
-                                appState.automationService.deleteRule(id: rule.id)
+                                pendingDeleteRule = rule
                             } label: {
                                 Image(systemName: "trash")
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
+                                    .frame(width: 24, height: 24)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .help(OmniL10n.loc("删除"))
                         }
                         .padding(8)
                         .background(RoundedRectangle(cornerRadius: 8).fill(OmniPalette.subtleSurface(colorScheme)))
@@ -1686,7 +1717,8 @@ struct SettingsView: View {
                         HStack(spacing: 8) {
                             Text(entry.0)
                                 .font(.system(size: 12, weight: .medium))
-                                .frame(width: 130, alignment: .leading)
+                                .lineLimit(1)
+                                .frame(minWidth: 150, maxWidth: 195, alignment: .leading)
                             Text(entry.1)
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(.secondary)
@@ -1708,9 +1740,24 @@ struct SettingsView: View {
                 Text(OmniL10n.loc("新建工作场景"))
                     .font(.system(size: 15, weight: .semibold))
                 OmniTextField(placeholder: OmniL10n.loc("场景名称（如：写作模式）"), text: $newSceneName, monospaced: false)
-                Toggle(OmniL10n.loc("开启专注模式"), isOn: $newSceneFocus)
-                Toggle(OmniL10n.loc("开启保持唤醒"), isOn: $newSceneKeepAwake)
-                Toggle(OmniL10n.loc("收起菜单栏折叠区"), isOn: $newSceneCollapseBar)
+                Picker(OmniL10n.loc("专注模式"), selection: $newSceneFocus) {
+                    Text(OmniL10n.loc("不更改")).tag(0)
+                    Text(OmniL10n.loc("开启")).tag(1)
+                    Text(OmniL10n.loc("关闭")).tag(2)
+                }
+                .pickerStyle(.segmented)
+                Picker(OmniL10n.loc("保持唤醒"), selection: $newSceneKeepAwake) {
+                    Text(OmniL10n.loc("不更改")).tag(0)
+                    Text(OmniL10n.loc("开启")).tag(1)
+                    Text(OmniL10n.loc("关闭")).tag(2)
+                }
+                .pickerStyle(.segmented)
+                Picker(OmniL10n.loc("菜单栏折叠区"), selection: $newSceneCollapseBar) {
+                    Text(OmniL10n.loc("不更改")).tag(0)
+                    Text(OmniL10n.loc("收起")).tag(1)
+                    Text(OmniL10n.loc("展开")).tag(2)
+                }
+                .pickerStyle(.segmented)
                 if !appState.windowWorkspaces.isEmpty {
                     Picker(OmniL10n.loc("窗口布局"), selection: $newSceneWorkspaceID) {
                         Text(OmniL10n.loc("不更改")).tag(UUID?.none)
@@ -1733,13 +1780,14 @@ struct SettingsView: View {
                     OmniActionButton(title: OmniL10n.loc("保存"), role: .primary) {
                         let name = newSceneName.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !name.isEmpty else { return }
+                        let triState: (Int) -> Bool? = { $0 == 1 ? true : ($0 == 2 ? false : nil) }
                         appState.automationService.addScene(WorkspaceScene(
                             name: name,
                             sfSymbol: "sparkles.rectangle.stack",
                             windowWorkspaceID: newSceneWorkspaceID,
-                            focusModeEnabled: newSceneFocus,
-                            keepAwakeEnabled: newSceneKeepAwake,
-                            menuBarCollapsed: newSceneCollapseBar,
+                            focusModeEnabled: triState(newSceneFocus),
+                            keepAwakeEnabled: triState(newSceneKeepAwake),
+                            menuBarCollapsed: triState(newSceneCollapseBar),
                             workflowPipelineID: newSceneWorkflowID,
                             isBuiltIn: false
                         ))
@@ -1749,7 +1797,7 @@ struct SettingsView: View {
                 }
             }
             .padding(20)
-            .frame(width: 420)
+            .frame(width: 440)
         }
         .sheet(isPresented: $showCreateRuleSheet) {
             VStack(alignment: .leading, spacing: 12) {
@@ -1763,6 +1811,7 @@ struct SettingsView: View {
                     Text(OmniL10n.loc("切换为电池供电")).tag(3)
                     Text(OmniL10n.loc("电量低于阈值")).tag(4)
                     Text(OmniL10n.loc("每天定时")).tag(5)
+                    Text(OmniL10n.loc("挂载磁盘")).tag(6)
                 }
                 if newRuleTriggerIndex == 4 {
                     Stepper(OmniL10n.locf("电量阈值：%@%%", "\(newRuleThreshold)"), value: $newRuleThreshold, in: 5...50, step: 5)
@@ -1771,12 +1820,14 @@ struct SettingsView: View {
                         Stepper(OmniL10n.locf("时：%02d", newRuleHour), value: $newRuleHour, in: 0...23)
                         Stepper(OmniL10n.locf("分：%02d", newRuleMinute), value: $newRuleMinute, in: 0...59, step: 5)
                     }
+                } else if newRuleTriggerIndex == 6 {
+                    OmniTextField(placeholder: OmniL10n.loc("卷名关键词（留空匹配任意磁盘）"), text: $newRuleVolumeNeedle, monospaced: false)
                 }
                 Picker(OmniL10n.loc("执行动作"), selection: $newRuleActionIndex) {
                     Text(OmniL10n.loc("切换工作场景")).tag(0)
-                    Text(OmniL10n.loc("开启专注模式")).tag(1)
-                    Text(OmniL10n.loc("开启保持唤醒")).tag(2)
-                    Text(OmniL10n.loc("收起菜单栏折叠区")).tag(3)
+                    Text(OmniL10n.loc("专注模式")).tag(1)
+                    Text(OmniL10n.loc("保持唤醒")).tag(2)
+                    Text(OmniL10n.loc("菜单栏折叠区")).tag(3)
                     Text(OmniL10n.loc("弹出提示")).tag(4)
                 }
                 if newRuleActionIndex == 0 {
@@ -1785,6 +1836,12 @@ struct SettingsView: View {
                             Text(sc.name).tag(UUID?.some(sc.id))
                         }
                     }
+                } else if (1...3).contains(newRuleActionIndex) {
+                    Picker(OmniL10n.loc("目标状态"), selection: $newRuleActionBoolOn) {
+                        Text(OmniL10n.loc("开启")).tag(true)
+                        Text(OmniL10n.loc("关闭")).tag(false)
+                    }
+                    .pickerStyle(.segmented)
                 } else if newRuleActionIndex == 4 {
                     OmniTextField(placeholder: OmniL10n.loc("提示文案"), text: $newRuleToastText, monospaced: false)
                 }
@@ -1801,14 +1858,15 @@ struct SettingsView: View {
                             case 3: return .batteryPowerSwitched
                             case 4: return .batteryLow(threshold: newRuleThreshold)
                             case 5: return .dailyTime(hour: newRuleHour, minute: newRuleMinute)
+                            case 6: return .volumeMounted(nameContains: newRuleVolumeNeedle.trimmingCharacters(in: .whitespacesAndNewlines))
                             default: return .externalDisplayConnected
                             }
                         }()
                         let action: AutomationActionKind = {
                             switch newRuleActionIndex {
-                            case 1: return .setFocusMode(true)
-                            case 2: return .setKeepAwake(true)
-                            case 3: return .setMenuBarCollapsed(true)
+                            case 1: return .setFocusMode(newRuleActionBoolOn)
+                            case 2: return .setKeepAwake(newRuleActionBoolOn)
+                            case 3: return .setMenuBarCollapsed(newRuleActionBoolOn)
                             case 4:
                                 let msg = newRuleToastText.trimmingCharacters(in: .whitespacesAndNewlines)
                                 return .showToast(msg.isEmpty ? name : msg)
@@ -1831,6 +1889,50 @@ struct SettingsView: View {
             .padding(20)
             .frame(width: 440)
         }
+        .alert(
+            OmniL10n.loc("确认删除此工作场景？"),
+            isPresented: Binding(
+                get: { pendingDeleteScene != nil },
+                set: { if !$0 { pendingDeleteScene = nil } }
+            ),
+            presenting: pendingDeleteScene
+        ) { sc in
+            Button(OmniL10n.loc("取消"), role: .cancel) { pendingDeleteScene = nil }
+            Button(OmniL10n.loc("删除"), role: .destructive) {
+                appState.automationService.deleteScene(id: sc.id)
+                pendingDeleteScene = nil
+            }
+        } message: { sc in
+            Text(sc.name)
+        }
+        .alert(
+            OmniL10n.loc("确认删除此自动化规则？"),
+            isPresented: Binding(
+                get: { pendingDeleteRule != nil },
+                set: { if !$0 { pendingDeleteRule = nil } }
+            ),
+            presenting: pendingDeleteRule
+        ) { rule in
+            Button(OmniL10n.loc("取消"), role: .cancel) { pendingDeleteRule = nil }
+            Button(OmniL10n.loc("删除"), role: .destructive) {
+                appState.automationService.deleteRule(id: rule.id)
+                pendingDeleteRule = nil
+            }
+        } message: { rule in
+            Text(rule.name)
+        }
+        .alert(OmniL10n.loc("确认重置默认场景？"), isPresented: $showResetScenesConfirm) {
+            Button(OmniL10n.loc("取消"), role: .cancel) {}
+            Button(OmniL10n.loc("重置"), role: .destructive) {
+                appState.automationService.resetScenes()
+            }
+        }
+        .alert(OmniL10n.loc("确认重置默认规则？"), isPresented: $showResetRulesConfirm) {
+            Button(OmniL10n.loc("取消"), role: .cancel) {}
+            Button(OmniL10n.loc("重置"), role: .destructive) {
+                appState.automationService.resetRules()
+            }
+        }
     }
 
     private func sceneSummary(_ scene: WorkspaceScene) -> String {
@@ -1843,6 +1945,14 @@ struct SettingsView: View {
         }
         if let c = scene.menuBarCollapsed {
             parts.append(c ? OmniL10n.loc("收起菜单栏折叠区") : OmniL10n.loc("展开菜单栏折叠区"))
+        }
+        if let wsID = scene.windowWorkspaceID,
+           let ws = appState.windowWorkspaces.first(where: { $0.id == wsID }) {
+            parts.append(ws.name)
+        }
+        if let wfID = scene.workflowPipelineID,
+           let wf = appState.workflowPipelines.first(where: { $0.id == wfID }) {
+            parts.append(wf.name)
         }
         return parts.isEmpty ? OmniL10n.loc("自定义联动") : parts.joined(separator: " · ")
     }

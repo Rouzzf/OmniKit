@@ -119,25 +119,42 @@ public enum TextExpanderEngine {
         _ template: String,
         now: Date = Date(),
         clipboardText: String? = nil,
-        uuidString: String = UUID().uuidString
+        uuidString: String? = nil
     ) -> TextExpansionOutput {
-        var rendered = resolveMacros(
+        let provider: () -> String = {
+            if let uuidString { return uuidString }
+            return UUID().uuidString.lowercased()
+        }
+        let cursorToken = "{{cursor}}"
+        if let firstRange = template.range(of: cursorToken) {
+            let rawPrefix = String(template[..<firstRange.lowerBound])
+            let rawSuffix = String(template[firstRange.upperBound...])
+                .replacingOccurrences(of: cursorToken, with: "")
+            let renderedPrefix = resolveMacros(
+                in: rawPrefix,
+                now: now,
+                clipboardText: clipboardText ?? "",
+                uuidProvider: provider
+            )
+            let renderedSuffix = resolveMacros(
+                in: rawSuffix,
+                now: now,
+                clipboardText: clipboardText ?? "",
+                uuidProvider: provider
+            )
+            return TextExpansionOutput(
+                text: renderedPrefix + renderedSuffix,
+                cursorOffsetFromEnd: renderedSuffix.count
+            )
+        }
+
+        let rendered = resolveMacros(
             in: template,
             now: now,
             clipboardText: clipboardText ?? "",
-            uuidProvider: { uuidString }
+            uuidProvider: provider
         )
-
-        let cursorToken = "{{cursor}}"
-        var cursorOffsetFromEnd: Int? = nil
-        if let firstRange = rendered.range(of: cursorToken) {
-            let suffixRaw = rendered[firstRange.upperBound...]
-            let cleanSuffix = suffixRaw.replacingOccurrences(of: cursorToken, with: "")
-            let prefix = rendered[..<firstRange.lowerBound]
-            rendered = String(prefix) + cleanSuffix
-            cursorOffsetFromEnd = cleanSuffix.count
-        }
-        return TextExpansionOutput(text: rendered, cursorOffsetFromEnd: cursorOffsetFromEnd)
+        return TextExpansionOutput(text: rendered, cursorOffsetFromEnd: nil)
     }
 
     public static func matchSuffix(

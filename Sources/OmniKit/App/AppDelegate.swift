@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var omniNotchController: OmniNotchController?
     private var standaloneToolManager: StandaloneToolManager?
     private var reopenObserver: NSObjectProtocol?
+    private var pendingDeepLinks: [URL] = []
+    private var isLaunchReady = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         appState = AppState(smokeTestMode: false)
@@ -173,12 +175,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.onboardingWindowController?.show()
             }
         }
+
+        isLaunchReady = true
+        if !pendingDeepLinks.isEmpty {
+            let queued = pendingDeepLinks
+            pendingDeepLinks.removeAll()
+            for url in queued {
+                appState.handleDeepLink(url)
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         if let state = appState {
             state.focusModeService.shutdown(appState: state)
         }
+        appState?.automationService.stop()
         appState?.aiService.commitAPIKeyNow()
         appState?.scratchpadStore.flushImmediately()
         appState?.focusTimerService.pause()
@@ -322,6 +334,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        guard isLaunchReady, let appState else {
+            pendingDeepLinks.append(contentsOf: urls)
+            return
+        }
         for url in urls {
             appState.handleDeepLink(url)
         }

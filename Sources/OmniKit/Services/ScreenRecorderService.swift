@@ -53,11 +53,13 @@ private final class RecordingStreamCoordinator: NSObject, SCStreamOutput, SCStre
     private var sessionStarted = false
     private var isPaused = false
     private var pauseStartedPTS: Double?
+    private var pauseStartedWallTime: Double?
     private var accumulatedPausedSeconds: Double = 0
     private(set) var timedGIFFrames: [(image: CGImage, pts: Double)] = []
     private(set) var frameCount = 0
     private(set) var outputURL: URL
     var onFrameTick: (@Sendable (Int) -> Void)?
+    var onFirstVideoFrame: (@Sendable () -> Void)?
     var onAutoFinish: (@Sendable () -> Void)?
 
     init(
@@ -140,8 +142,16 @@ private final class RecordingStreamCoordinator: NSObject, SCStreamOutput, SCStre
         queue.async {
             if self.isPaused == paused { return }
             self.isPaused = paused
-            if !paused {
-                // On resume, accumulatedPausedSeconds is updated by the next arriving screen sample.
+            if paused {
+                self.pauseStartedWallTime = CACurrentMediaTime()
+            } else {
+                if self.pauseStartedPTS == nil, let wallStart = self.pauseStartedWallTime {
+                    let delta = CACurrentMediaTime() - wallStart
+                    if delta > 0.001 && delta.isFinite {
+                        self.accumulatedPausedSeconds += delta
+                    }
+                }
+                self.pauseStartedWallTime = nil
             }
         }
     }
@@ -243,6 +253,7 @@ private final class RecordingStreamCoordinator: NSObject, SCStreamOutput, SCStre
                 let pts = CMSampleBufferGetPresentationTimeStamp(adjustedBuffer)
                 writer.startSession(atSourceTime: pts)
                 sessionStarted = true
+                onFirstVideoFrame?()
             }
             if let vInput = videoInput, vInput.isReadyForMoreMediaData, writer.status == .writing {
                 if vInput.append(adjustedBuffer) {
@@ -526,6 +537,9 @@ final class ScreenRecorderService {
         startupTask = nil
         durationTimer?.invalidate()
         durationTimer = nil
+        clickMonitorBag.remove()
+        recordedClickEvents = []
+        activeCaptureScreenRect = nil
         regionBorderPanel?.orderOut(nil)
         regionBorderPanel = nil
         controlHUDPanel?.orderOut(nil)
@@ -582,6 +596,9 @@ final class ScreenRecorderService {
         startupTask = nil
         durationTimer?.invalidate()
         durationTimer = nil
+        clickMonitorBag.remove()
+        recordedClickEvents = []
+        activeCaptureScreenRect = nil
         regionBorderPanel?.orderOut(nil)
         regionBorderPanel = nil
         controlHUDPanel?.orderOut(nil)
@@ -707,12 +724,23 @@ final class ScreenRecorderService {
             let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
             let ratio = (endSeconds - startSeconds) / max(0.1, record.durationSeconds)
             let estimatedFrames = max(1, Int((Double(record.frameCount) * ratio).rounded()))
+            let rebasedClicks: [RecordingClickEvent]? = record.clickEvents.map { list in
+                list.compactMap { ev -> RecordingClickEvent? in
+                    guard ev.timeSeconds >= startSeconds && ev.timeSeconds <= endSeconds else { return nil }
+                    return RecordingClickEvent(
+                        timeSeconds: max(0, ev.timeSeconds - startSeconds),
+                        normX: ev.normX,
+                        normY: ev.normY
+                    )
+                }
+            }
             let trimmed = ScreenRecordingRecord(
                 url: outputURL,
                 format: .mp4,
                 durationSeconds: max(0, endSeconds - startSeconds),
                 frameCount: estimatedFrames,
-                fileSizeBytes: size
+                fileSizeBytes: size,
+                clickEvents: rebasedClicks
             )
             history.insert(trimmed, at: 0)
             persistHistory()
@@ -1033,6 +1061,13 @@ final class ScreenRecorderService {
                         self?.capturedFrameCount = count
                     }
                 }
+                coord.onFirstVideoFrame = { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.captureSessionToken == sessionToken, self.isRecording else { return }
+                        self.accumulatedActiveSeconds = 0
+                        self.activeResumeDate = Date()
+                    }
+                }
                 coord.onAutoFinish = { [weak self] in
                     Task { @MainActor [weak self] in
                         if self?.isRecording == true {
@@ -1063,6 +1098,9 @@ final class ScreenRecorderService {
                         coord.cancel()
                         self.stream = nil
                         self.coordinator = nil
+                        self.clickMonitorBag.remove()
+                        self.recordedClickEvents = []
+                        self.activeCaptureScreenRect = nil
                         if let partial = self.activeOutputURL {
                             try? FileManager.default.removeItem(at: partial)
                             self.activeOutputURL = nil
@@ -1074,6 +1112,9 @@ final class ScreenRecorderService {
                 self.coordinator?.cancel()
                 self.stream = nil
                 self.coordinator = nil
+                self.clickMonitorBag.remove()
+                self.recordedClickEvents = []
+                self.activeCaptureScreenRect = nil
                 if let partial = self.activeOutputURL {
                     try? FileManager.default.removeItem(at: partial)
                     self.activeOutputURL = nil

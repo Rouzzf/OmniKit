@@ -105,7 +105,15 @@ public enum RecordingCameraMotionEngine {
 
         let trans = max(0.05, config.zoomTransitionSeconds)
         let hold = max(0.2, config.zoomHoldSeconds)
-        let sorted = clicks.sorted { $0.timeSeconds < $1.timeSeconds }
+        let isSorted: Bool = {
+            var prev = -Double.infinity
+            for c in clicks {
+                if c.timeSeconds < prev { return false }
+                prev = c.timeSeconds
+            }
+            return true
+        }()
+        let sorted = isSorted ? clicks : clicks.sorted { $0.timeSeconds < $1.timeSeconds }
 
         var maxWeight = 0.0
         var weightedX = 0.0

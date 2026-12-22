@@ -39,16 +39,30 @@ public struct ProjectQuickCommand: Identifiable, Codable, Sendable, Equatable {
 
 /// Discovers runnable scripts and tasks inside local developer project folders without running subprocesses.
 public enum ProjectContextEngine {
+    public static func containsControlCharacters(_ str: String) -> Bool {
+        str.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
+    }
+
+    private static func pathHash(_ path: String) -> String {
+        var hash: UInt64 = 14695981039346656037
+        for byte in path.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
+        }
+        return String(hash, radix: 16)
+    }
+
     public static func discoverCommands(in projectDir: URL, maxPerProject: Int = 12) -> [ProjectQuickCommand] {
         let fm = FileManager.default
         let projectName = projectDir.lastPathComponent
         let path = projectDir.path
+        let idPrefix = pathHash(path)
         var results: [ProjectQuickCommand] = []
 
         func appendCmd(key: String, title: String, cmd: String, kind: ProjectCommandKind, symbol: String) {
             guard results.count < maxPerProject else { return }
             results.append(ProjectQuickCommand(
-                id: "\(projectName).\(kind.rawValue).\(key)",
+                id: "\(idPrefix).\(kind.rawValue).\(key)",
                 projectName: projectName,
                 projectPath: path,
                 title: title,
@@ -67,7 +81,7 @@ public enum ProjectContextEngine {
             if fm.fileExists(atPath: projectDir.appendingPathComponent("pnpm-lock.yaml").path) {
                 runner = "pnpm run"
             } else if fm.fileExists(atPath: projectDir.appendingPathComponent("yarn.lock").path) {
-                runner = "yarn"
+                runner = "yarn run"
             } else if fm.fileExists(atPath: projectDir.appendingPathComponent("bun.lockb").path)
                         || fm.fileExists(atPath: projectDir.appendingPathComponent("bun.lock").path) {
                 runner = "bun run"
@@ -75,10 +89,16 @@ public enum ProjectContextEngine {
                 runner = "npm run"
             }
             for scriptName in scripts.keys.sorted() {
+                let trimmed = scriptName.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty,
+                      scriptName.count <= 128,
+                      !containsControlCharacters(scriptName) else {
+                    continue
+                }
                 appendCmd(
                     key: scriptName,
                     title: "\(runner) \(scriptName)",
-                    cmd: "\(runner) \(shellQuoted(scriptName))",
+                    cmd: "\(runner) -- \(shellQuoted(scriptName))",
                     kind: .npm,
                     symbol: "shippingbox.fill"
                 )
@@ -97,6 +117,7 @@ public enum ProjectContextEngine {
                 let target = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
                 guard !target.isEmpty,
                       !target.hasPrefix("."),
+                      !target.hasPrefix("-"),
                       !target.contains("%"),
                       !target.contains(" "),
                       target.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" || $0 == "." }) else {
@@ -110,7 +131,7 @@ public enum ProjectContextEngine {
                 appendCmd(
                     key: target,
                     title: "make \(target)",
-                    cmd: "make \(shellQuoted(target))",
+                    cmd: "make -- \(shellQuoted(target))",
                     kind: .make,
                     symbol: "hammer.fill"
                 )

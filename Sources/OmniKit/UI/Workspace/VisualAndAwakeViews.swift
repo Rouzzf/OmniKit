@@ -1,9 +1,12 @@
+import ImageIO
 import OmniKitCore
 import SwiftUI
 
 struct ScreenshotHubView: View {
     let appState: AppState
     @State private var showClearHistoryConfirm = false
+    @State private var pendingDeleteHistoryEntry: ScreenshotHistoryEntry? = nil
+    @State private var historyThumbnails: [UUID: NSImage] = [:]
 
     var body: some View {
         ScrollView {
@@ -105,7 +108,7 @@ struct ScreenshotHubView: View {
                             Text(OmniL10n.loc("• 在悬浮贴图任意位置按住鼠标左键即可顺滑拖拽移动"))
                             Text(OmniL10n.loc("• 鼠标滚轮直接缩放贴图尺寸 (25%~300%)，右键菜单可调透明度、水平翻转与保存 PNG"))
                             Text(OmniL10n.loc("• 支持开启「鼠标穿透 (叠图对比)」，穿透期间点击右上角恢复浮条即可还原"))
-                            Text(OmniL10n.loc("• 双击贴图、按 Esc 或 ⌘W 即可快速销毁"))
+                            Text(OmniL10n.loc("• 双击贴图切换 100% 原始大小，按 Esc 或 ⌘W 即可快速销毁"))
                         }
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
@@ -135,18 +138,44 @@ struct ScreenshotHubView: View {
                             LazyVStack(spacing: 8) {
                                 ForEach(appState.screenshotService.historyEntries) { entry in
                                     HStack(spacing: 10) {
-                                        if let imgURL = appState.screenshotService.historyStore.imageURL(for: entry),
-                                           let nsImg = NSImage(contentsOf: imgURL) {
-                                            Image(nsImage: nsImg)
-                                                .resizable()
-                                                .aspectRatio(contentMode: .fill)
-                                                .frame(width: 64, height: 42)
-                                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                                        Group {
+                                            if let thumb = historyThumbnails[entry.id] {
+                                                Image(nsImage: thumb)
+                                                    .resizable()
+                                                    .aspectRatio(contentMode: .fill)
+                                            } else {
+                                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                    .fill(Color.primary.opacity(0.06))
+                                                    .overlay(
+                                                        Image(systemName: "photo")
+                                                            .font(.system(size: 14))
+                                                            .foregroundStyle(.tertiary)
+                                                    )
+                                            }
+                                        }
+                                        .frame(width: 64, height: 42)
+                                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                                        .task(id: entry.id) {
+                                            if historyThumbnails[entry.id] != nil { return }
+                                            guard let url = appState.screenshotService.historyStore.imageURL(for: entry) else { return }
+                                            let img = await Task.detached(priority: .utility) { () -> CGImage? in
+                                                guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+                                                let opts: [CFString: Any] = [
+                                                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                                    kCGImageSourceThumbnailMaxPixelSize: 128,
+                                                    kCGImageSourceCreateThumbnailWithTransform: true
+                                                ]
+                                                return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+                                            }.value
+                                            if let img {
+                                                historyThumbnails[entry.id] = NSImage(cgImage: img, size: NSSize(width: img.width, height: img.height))
+                                            }
                                         }
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(entry.label)
                                                 .font(.system(size: 12.5, weight: .semibold))
+                                                .lineLimit(1)
                                             HStack(spacing: 6) {
                                                 Text("\(entry.width) × \(entry.height) px")
                                                     .font(.system(size: 10.5, design: .monospaced))
@@ -170,13 +199,16 @@ struct ScreenshotHubView: View {
                                             appState.screenshotService.copyHistoryEntry(entry)
                                         }
                                         Button {
-                                            appState.screenshotService.deleteHistoryEntry(id: entry.id)
+                                            pendingDeleteHistoryEntry = entry
                                         } label: {
                                             Image(systemName: "trash")
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(.secondary)
+                                                .frame(width: 24, height: 24)
+                                                .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
+                                        .help(OmniL10n.loc("删除"))
                                     }
                                     .padding(8)
                                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.035)))
@@ -191,10 +223,28 @@ struct ScreenshotHubView: View {
         .alert(OmniL10n.loc("确认清空截图历史？"), isPresented: $showClearHistoryConfirm) {
             Button(OmniL10n.loc("取消"), role: .cancel) {}
             Button(OmniL10n.loc("清空"), role: .destructive) {
+                historyThumbnails.removeAll()
                 appState.screenshotService.clearHistory()
             }
         } message: {
             Text(OmniL10n.loc("将永久删除本地保留的最多 20 张原图快照。"))
+        }
+        .alert(
+            OmniL10n.loc("确认删除此截图？"),
+            isPresented: Binding(
+                get: { pendingDeleteHistoryEntry != nil },
+                set: { if !$0 { pendingDeleteHistoryEntry = nil } }
+            ),
+            presenting: pendingDeleteHistoryEntry
+        ) { entry in
+            Button(OmniL10n.loc("取消"), role: .cancel) { pendingDeleteHistoryEntry = nil }
+            Button(OmniL10n.loc("删除"), role: .destructive) {
+                historyThumbnails.removeValue(forKey: entry.id)
+                appState.screenshotService.deleteHistoryEntry(id: entry.id)
+                pendingDeleteHistoryEntry = nil
+            }
+        } message: { entry in
+            Text(entry.label)
         }
         .onAppear {
             appState.permissionManager.refresh()

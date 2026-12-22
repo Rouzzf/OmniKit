@@ -154,7 +154,7 @@ public struct AutomationExecutionLog: Identifiable, Codable, Sendable, Equatable
 public enum AutomationRuntimeEvent: Sendable, Equatable {
     case displayChanged(previousCount: Int, currentCount: Int)
     case powerSourceChanged(wasOnAC: Bool, isOnAC: Bool)
-    case batteryLevel(percent: Int, isCharging: Bool)
+    case batteryLevel(percent: Int, isCharging: Bool, onAC: Bool = false)
     case volumeMounted(volumeName: String)
     case appActivated(bundleID: String)
     case clockTick(date: Date)
@@ -248,15 +248,15 @@ public enum AutomationTriggerEngine {
     ) -> Bool {
         switch (trigger, event) {
         case (.externalDisplayConnected, .displayChanged(let prev, let cur)):
-            return prev < 2 && cur >= 2
+            return cur > prev
         case (.externalDisplayDisconnected, .displayChanged(let prev, let cur)):
-            return prev >= 2 && cur < 2
+            return cur < prev
         case (.powerAdapterConnected, .powerSourceChanged(let wasOnAC, let isOnAC)):
             return !wasOnAC && isOnAC
         case (.batteryPowerSwitched, .powerSourceChanged(let wasOnAC, let isOnAC)):
             return wasOnAC && !isOnAC
-        case (.batteryLow(let threshold), .batteryLevel(let percent, let isCharging)):
-            return !isCharging && percent > 0 && percent <= threshold
+        case (.batteryLow(let threshold), .batteryLevel(let percent, let isCharging, let onAC)):
+            return !isCharging && !onAC && percent > 0 && percent <= threshold
         case (.volumeMounted(let needle), .volumeMounted(let volumeName)):
             let trimmed = needle.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty { return true }

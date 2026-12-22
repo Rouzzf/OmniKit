@@ -615,23 +615,17 @@ struct SystemCleanerView: View {
                 subtitle: OmniL10n.loc("可点击右上角「添加扫描目录」指定你的代码工作区文件夹")
             )
         } else {
-            HStack {
+            HStack(spacing: 8) {
                 Text(OmniL10n.locf("发现 %@ 个构建目录", "\(projectJunk.count)"))
                     .font(OmniFont.secondaryMedium)
                     .foregroundStyle(.secondary)
-                Spacer()
-                OmniActionButton(title: OmniL10n.loc("勾选僵尸项目 (Git ≥30天)"), systemImage: "exclamationmark.triangle", role: .secondary, height: 24) {
-                    for i in projectJunk.indices {
-                        projectJunk[i].isSelected = projectJunk[i].isZombieProject
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                ViewThatFits(in: .horizontal) {
+                    projectJunkHeaderButtons
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        projectJunkHeaderButtons
                     }
-                }
-                OmniActionButton(title: OmniL10n.loc("勾选 >30 天未改"), role: .secondary, height: 24) {
-                    for i in projectJunk.indices {
-                        projectJunk[i].isSelected = projectJunk[i].daysSinceModified >= 30
-                    }
-                }
-                OmniActionButton(title: OmniL10n.loc("磁盘透视"), systemImage: "internaldrive", role: .secondary, height: 24) {
-                    omniOpenTool?(.diskLens, nil)
                 }
             }
             LazyVStack(spacing: 6) {
@@ -646,6 +640,8 @@ struct SystemCleanerView: View {
                                 HStack(spacing: 6) {
                                     Text(item.projectName)
                                         .font(.system(size: 13, weight: .semibold))
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
                                     OmniBadge(text: item.artifactKind, color: .blue)
                                     OmniBadge(
                                         text: item.daysSinceModified == 0 ? OmniL10n.loc("今天修改") : OmniL10n.locf("%@ 天前", "\(item.daysSinceModified)"),
@@ -687,10 +683,32 @@ struct SystemCleanerView: View {
                                 Image(systemName: "folder")
                             }
                             .buttonStyle(.plain)
+                            .help(OmniL10n.loc("在访达显示"))
                         }
                     }
                 }
             }
+        }
+    }
+
+    private var projectJunkHeaderButtons: some View {
+        HStack(spacing: 6) {
+            OmniActionButton(title: OmniL10n.loc("勾选僵尸项目 (Git ≥30天)"), systemImage: "exclamationmark.triangle", role: .secondary, height: 24) {
+                for i in projectJunk.indices {
+                    projectJunk[i].isSelected = projectJunk[i].isZombieProject
+                }
+            }
+            .fixedSize()
+            OmniActionButton(title: OmniL10n.loc("勾选 >30 天未改"), role: .secondary, height: 24) {
+                for i in projectJunk.indices {
+                    projectJunk[i].isSelected = projectJunk[i].daysSinceModified >= 30
+                }
+            }
+            .fixedSize()
+            OmniActionButton(title: OmniL10n.loc("磁盘透视"), systemImage: "internaldrive", role: .secondary, height: 24) {
+                omniOpenTool?(.diskLens, nil)
+            }
+            .fixedSize()
         }
     }
 
@@ -816,6 +834,7 @@ struct SystemCleanerView: View {
                                 Image(systemName: "folder")
                             }
                             .buttonStyle(.plain)
+                            .help(OmniL10n.loc("在访达显示"))
                         }
                     }
                 }

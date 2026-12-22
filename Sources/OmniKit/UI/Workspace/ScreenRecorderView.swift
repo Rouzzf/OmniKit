@@ -241,11 +241,14 @@ struct ScreenRecorderView: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(rec.url.lastPathComponent)
                                                 .font(.system(size: 13, weight: .medium))
-                                            Text(String(format: "%.1fs · %d frames · %@", rec.durationSeconds, rec.frameCount, SystemMetricsFormatter.formatBytes(UInt64(max(0, rec.fileSizeBytes)))))
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                            Text(OmniL10n.locf("%.1fs · %d 帧 · %@", rec.durationSeconds, rec.frameCount, SystemMetricsFormatter.formatBytes(UInt64(max(0, rec.fileSizeBytes)))))
                                                 .font(OmniFont.caption)
                                                 .foregroundStyle(.secondary)
+                                                .lineLimit(1)
                                         }
-                                        Spacer()
+                                        Spacer(minLength: 6)
                                         OmniActionButton(title: OmniL10n.loc("播放"), systemImage: "play.fill", role: .secondary, height: 24) {
                                             NSWorkspace.shared.open(rec.url)
                                         }
@@ -257,27 +260,43 @@ struct ScreenRecorderView: View {
                                                 trimTarget = rec
                                             }
                                         }
-                                        OmniActionButton(title: OmniL10n.loc("快传"), systemImage: "wifi.router", role: .secondary, height: 24) {
-                                            appState.lanShareService.addSharedFiles([rec.url])
-                                            omniOpenTool?(.lanShare, nil)
-                                        }
-                                        OmniActionButton(title: appState.t("复制文件", "Copy File"), role: .secondary, height: 24) {
-                                            let pb = NSPasteboard.general
-                                            pb.clearContents()
-                                            pb.writeObjects([rec.url as NSURL])
-                                            ToastHUDController.shared.show(message: OmniL10n.locf("已复制 %@", "\(rec.url.lastPathComponent)"), symbol: "doc.on.doc", accent: .green)
-                                        }
-                                        OmniActionButton(title: appState.t("访达定位", "Reveal"), systemImage: "folder", role: .secondary, height: 24) {
-                                            NSWorkspace.shared.activateFileViewerSelecting([rec.url])
-                                        }
-                                        Button {
-                                            pendingTrashRecord = rec
+                                        Menu {
+                                            Button {
+                                                appState.lanShareService.addSharedFiles([rec.url])
+                                                omniOpenTool?(.lanShare, nil)
+                                            } label: {
+                                                Label(OmniL10n.loc("快传"), systemImage: "wifi.router")
+                                            }
+                                            Button {
+                                                let pb = NSPasteboard.general
+                                                pb.clearContents()
+                                                pb.writeObjects([rec.url as NSURL])
+                                                ToastHUDController.shared.show(message: OmniL10n.locf("已复制 %@", "\(rec.url.lastPathComponent)"), symbol: "doc.on.doc", accent: .green)
+                                            } label: {
+                                                Label(appState.t("复制文件", "Copy File"), systemImage: "doc.on.doc")
+                                            }
+                                            Button {
+                                                NSWorkspace.shared.activateFileViewerSelecting([rec.url])
+                                            } label: {
+                                                Label(appState.t("访达定位", "Reveal"), systemImage: "folder")
+                                            }
+                                            Divider()
+                                            Button(role: .destructive) {
+                                                pendingTrashRecord = rec
+                                            } label: {
+                                                Label(OmniL10n.loc("删除录制文件"), systemImage: "trash")
+                                            }
                                         } label: {
-                                            Image(systemName: "trash")
-                                                .foregroundStyle(.red)
+                                            Image(systemName: "ellipsis.circle")
+                                                .font(.system(size: 14))
+                                                .foregroundStyle(.secondary)
+                                                .frame(width: 24, height: 24)
+                                                .contentShape(Rectangle())
                                         }
-                                        .buttonStyle(.plain)
-                                        .help(OmniL10n.loc("删除录制文件"))
+                                        .menuStyle(.borderlessButton)
+                                        .menuIndicator(.hidden)
+                                        .fixedSize()
+                                        .help(OmniL10n.loc("更多操作"))
                                     }
                                 }
                             }
@@ -339,6 +358,10 @@ private struct RecordingStudioExportSheet: View {
         record.clickEvents?.count ?? 0
     }
 
+    private var hasEffectiveChanges: Bool {
+        backdrop != .none || (clickCount > 0 && zoomScale > 1.01)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -365,6 +388,8 @@ private struct RecordingStudioExportSheet: View {
                     ],
                     selection: $zoomScale
                 )
+                .disabled(clickCount == 0 || isExporting)
+                .opacity(clickCount == 0 ? 0.5 : 1.0)
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -374,12 +399,24 @@ private struct RecordingStudioExportSheet: View {
                     options: RecordingStudioBackdrop.allCases.map { ($0, $0.title) },
                     selection: $backdrop
                 )
+                .disabled(isExporting)
             }
 
             Toggle(OmniL10n.loc("启用视频圆角与留白边框"), isOn: $roundedCorners)
                 .font(.system(size: 12.5))
+                .disabled(backdrop == .none || isExporting)
 
             HStack {
+                if isExporting {
+                    ProgressView().controlSize(.small)
+                    Text(OmniL10n.loc("正在导出…"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                } else if !hasEffectiveChanges {
+                    Text(OmniL10n.loc("请至少选择背景或启用点击缩放"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.orange)
+                }
                 Spacer()
                 OmniActionButton(title: OmniL10n.loc("取消"), role: .secondary, action: onCancel)
                     .disabled(isExporting)
@@ -390,7 +427,7 @@ private struct RecordingStudioExportSheet: View {
                 ) {
                     isExporting = true
                     let cfg = RecordingStudioConfig(
-                        zoomScale: zoomScale,
+                        zoomScale: clickCount > 0 ? zoomScale : 1.0,
                         backdrop: backdrop,
                         paddingRatio: (backdrop != .none && roundedCorners) ? 0.06 : 0.0,
                         cornerRadius: (backdrop != .none && roundedCorners) ? 18 : 0
@@ -400,7 +437,7 @@ private struct RecordingStudioExportSheet: View {
                         isExporting = false
                     }
                 }
-                .disabled(isExporting)
+                .disabled(isExporting || !hasEffectiveChanges)
             }
         }
         .padding(20)

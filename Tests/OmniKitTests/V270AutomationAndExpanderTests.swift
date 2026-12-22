@@ -161,4 +161,41 @@ final class V270AutomationAndExpanderTests: XCTestCase {
         XCTAssertNil(OmniURLSchemeEngine.parse(URL(string: "omnikit://unknown")!))
         XCTAssertNil(OmniURLSchemeEngine.parse(URL(string: "omnikit://workflow")!))
     }
+
+    func testAuditRegressionsClipboardCursorUUIDAndAutomationEdges() {
+        // Clipboard containing literal {{cursor}} must NOT be stripped or move the caret
+        let clipOut = TextExpanderEngine.expandTemplate(
+            "prefix [{{cursor}}] {{clipboard}}",
+            clipboardText: "literal {{cursor}} text"
+        )
+        XCTAssertEqual(clipOut.text, "prefix [] literal {{cursor}} text")
+        XCTAssertEqual(clipOut.cursorOffsetFromEnd, "] literal {{cursor}} text".count)
+
+        // Multiple {{uuid}} tokens without explicit uuidString must be distinct lowercase UUIDs
+        let uuidOut = TextExpanderEngine.expandTemplate("{{uuid}}|{{uuid}}")
+        let parts = uuidOut.text.split(separator: "|").map(String.init)
+        XCTAssertEqual(parts.count, 2)
+        XCTAssertNotEqual(parts[0], parts[1])
+        XCTAssertEqual(parts[0], parts[0].lowercased())
+
+        // externalDisplayConnected matches 0->1 and 2->3
+        let dispRule = AutomationRule(
+            name: "Display",
+            isEnabled: true,
+            trigger: .externalDisplayConnected,
+            action: .showToast("connected")
+        )
+        XCTAssertEqual(AutomationTriggerEngine.evaluate(event: .displayChanged(previousCount: 0, currentCount: 1), rules: [dispRule], lastFiredAt: [:]).count, 1)
+        XCTAssertEqual(AutomationTriggerEngine.evaluate(event: .displayChanged(previousCount: 2, currentCount: 3), rules: [dispRule], lastFiredAt: [:]).count, 1)
+
+        // batteryLow suppressed when onAC == true (e.g. Optimized Battery Charging hold)
+        let batRule = AutomationRule(
+            name: "Low",
+            isEnabled: true,
+            trigger: .batteryLow(threshold: 20),
+            action: .showToast("low")
+        )
+        XCTAssertTrue(AutomationTriggerEngine.evaluate(event: .batteryLevel(percent: 15, isCharging: false, onAC: true), rules: [batRule], lastFiredAt: [:]).isEmpty)
+        XCTAssertEqual(AutomationTriggerEngine.evaluate(event: .batteryLevel(percent: 15, isCharging: false, onAC: false), rules: [batRule], lastFiredAt: [:]).count, 1)
+    }
 }

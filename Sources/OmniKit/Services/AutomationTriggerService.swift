@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import IOKit.ps
 import Observation
 import OmniKitCore
 
@@ -24,6 +25,7 @@ final class AutomationTriggerService {
     @ObservationIgnored private var lastFiredAt: [UUID: Date] = [:]
     @ObservationIgnored private var lastDisplayCount: Int = NSScreen.screens.count
     @ObservationIgnored private var lastOnAC: Bool?
+    @ObservationIgnored private var lastPowerSampleAt: Date?
     @ObservationIgnored private var isPausedForSleep = false
     @ObservationIgnored private var isStarted = false
 
@@ -54,9 +56,14 @@ final class AutomationTriggerService {
 
     func resumeAfterWake() {
         isPausedForSleep = false
-        lastDisplayCount = NSScreen.screens.count
+        let nextCount = NSScreen.screens.count
+        let prev = lastDisplayCount
+        lastDisplayCount = nextCount
         if isStarted {
             startClockTimer()
+            if prev != nextCount {
+                dispatchEvent(.displayChanged(previousCount: prev, currentCount: nextCount))
+            }
         }
     }
 
@@ -95,6 +102,7 @@ final class AutomationTriggerService {
     func updateRule(_ rule: AutomationRule) {
         store.updateRule(rule)
         rules = store.rules
+        lastFiredAt.removeValue(forKey: rule.id)
     }
 
     func toggleRule(id: UUID) {
@@ -118,12 +126,46 @@ final class AutomationTriggerService {
 
     func handlePowerSample(percent: Int, isCharging: Bool, onAC: Bool) {
         guard isStarted, !isPausedForSleep else { return }
+        lastPowerSampleAt = Date()
         if let prevAC = lastOnAC, prevAC != onAC {
             dispatchEvent(.powerSourceChanged(wasOnAC: prevAC, isOnAC: onAC))
         }
         lastOnAC = onAC
         if percent > 0 {
-            dispatchEvent(.batteryLevel(percent: percent, isCharging: isCharging))
+            dispatchEvent(.batteryLevel(percent: percent, isCharging: isCharging, onAC: onAC))
+        }
+    }
+
+    private func pollPowerSourceLightlyIfStale() {
+        if let last = lastPowerSampleAt, Date().timeIntervalSince(last) < 45 {
+            return
+        }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+                  let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else {
+                return
+            }
+            var foundPercent = 0
+            var isCharging = false
+            var onAC = false
+            for ps in list {
+                guard let desc = IOPSGetPowerSourceDescription(info, ps)?.takeUnretainedValue() as? [String: Any] else { continue }
+                if let type = desc[kIOPSTypeKey] as? String, type == kIOPSInternalBatteryType {
+                    if let cur = desc[kIOPSCurrentCapacityKey] as? Int,
+                       let maxCap = desc[kIOPSMaxCapacityKey] as? Int, maxCap > 0 {
+                        foundPercent = Int((Double(cur) / Double(maxCap) * 100.0).rounded())
+                    }
+                    isCharging = (desc[kIOPSIsChargingKey] as? Bool) ?? false
+                    if let state = desc[kIOPSPowerSourceStateKey] as? String {
+                        onAC = (state == kIOPSACPowerValue)
+                    }
+                    break
+                }
+            }
+            guard foundPercent > 0 else { return }
+            Task { @MainActor [weak self] in
+                self?.handlePowerSample(percent: foundPercent, isCharging: isCharging, onAC: onAC)
+            }
         }
     }
 
@@ -132,7 +174,7 @@ final class AutomationTriggerService {
     }
 
     private func dispatchEvent(_ event: AutomationRuntimeEvent) {
-        guard !isPausedForSleep else { return }
+        guard isStarted, !isPausedForSleep else { return }
         let now = Date()
         let fired = AutomationTriggerEngine.evaluate(
             event: event,
@@ -149,10 +191,11 @@ final class AutomationTriggerService {
     private func executeAction(_ action: AutomationActionKind, ruleName: String, reason: String) {
         switch action {
         case .activateScene(let id):
-            if let scene = scenes.first(where: { $0.id == id }) {
-                activeSceneID = scene.id
-                onActivateScene?(scene)
+            guard let scene = scenes.first(where: { $0.id == id }) else {
+                return
             }
+            activeSceneID = scene.id
+            onActivateScene?(scene)
         case .runWorkflow(let id):
             onRunWorkflow?(id)
         case .setFocusMode(let on):
@@ -182,7 +225,7 @@ final class AutomationTriggerService {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.isStarted, !self.isPausedForSleep else { return }
                 let nextCount = NSScreen.screens.count
                 let prev = self.lastDisplayCount
                 self.lastDisplayCount = nextCount
@@ -220,7 +263,9 @@ final class AutomationTriggerService {
     private func startClockTimer() {
         observerBag.startClockTimer { [weak self] in
             Task { @MainActor [weak self] in
-                self?.dispatchEvent(.clockTick(date: Date()))
+                guard let self, self.isStarted, !self.isPausedForSleep else { return }
+                self.dispatchEvent(.clockTick(date: Date()))
+                self.pollPowerSourceLightlyIfStale()
             }
         }
     }
@@ -239,7 +284,7 @@ private final class AutomationObserverBag: @unchecked Sendable {
     private var screenObs: NSObjectProtocol?
     private var mountObs: NSObjectProtocol?
     private var appObs: NSObjectProtocol?
-    private var clockTimer: Timer?
+    private var clockTimer: DispatchSourceTimer?
 
     func store(screen: NSObjectProtocol?, mount: NSObjectProtocol?, app: NSObjectProtocol?) {
         lock.lock()
@@ -255,9 +300,10 @@ private final class AutomationObserverBag: @unchecked Sendable {
             lock.unlock()
             return
         }
-        let timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
-            handler()
-        }
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        timer.schedule(deadline: .now() + 30, repeating: 30, leeway: .seconds(2))
+        timer.setEventHandler(handler: handler)
+        timer.resume()
         clockTimer = timer
         lock.unlock()
     }
@@ -267,7 +313,7 @@ private final class AutomationObserverBag: @unchecked Sendable {
         let timer = clockTimer
         clockTimer = nil
         lock.unlock()
-        timer?.invalidate()
+        timer?.cancel()
     }
 
     func removeAll() {
@@ -282,7 +328,7 @@ private final class AutomationObserverBag: @unchecked Sendable {
         clockTimer = nil
         lock.unlock()
 
-        timer?.invalidate()
+        timer?.cancel()
         if let s { NotificationCenter.default.removeObserver(s) }
         if let m { NSWorkspace.shared.notificationCenter.removeObserver(m) }
         if let a { NSWorkspace.shared.notificationCenter.removeObserver(a) }

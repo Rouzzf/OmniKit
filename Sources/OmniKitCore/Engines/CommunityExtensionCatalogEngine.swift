@@ -13,6 +13,7 @@ public struct CommunityExtensionListing: Identifiable, Codable, Sendable, Equata
     public let entryScript: String
     public let interpreter: String
     public let scriptSource: String
+    public let argumentPlaceholder: String?
 
     public init(
         id: String,
@@ -26,7 +27,8 @@ public struct CommunityExtensionListing: Identifiable, Codable, Sendable, Equata
         permissions: [String],
         entryScript: String,
         interpreter: String,
-        scriptSource: String
+        scriptSource: String,
+        argumentPlaceholder: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -40,10 +42,21 @@ public struct CommunityExtensionListing: Identifiable, Codable, Sendable, Equata
         self.entryScript = entryScript
         self.interpreter = interpreter
         self.scriptSource = scriptSource
+        self.argumentPlaceholder = argumentPlaceholder
     }
 }
 
 public enum CommunityExtensionCatalogEngine {
+    public static func localizedCategory(_ raw: String) -> String {
+        switch raw {
+        case "all": return OmniL10n.loc("全部")
+        case "dev": return OmniL10n.loc("开发")
+        case "system": return OmniL10n.loc("系统")
+        case "productivity": return OmniL10n.loc("效率")
+        default: return OmniL10n.loc(raw)
+        }
+    }
+
     public static var builtInCatalog: [CommunityExtensionListing] {
         [
             CommunityExtensionListing(
@@ -51,7 +64,7 @@ public enum CommunityExtensionCatalogEngine {
                 name: OmniL10n.loc("批量 UUID 生成器"),
                 version: "1.0.0",
                 author: "OmniKit",
-                category: OmniL10n.loc("开发"),
+                category: "dev",
                 summary: OmniL10n.loc("一次性生成 5 个小写 UUIDv4 并以列表一键复制"),
                 trigger: "uuids",
                 outputMode: .list,
@@ -72,7 +85,7 @@ public enum CommunityExtensionCatalogEngine {
                 name: OmniL10n.loc("常用时间戳清单"),
                 version: "1.0.0",
                 author: "OmniKit",
-                category: OmniL10n.loc("开发"),
+                category: "dev",
                 summary: OmniL10n.loc("快速复制当前秒/毫秒时间戳及今日零点、ISO8601"),
                 trigger: "tspreset",
                 outputMode: .list,
@@ -97,7 +110,7 @@ public enum CommunityExtensionCatalogEngine {
                 name: OmniL10n.loc("本机网络接口速览"),
                 version: "1.0.0",
                 author: "OmniKit",
-                category: OmniL10n.loc("系统"),
+                category: "system",
                 summary: OmniL10n.loc("列出当前活跃网卡与 IPv4 地址，回车复制"),
                 trigger: "netinfo",
                 outputMode: .list,
@@ -127,7 +140,7 @@ public enum CommunityExtensionCatalogEngine {
                 name: OmniL10n.loc("Git 当日提交统计"),
                 version: "1.0.0",
                 author: "OmniKit",
-                category: OmniL10n.loc("效率"),
+                category: "productivity",
                 summary: OmniL10n.loc("输入仓库路径查看最近 24 小时提交记录"),
                 trigger: "gitday",
                 outputMode: .preview,
@@ -137,19 +150,21 @@ public enum CommunityExtensionCatalogEngine {
                 scriptSource: """
                 #!/bin/zsh
                 DIR="${1:-.}"
-                if [ ! -d "$DIR/.git" ]; then
+                DIR="${DIR/#\\~/$HOME}"
+                if ! /usr/bin/git -C "$DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
                   echo "Not a git repository: $DIR"
                   exit 0
                 fi
                 /usr/bin/git -C "$DIR" log --since="24 hours ago" --oneline -n 30
-                """
+                """,
+                argumentPlaceholder: "/path/to/repo"
             ),
             CommunityExtensionListing(
                 id: "community.disk-battery-report",
                 name: OmniL10n.loc("磁盘与电池快照"),
                 version: "1.0.0",
                 author: "OmniKit",
-                category: OmniL10n.loc("系统"),
+                category: "system",
                 summary: OmniL10n.loc("输出根分区可用空间与电池供电状态摘要"),
                 trigger: "sysbrief",
                 outputMode: .preview,
@@ -174,14 +189,19 @@ public enum CommunityExtensionCatalogEngine {
     }
 
     public static func isValidListing(_ listing: CommunityExtensionListing) -> Bool {
-        guard !listing.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        let trimmedInterp = listing.interpreter.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard ExtensionManifestEngine.isValidExtensionID(listing.id),
               !listing.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !listing.trigger.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              ExtensionManifestEngine.isAllowedInterpreter(listing.interpreter),
-              !listing.entryScript.isEmpty,
+              !trimmedInterp.isEmpty,
+              ExtensionManifestEngine.isAllowedInterpreter(trimmedInterp),
+              ExtensionManifestEngine.isSafeRelativeEntryScript(listing.entryScript),
+              listing.entryScript != ".",
+              listing.entryScript != ExtensionManifestEngine.manifestFileName,
               !listing.entryScript.contains("/"),
+              !listing.entryScript.contains("\\"),
               !listing.entryScript.contains(".."),
-              !listing.entryScript.contains("\\") else {
+              !listing.entryScript.contains("\0") else {
             return false
         }
         return true
@@ -202,34 +222,48 @@ public enum CommunityExtensionCatalogEngine {
 
         let fm = FileManager.default
         let tempRoot = fm.temporaryDirectory.appendingPathComponent("OmniKitCatalog_\(UUID().uuidString)", isDirectory: true)
-        let folderURL = tempRoot.appendingPathComponent(listing.id, isDirectory: true)
-        try fm.createDirectory(at: folderURL, withIntermediateDirectories: true)
-
-        let manifest = OmniExtensionManifest(
-            id: listing.id,
-            name: listing.name,
-            version: listing.version,
-            author: listing.author,
-            description: listing.summary,
-            entryScript: listing.entryScript,
-            interpreter: listing.interpreter,
-            trigger: listing.trigger,
-            keywords: [listing.trigger, listing.name, listing.category],
-            sfSymbol: "puzzlepiece.extension.fill",
-            outputMode: listing.outputMode,
-            permissions: listing.permissions
-        )
-
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let manifestData = try encoder.encode(manifest)
-        try manifestData.write(to: folderURL.appendingPathComponent("omnikit-extension.json"), options: .atomic)
-
-        let scriptURL = folderURL.appendingPathComponent(listing.entryScript)
-        try Data(listing.scriptSource.utf8).write(to: scriptURL, options: .atomic)
-        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
+        try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
 
         do {
+            let folderURL = tempRoot.appendingPathComponent(listing.id, isDirectory: true)
+            guard folderURL.standardizedFileURL.deletingLastPathComponent() == tempRoot.standardizedFileURL else {
+                throw NSError(
+                    domain: "OmniKit.Catalog",
+                    code: -2,
+                    userInfo: [NSLocalizedDescriptionKey: OmniL10n.loc("扩展清单校验未通过")]
+                )
+            }
+            try fm.createDirectory(at: folderURL, withIntermediateDirectories: true)
+
+            let argSpec: ExtensionArgumentSpec? = listing.argumentPlaceholder.map {
+                ExtensionArgumentSpec(name: "arg", placeholder: $0, required: false)
+            }
+
+            let manifest = OmniExtensionManifest(
+                id: listing.id,
+                name: listing.name,
+                version: listing.version,
+                author: listing.author,
+                description: listing.summary,
+                entryScript: listing.entryScript,
+                interpreter: listing.interpreter,
+                trigger: listing.trigger,
+                keywords: [listing.trigger, listing.name, localizedCategory(listing.category)],
+                sfSymbol: "puzzlepiece.extension.fill",
+                outputMode: listing.outputMode,
+                argument: argSpec,
+                permissions: listing.permissions
+            )
+
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let manifestData = try encoder.encode(manifest)
+            try manifestData.write(to: folderURL.appendingPathComponent(ExtensionManifestEngine.manifestFileName), options: .atomic)
+
+            let scriptURL = folderURL.appendingPathComponent(listing.entryScript)
+            try Data(listing.scriptSource.utf8).write(to: scriptURL, options: .atomic)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
+
             let preview = try ExtensionManifestEngine.inspectExtensionFolder(at: folderURL)
             return (tempRoot, folderURL, preview)
         } catch {

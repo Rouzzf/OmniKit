@@ -59,7 +59,7 @@ final class AIAssistantService {
     var quickHUDImagePreview: NSImage? = nil
     @ObservationIgnored private var quickHUDImageBase64: String? = nil
     @ObservationIgnored private var quickHUDTask: Task<Void, Never>?
-    @ObservationIgnored private var quickHUDRunID: Int = 0
+    private(set) var quickHUDRunID: Int = 0
 
     @ObservationIgnored private let historyURL: URL
     @ObservationIgnored private let templatesURL: URL

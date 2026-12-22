@@ -13,11 +13,13 @@ final class PinWindowController {
     private let canVisionAI: (() -> Bool)?
     private let onClosed: (PinWindowController) -> Void
     private var panel: PinPanel?
-    private weak var imageViewRef: PinImageDragView?
     private var currentOpacity: Double = 1.0
+    private var opacityBeforeClickThrough: Double? = nil
     private var isZoomedActual = false
     private(set) var isClickThrough = false
     private var isFlippedHorizontally = false
+    var currentScreen: NSScreen? { panel?.screen }
+    var currentAppearance: NSAppearance? { panel?.effectiveAppearance }
     var onClickThroughChanged: ((Bool) -> Void)?
 
     init(
@@ -180,31 +182,32 @@ final class PinWindowController {
     func setClickThrough(_ enabled: Bool) {
         isClickThrough = enabled
         panel?.ignoresMouseEvents = enabled
-        if enabled && currentOpacity > 0.7 {
-            setOpacity(0.55)
-        }
         if enabled {
+            if opacityBeforeClickThrough == nil {
+                opacityBeforeClickThrough = currentOpacity
+            }
+            if let container = panel?.contentView as? PinContainerNSView {
+                container.resetHoverChrome()
+            }
+            if currentOpacity > 0.55 {
+                setOpacity(0.55)
+            }
             ToastHUDController.shared.show(
                 message: OmniL10n.loc("贴图已开启鼠标穿透，点击右上角浮条可恢复"),
                 symbol: "cursorarrow.slash",
                 accent: .indigo
             )
+        } else if let prev = opacityBeforeClickThrough {
+            opacityBeforeClickThrough = nil
+            setOpacity(prev)
         }
         onClickThroughChanged?(enabled)
     }
 
     private func toggleFlipHorizontal() {
         isFlippedHorizontally.toggle()
-        guard let iv = panel?.contentView?.subviews.compactMap({ $0 as? PinImageDragView }).first else { return }
-        iv.wantsLayer = true
-        guard let layer = iv.layer else { return }
-        if isFlippedHorizontally {
-            var t = CATransform3DIdentity
-            t = CATransform3DTranslate(t, layer.bounds.width, 0, 0)
-            t = CATransform3DScale(t, -1, 1, 1)
-            layer.transform = t
-        } else {
-            layer.transform = CATransform3DIdentity
+        if let iv = panel?.contentView?.subviews.compactMap({ $0 as? PinImageDragView }).first {
+            iv.isFlippedHorizontally = isFlippedHorizontally
         }
     }
 
@@ -506,8 +509,15 @@ private final class PinContainerNSView: NSView {
         addSubview(toolbarHost)
         NSLayoutConstraint.activate([
             toolbarHost.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            toolbarHost.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6)
+            toolbarHost.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            toolbarHost.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 6)
         ])
+    }
+
+    func resetHoverChrome() {
+        toolbarHost.isHidden = true
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.28).cgColor
+        layer?.borderWidth = 1.0
     }
 
     @available(*, unavailable)
@@ -547,6 +557,9 @@ private final class PinContainerNSView: NSView {
 private final class PinImageDragView: NSImageView {
     private let onDoubleClick: () -> Void
     private let contextMenuBuilder: () -> NSMenu
+    var isFlippedHorizontally: Bool = false {
+        didSet { needsLayout = true }
+    }
 
     init(
         image: NSImage,
@@ -569,6 +582,20 @@ private final class PinImageDragView: NSImageView {
     override var mouseDownCanMoveWindow: Bool { true }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func layout() {
+        super.layout()
+        wantsLayer = true
+        guard let layer else { return }
+        if isFlippedHorizontally {
+            var t = CATransform3DIdentity
+            t = CATransform3DTranslate(t, layer.bounds.width, 0, 0)
+            t = CATransform3DScale(t, -1, 1, 1)
+            layer.transform = t
+        } else {
+            layer.transform = CATransform3DIdentity
+        }
+    }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .openHand)
@@ -692,46 +719,57 @@ private struct PinToolbarView: View {
 final class PinGhostExitPillController {
     private var panel: NSPanel?
 
-    func setVisible(_ visible: Bool, onRestore: @escaping @MainActor () -> Void) {
+    func setVisible(
+        _ visible: Bool,
+        on targetScreen: NSScreen? = nil,
+        appearance: NSAppearance? = nil,
+        onRestore: @escaping @MainActor () -> Void
+    ) {
         guard visible else {
             panel?.orderOut(nil)
             return
         }
-        if panel == nil {
-            let view = Button(action: onRestore) {
-                HStack(spacing: 6) {
-                    Image(systemName: "cursorarrow.slash")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.indigo)
-                    Text(OmniL10n.loc("贴图穿透中 · 点此恢复"))
-                        .font(.system(size: 11.5, weight: .semibold))
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .omniGlassSurface(Capsule(), material: .regularMaterial)
+        let view = Button(action: onRestore) {
+            HStack(spacing: 6) {
+                Image(systemName: "cursorarrow.slash")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.indigo)
+                Text(OmniL10n.loc("贴图穿透中 · 点此恢复"))
+                    .font(.system(size: 11.5, weight: .semibold))
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .omniGlassSurface(Capsule(), material: .regularMaterial)
+        }
+        .buttonStyle(.plain)
 
-            let hosting = NSHostingView(rootView: view)
-            let fitting = hosting.fittingSize
-            let vf = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-            let frame = NSRect(x: vf.maxX - fitting.width - 18, y: vf.maxY - fitting.height - 14, width: fitting.width, height: fitting.height)
-            let p = NSPanel(
+        let hosting = NSHostingView(rootView: view)
+        let fitting = hosting.fittingSize
+        let vf = (targetScreen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let frame = NSRect(x: vf.maxX - fitting.width - 18, y: vf.maxY - fitting.height - 14, width: fitting.width, height: fitting.height)
+
+        let p: NSPanel
+        if let existing = panel {
+            p = existing
+        } else {
+            p = NSPanel(
                 contentRect: frame,
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
             )
-            p.level = .screenSaver
+            p.level = .popUpMenu
             p.isFloatingPanel = true
             p.isOpaque = false
             p.backgroundColor = .clear
             p.hasShadow = true
             p.hidesOnDeactivate = false
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            p.contentView = hosting
             panel = p
         }
-        panel?.orderFrontRegardless()
+        p.appearance = appearance
+        p.contentView = hosting
+        p.setFrame(frame, display: true)
+        p.orderFrontRegardless()
     }
 }

@@ -29,10 +29,16 @@ public struct ScreenshotHistoryEntry: Identifiable, Codable, Sendable, Equatable
 }
 
 /// Stores up to `maxEntries` lossless PNG captures on disk for non-destructive re-editing.
-public final class ScreenshotHistoryStore {
+public final class ScreenshotHistoryStore: @unchecked Sendable {
     public let maxEntries: Int
     public let directoryURL: URL?
-    public private(set) var entries: [ScreenshotHistoryEntry] = []
+    private let lock = NSLock()
+    private var _entries: [ScreenshotHistoryEntry] = []
+    public var entries: [ScreenshotHistoryEntry] {
+        lock.lock()
+        defer { lock.unlock() }
+        return _entries
+    }
     private let indexFileName = "index.json"
 
     public init(storageDirectory: URL? = nil, maxEntries: Int = 20) {
@@ -41,20 +47,42 @@ public final class ScreenshotHistoryStore {
         reload()
     }
 
+    public static func isSafeFileName(_ name: String, in directoryURL: URL) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed != ".",
+              trimmed != "..",
+              !trimmed.contains("/"),
+              !trimmed.contains("\\"),
+              !trimmed.contains(".."),
+              !trimmed.contains("\0") else {
+            return false
+        }
+        let candidate = directoryURL.appendingPathComponent(trimmed).standardizedFileURL
+        return candidate.deletingLastPathComponent() == directoryURL.standardizedFileURL
+    }
+
     public func reload() {
+        lock.lock()
+        defer { lock.unlock() }
         guard let dir = directoryURL else {
-            entries = []
+            _entries = []
             return
         }
         let indexURL = dir.appendingPathComponent(indexFileName)
         guard FileManager.default.fileExists(atPath: indexURL.path) else {
-            entries = []
+            _entries = []
             return
         }
         if let data = try? Data(contentsOf: indexURL),
            let decoded = try? JSONDecoder.iso.decode([ScreenshotHistoryEntry].self, from: data) {
-            entries = decoded.filter { entry in
-                FileManager.default.fileExists(atPath: dir.appendingPathComponent(entry.fileName).path)
+            let valid = decoded.filter { entry in
+                Self.isSafeFileName(entry.fileName, in: dir)
+                    && FileManager.default.fileExists(atPath: dir.appendingPathComponent(entry.fileName).path)
+            }
+            _entries = valid
+            if valid.count != decoded.count {
+                saveIndexLocked()
             }
             return
         }
@@ -62,7 +90,9 @@ public final class ScreenshotHistoryStore {
         if !FileManager.default.fileExists(atPath: backupURL.path) {
             try? FileManager.default.copyItem(at: indexURL, to: backupURL)
         }
-        entries = []
+        removeOrphanedCaptureFiles(in: dir)
+        _entries = []
+        saveIndexLocked()
     }
 
     @discardableResult
@@ -74,6 +104,8 @@ public final class ScreenshotHistoryStore {
         sourceMode: String,
         createdAt: Date = Date()
     ) -> ScreenshotHistoryEntry? {
+        lock.lock()
+        defer { lock.unlock() }
         guard let dir = directoryURL, !pngData.isEmpty else { return nil }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
@@ -95,48 +127,60 @@ public final class ScreenshotHistoryStore {
             label: label,
             sourceMode: sourceMode
         )
-        entries.insert(entry, at: 0)
+        _entries.insert(entry, at: 0)
 
-        if entries.count > maxEntries {
-            let evicted = entries.suffix(from: maxEntries)
-            for old in evicted {
+        if _entries.count > maxEntries {
+            let evicted = _entries.suffix(from: maxEntries)
+            for old in evicted where Self.isSafeFileName(old.fileName, in: dir) {
                 try? FileManager.default.removeItem(at: dir.appendingPathComponent(old.fileName))
             }
-            entries = Array(entries.prefix(maxEntries))
+            _entries = Array(_entries.prefix(maxEntries))
         }
-        saveIndex()
+        saveIndexLocked()
         return entry
     }
 
     public func imageURL(for entry: ScreenshotHistoryEntry) -> URL? {
-        guard let dir = directoryURL else { return nil }
+        guard let dir = directoryURL, Self.isSafeFileName(entry.fileName, in: dir) else { return nil }
         let url = dir.appendingPathComponent(entry.fileName)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     public func delete(id: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
         guard let dir = directoryURL else { return }
-        let removed = entries.filter { $0.id == id }
-        for item in removed {
+        let removed = _entries.filter { $0.id == id }
+        for item in removed where Self.isSafeFileName(item.fileName, in: dir) {
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(item.fileName))
         }
-        entries.removeAll { $0.id == id }
-        saveIndex()
+        _entries.removeAll { $0.id == id }
+        saveIndexLocked()
     }
 
     public func clearAll() {
+        lock.lock()
+        defer { lock.unlock() }
         guard let dir = directoryURL else { return }
-        for item in entries {
+        for item in _entries where Self.isSafeFileName(item.fileName, in: dir) {
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(item.fileName))
         }
-        entries.removeAll()
-        saveIndex()
+        removeOrphanedCaptureFiles(in: dir)
+        _entries.removeAll()
+        saveIndexLocked()
     }
 
-    private func saveIndex() {
+    private func removeOrphanedCaptureFiles(in dir: URL) {
+        guard let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        for url in items where url.lastPathComponent.hasPrefix("cap_") && url.pathExtension.lowercased() == "png" {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    private func saveIndexLocked() {
         guard let dir = directoryURL else { return }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder.iso.encode(entries) {
+        if let data = try? JSONEncoder.iso.encode(_entries) {
             try? data.write(to: dir.appendingPathComponent(indexFileName), options: .atomic)
         }
     }

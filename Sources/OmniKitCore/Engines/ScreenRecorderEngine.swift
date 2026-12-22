@@ -296,6 +296,16 @@ public enum ScreenRecorderEngine {
         config: RecordingStudioConfig
     ) async throws -> URL {
         let asset = AVURLAsset(url: sourceURL)
+        let videoTracks = try await asset.loadTracks(withMediaType: .video)
+        guard let videoTrack = videoTracks.first else {
+            throw ScreenRecorderError.emptyFrames
+        }
+        let naturalSize = try await videoTrack.load(.naturalSize)
+        let preferredTransform = try await videoTrack.load(.preferredTransform)
+        let transformedRect = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
+        let evenW = max(2, Int(abs(transformedRect.width)) & ~1)
+        let evenH = max(2, Int(abs(transformedRect.height)) & ~1)
+
         let baseName = sourceURL.deletingPathExtension().lastPathComponent
         let dir = sourceURL.deletingLastPathComponent()
         var outURL = dir.appendingPathComponent("\(baseName)_studio.mp4")
@@ -305,12 +315,16 @@ public enum ScreenRecorderEngine {
             counter += 1
         }
 
-        let capturedClicks = clicks
+        let capturedClicks = clicks.sorted { $0.timeSeconds < $1.timeSeconds }
         let capturedConfig = config
 
         let composition = AVMutableVideoComposition(asset: asset) { request in
             let source = request.sourceImage
             let extent = source.extent
+            guard extent.width > 1, extent.height > 1, extent.width.isFinite, extent.height.isFinite else {
+                request.finish(with: source, context: nil)
+                return
+            }
             let timeSec = CMTimeGetSeconds(request.compositionTime)
             let state = RecordingCameraMotionEngine.viewport(
                 at: timeSec.isFinite ? timeSec : 0,
@@ -336,14 +350,18 @@ public enum ScreenRecorderEngine {
             }
 
             // 2. Render studio gradient backdrop
-            let grad = CIFilter(name: "CILinearGradient")!
-            let sRGB = capturedConfig.backdrop.startRGB
-            let eRGB = capturedConfig.backdrop.endRGB
-            grad.setValue(CIVector(x: extent.minX, y: extent.maxY), forKey: "inputPoint0")
-            grad.setValue(CIColor(red: sRGB.r, green: sRGB.g, blue: sRGB.b), forKey: "inputColor0")
-            grad.setValue(CIVector(x: extent.maxX, y: extent.minY), forKey: "inputPoint1")
-            grad.setValue(CIColor(red: eRGB.r, green: eRGB.g, blue: eRGB.b), forKey: "inputColor1")
-            let bgImage = (grad.outputImage ?? CIImage(color: .black)).cropped(to: extent)
+            let bgImage: CIImage
+            if let grad = CIFilter(name: "CILinearGradient") {
+                let sRGB = capturedConfig.backdrop.startRGB
+                let eRGB = capturedConfig.backdrop.endRGB
+                grad.setValue(CIVector(x: extent.minX, y: extent.maxY), forKey: "inputPoint0")
+                grad.setValue(CIColor(red: sRGB.r, green: sRGB.g, blue: sRGB.b), forKey: "inputColor0")
+                grad.setValue(CIVector(x: extent.maxX, y: extent.minY), forKey: "inputPoint1")
+                grad.setValue(CIColor(red: eRGB.r, green: eRGB.g, blue: eRGB.b), forKey: "inputColor1")
+                bgImage = (grad.outputImage ?? CIImage(color: .black)).cropped(to: extent)
+            } else {
+                bgImage = CIImage(color: .black).cropped(to: extent)
+            }
 
             // 3. Inset video with padding & rounded corners
             let padX = extent.width * capturedConfig.paddingRatio
@@ -367,8 +385,9 @@ public enum ScreenRecorderEngine {
             if capturedConfig.cornerRadius > 0.5,
                let roundGen = CIFilter(name: "CIRoundedRectangleGenerator"),
                let blend = CIFilter(name: "CIBlendWithMask") {
+                let clampedRadius = min(capturedConfig.cornerRadius * fitScale, min(targetRect.width, targetRect.height) / 2)
                 roundGen.setValue(CIVector(cgRect: targetRect), forKey: "inputExtent")
-                roundGen.setValue(capturedConfig.cornerRadius * fitScale, forKey: "inputRadius")
+                roundGen.setValue(clampedRadius, forKey: "inputRadius")
                 roundGen.setValue(CIColor.white, forKey: "inputColor")
                 let mask = (roundGen.outputImage ?? CIImage(color: .white)).cropped(to: targetRect)
                 blend.setValue(scaledForeground, forKey: kCIInputImageKey)
@@ -382,6 +401,7 @@ public enum ScreenRecorderEngine {
             let composited = maskedFG.composited(over: bgImage).cropped(to: extent)
             request.finish(with: composited, context: nil)
         }
+        composition.renderSize = CGSize(width: evenW, height: evenH)
 
         guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
             throw ScreenRecorderError.destinationCreateFailed
@@ -391,14 +411,23 @@ public enum ScreenRecorderEngine {
         export.videoComposition = composition
         export.shouldOptimizeForNetworkUse = true
 
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            export.exportAsynchronously {
-                continuation.resume()
+        try await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                export.exportAsynchronously {
+                    continuation.resume()
+                }
             }
-        }
-        if export.status != .completed {
+            if Task.isCancelled || export.status == .cancelled {
+                try? FileManager.default.removeItem(at: outURL)
+                throw CancellationError()
+            }
+            if export.status != .completed {
+                try? FileManager.default.removeItem(at: outURL)
+                throw ScreenRecorderError.writerFailed(export.error?.localizedDescription ?? OmniL10n.loc("导出美化视频失败"))
+            }
+        } onCancel: {
+            export.cancelExport()
             try? FileManager.default.removeItem(at: outURL)
-            throw ScreenRecorderError.writerFailed(export.error?.localizedDescription ?? OmniL10n.loc("导出美化视频失败"))
         }
         return outURL
     }

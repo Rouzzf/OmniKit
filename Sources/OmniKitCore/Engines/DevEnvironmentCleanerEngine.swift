@@ -444,28 +444,79 @@ public enum DevEnvironmentCleanerEngine {
 
     // MARK: - Project Build Junk Scanner (node_modules / target / .build / Pods / .venv)
 
+    /// Resolves the actual Git metadata directory for a repo, supporting both normal `.git/` folders
+    /// and worktree/submodule `.git` files containing `gitdir: <path>`.
+    private static func resolveGitDirectory(in dir: URL) -> URL? {
+        let fm = FileManager.default
+        let dotGit = dir.appendingPathComponent(".git")
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: dotGit.path, isDirectory: &isDir) else { return nil }
+        if isDir.boolValue {
+            return dotGit
+        }
+        guard let rawData = try? Data(contentsOf: dotGit),
+              let firstLine = String(decoding: rawData, as: UTF8.self)
+                .components(separatedBy: .newlines)
+                .first?
+                .trimmingCharacters(in: .whitespaces),
+              firstLine.hasPrefix("gitdir:") else {
+            return nil
+        }
+        let target = String(firstLine.dropFirst("gitdir:".count)).trimmingCharacters(in: .whitespaces)
+        guard !target.isEmpty else { return nil }
+        let resolved: URL
+        if target.hasPrefix("/") {
+            resolved = URL(fileURLWithPath: target, isDirectory: true)
+        } else {
+            resolved = dir.appendingPathComponent(target, isDirectory: true).standardizedFileURL
+        }
+        var targetIsDir: ObjCBool = false
+        guard fm.fileExists(atPath: resolved.path, isDirectory: &targetIsDir), targetIsDir.boolValue else {
+            return nil
+        }
+        return resolved
+    }
+
+    private static func isValidGitTimezoneToken(_ token: Substring) -> Bool {
+        guard token.count == 5, let sign = token.first, sign == "+" || sign == "-" else {
+            return false
+        }
+        return token.dropFirst().allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
     /// Returns elapsed days since the last commit in a Git repository without spawning `git`.
-    /// Checks `.git/logs/HEAD` reflog timestamps first, then falls back to `.git/index` / `.git/HEAD` mtime.
+    /// Checks `.git/logs/HEAD` reflog timestamps first (bounded tail read), then falls back to `.git/index` / `.git/HEAD` mtime.
     public static func readLastGitCommitDays(projectDir: URL, now: Date = Date()) -> Int? {
         let fm = FileManager.default
-        let gitDir = projectDir.appendingPathComponent(".git", isDirectory: true)
-        var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: gitDir.path, isDirectory: &isDir), isDir.boolValue else {
+        guard let gitDir = resolveGitDirectory(in: projectDir) else {
             return nil
         }
 
         let headLogURL = gitDir.appendingPathComponent("logs/HEAD")
-        if let content = try? String(contentsOf: headLogURL, encoding: .utf8) {
-            let lastLine = content
-                .components(separatedBy: .newlines)
-                .last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
-            if let line = lastLine,
-               let tabIdx = line.firstIndex(of: "\t") {
-                let prefix = String(line[..<tabIdx])
-                let parts = prefix.split(separator: " ")
-                if parts.count >= 2, let unixSeconds = TimeInterval(parts[parts.count - 2]), unixSeconds > 0 {
-                    let commitDate = Date(timeIntervalSince1970: unixSeconds)
-                    return max(0, Calendar.current.dateComponents([.day], from: commitDate, to: now).day ?? 0)
+        if let fh = try? FileHandle(forReadingFrom: headLogURL) {
+            defer { try? fh.close() }
+            let fileSize = (try? fh.seekToEnd()) ?? 0
+            let readBytes: UInt64 = 4096
+            let startOffset = fileSize > readBytes ? fileSize - readBytes : 0
+            try? fh.seek(toOffset: startOffset)
+            if let data = try? fh.readToEnd(), !data.isEmpty {
+                let content = String(decoding: data, as: UTF8.self)
+                let lastLine = content
+                    .components(separatedBy: .newlines)
+                    .last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
+                if let line = lastLine,
+                   let tabIdx = line.firstIndex(of: "\t") {
+                    let prefix = String(line[..<tabIdx])
+                    let parts = prefix.split(separator: " ")
+                    if parts.count >= 2,
+                       isValidGitTimezoneToken(parts[parts.count - 1]),
+                       let unixSeconds = TimeInterval(parts[parts.count - 2]),
+                       unixSeconds.isFinite,
+                       unixSeconds > 0,
+                       unixSeconds <= now.timeIntervalSince1970 + 86_400 {
+                        let commitDate = Date(timeIntervalSince1970: unixSeconds)
+                        return max(0, Calendar.current.dateComponents([.day], from: commitDate, to: now).day ?? 0)
+                    }
                 }
             }
         }
@@ -486,17 +537,27 @@ public enum DevEnvironmentCleanerEngine {
         var visited = Set<String>()
         var gitDaysCache: [String: Int?] = [:]
 
-        func cachedGitDays(for dir: URL) -> Int? {
-            let key = dir.path
-            if let cached = gitDaysCache[key] {
-                return cached
+        func cachedGitDays(for dir: URL, scanRoot: URL) -> Int? {
+            let rootPath = scanRoot.standardizedFileURL.path
+            var current = dir.standardizedFileURL
+            for _ in 0..<5 {
+                let key = current.path
+                if let cached = gitDaysCache[key] {
+                    if let cached { return cached }
+                } else {
+                    let val = readLastGitCommitDays(projectDir: current)
+                    gitDaysCache[key] = val
+                    if let val { return val }
+                }
+                if key == rootPath || key == "/" { break }
+                let parent = current.deletingLastPathComponent()
+                if parent.path == key { break }
+                current = parent
             }
-            let val = readLastGitCommitDays(projectDir: dir)
-            gitDaysCache[key] = val
-            return val
+            return nil
         }
 
-        func walk(dir: URL, depth: Int) {
+        func walk(dir: URL, depth: Int, scanRoot: URL) {
             guard depth <= maxDepth else { return }
             let canonical = dir.resolvingSymlinksInPath().path
             guard visited.insert(canonical).inserted else { return }
@@ -520,7 +581,7 @@ public enum DevEnvironmentCleanerEngine {
                 if let kind = matchedJunkKind(at: child, name: name, siblingNames: childNames) {
                     let size = AppUninstallerEngine.directorySize(at: child)
                     let days = max(0, Calendar.current.dateComponents([.day], from: vals.contentModificationDate ?? Date(), to: Date()).day ?? 0)
-                    let gitDays = cachedGitDays(for: dir)
+                    let gitDays = cachedGitDays(for: dir, scanRoot: scanRoot)
                     results.append(ProjectJunkItem(
                         projectName: dir.lastPathComponent,
                         artifactKind: kind,
@@ -534,12 +595,12 @@ public enum DevEnvironmentCleanerEngine {
                 }
 
                 if name.hasPrefix(".") { continue }
-                walk(dir: child, depth: depth + 1)
+                walk(dir: child, depth: depth + 1, scanRoot: scanRoot)
             }
         }
 
         for root in roots where fm.fileExists(atPath: root.path) {
-            walk(dir: root, depth: 0)
+            walk(dir: root, depth: 0, scanRoot: root)
         }
 
         return results.sorted { $0.sizeBytes > $1.sizeBytes }
